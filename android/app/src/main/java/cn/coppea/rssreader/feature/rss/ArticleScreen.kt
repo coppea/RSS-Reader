@@ -473,64 +473,67 @@ fun ArticleScreen(
     }
 
     val bgInt = if (isDark) AndroidColor.BLACK else AndroidColor.WHITE
-    val latestSwipeNavEnabled = remember { mutableStateOf(state.prefs.swipeArticleNav) }
-    latestSwipeNavEnabled.value = state.prefs.swipeArticleNav
-    val latestPrevId = remember { mutableStateOf(prevId) }
-    latestPrevId.value = prevId
-    val latestNextId = remember { mutableStateOf(nextId) }
-    latestNextId.value = nextId
+    val onImageClickState = rememberUpdatedState<(String, Int) -> Unit> { urlsJson, idx ->
+        val list = runCatching {
+            Json.decodeFromString<List<String>>(urlsJson)
+        }.getOrDefault(emptyList()).filter { it.isNotBlank() }
+        if (list.isNotEmpty()) {
+            lightbox = LightboxState(urls = list, index = idx.coerceIn(0, list.lastIndex))
+        }
+    }
+    val onImageFallbackState = rememberUpdatedState<(String) -> Unit> { host ->
+        store.reportImgHost(host)
+    }
+    val onScrollState = rememberUpdatedState<(Float, Boolean, Boolean) -> Unit> { progress, hidden, bottom ->
+        if (!loadingEntry && !extracting) {
+            readProgress = progress
+            hideChrome = hidden
+            atBottom = bottom
+        }
+    }
+    val onBlocksReadyState = rememberUpdatedState<(String) -> Unit> { blocksJson ->
+        val blocks = runCatching {
+            jsonCodec.decodeFromString<List<TranslatableBlockDto>>(blocksJson)
+        }.getOrDefault(emptyList())
+        translatableBlocks = blocks
+        if (translateMode != AiTranslateMode.ORIGINAL && translatedBlocks.isNotEmpty()) {
+            pushTranslationToWebView(translateMode)
+        }
+    }
+    val onHorizontalSwipeState = rememberUpdatedState<(Int) -> Unit> { direction ->
+        if (!state.prefs.swipeArticleNav) return@rememberUpdatedState
+        if (direction < 0) {
+            val target = prevId
+            if (target != null) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                hideChrome = false
+                readProgress = 0f
+                atBottom = false
+                activeEntryId = target
+            } else {
+                toast.show("已是第一篇")
+            }
+        } else {
+            val target = nextId
+            if (target != null) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                hideChrome = false
+                readProgress = 0f
+                atBottom = false
+                activeEntryId = target
+            } else {
+                toast.show("已是最后一篇")
+            }
+        }
+    }
 
-    val bridge: RssWebBridge = remember(store) {
+    val bridge: RssWebBridge = remember {
         RssWebBridge(
-            onImageClickCb = { urlsJson, idx ->
-                val list = runCatching {
-                    Json.decodeFromString<List<String>>(urlsJson)
-                }.getOrDefault(emptyList()).filter { it.isNotBlank() }
-                if (list.isNotEmpty()) {
-                    lightbox = LightboxState(urls = list, index = idx.coerceIn(0, list.lastIndex))
-                }
-            },
-            onImageFallbackCb = { host -> store.reportImgHost(host) },
-            onScrollCb = { progress, hidden, bottom ->
-                readProgress = progress
-                hideChrome = hidden
-                atBottom = bottom
-            },
-            onBlocksReadyCb = { blocksJson ->
-                val blocks = runCatching {
-                    jsonCodec.decodeFromString<List<TranslatableBlockDto>>(blocksJson)
-                }.getOrDefault(emptyList())
-                translatableBlocks = blocks
-                if (translateMode != AiTranslateMode.ORIGINAL && translatedBlocks.isNotEmpty()) {
-                    pushTranslationToWebView(translateMode)
-                }
-            },
-            onHorizontalSwipeCb = { direction ->
-                if (!latestSwipeNavEnabled.value) return@RssWebBridge
-                if (direction < 0) {
-                    val target = latestPrevId.value
-                    if (target != null) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        hideChrome = false
-                        readProgress = 0f
-                        atBottom = false
-                        activeEntryId = target
-                    } else {
-                        toast.show("已是第一篇")
-                    }
-                } else {
-                    val target = latestNextId.value
-                    if (target != null) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        hideChrome = false
-                        readProgress = 0f
-                        atBottom = false
-                        activeEntryId = target
-                    } else {
-                        toast.show("已是最后一篇")
-                    }
-                }
-            },
+            onImageClickCb = { urlsJson, idx -> onImageClickState.value(urlsJson, idx) },
+            onImageFallbackCb = { host -> onImageFallbackState.value(host) },
+            onScrollCb = { progress, hidden, bottom -> onScrollState.value(progress, hidden, bottom) },
+            onBlocksReadyCb = { blocksJson -> onBlocksReadyState.value(blocksJson) },
+            onHorizontalSwipeCb = { direction -> onHorizontalSwipeState.value(direction) },
         )
     }
 
@@ -566,6 +569,10 @@ fun ArticleScreen(
         }
         if (renderKey == lastLoadedKey) return@LaunchedEffect
         lastLoadedKey = renderKey
+        readProgress = 0f
+        hideChrome = false
+        atBottom = false
+        wv.scrollTo(0, 0)
 
         if (mode == 2) {
             if (d.url.isNotBlank()) {
