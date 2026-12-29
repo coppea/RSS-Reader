@@ -1,13 +1,18 @@
-import { useRef, useState, type FormEvent } from 'react';
-import type { Feed } from '@rss-reader/shared';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import type { Feed, RetentionStatus } from '@rss-reader/shared';
 import { api, formatRelativeTime } from '../api';
+import type { ReaderPrefs, ReaderTheme } from '../prefs';
 
 interface FeedsSheetProps {
   open: boolean;
   feeds: Feed[];
   selectedFeedId: number | null;
+  selectedGroup: string | null;
+  prefs: ReaderPrefs;
+  onChangePrefs: (patch: Partial<ReaderPrefs>) => void;
   onBack: () => void;
   onSelectFeed: (feedId: number | null) => void;
+  onSelectGroup: (group: string | null) => void;
   onFeedsChanged: () => Promise<void>;
   onLogout: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -17,8 +22,12 @@ export function FeedsSheet({
   open,
   feeds,
   selectedFeedId,
+  selectedGroup,
+  prefs,
+  onChangePrefs,
   onBack,
   onSelectFeed,
+  onSelectGroup,
   onFeedsChanged,
   onLogout,
   onToast
@@ -32,7 +41,29 @@ export function FeedsSheet({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editGroup, setEditGroup] = useState('');
+  const [retention, setRetention] = useState<RetentionStatus | null>(null);
+  const [retentionInput, setRetentionInput] = useState('90');
+  const [retentionBusy, setRetentionBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const groupsSummary = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const f of feeds) {
+      const g = f.group_name || '默认';
+      map.set(g, (map.get(g) ?? 0) + f.unread_count);
+    }
+    return Array.from(map.entries()).map(([name, unread]) => ({ name, unread }));
+  }, [feeds]);
+
+  useEffect(() => {
+    if (!open) return;
+    api.getRetentionStatus()
+      .then((s) => {
+        setRetention(s);
+        setRetentionInput(String(s.retentionDays));
+      })
+      .catch(() => undefined);
+  }, [open]);
 
   async function handleAddFeed(e: FormEvent) {
     e.preventDefault();
@@ -165,6 +196,67 @@ export function FeedsSheet({
     }
   }
 
+  async function handleExportOpml() {
+    try {
+      const xml = await api.exportOpml();
+      const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = `rss-reader-feeds-${new Date().toISOString().slice(0, 10)}.opml`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(href);
+      onToast('已导出 OPML 订阅文件');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'OPML 导出失败');
+    }
+  }
+
+  async function handleSaveRetention() {
+    const days = Number(retentionInput);
+    if (!Number.isFinite(days) || days < 0 || days > 3650) {
+      onToast('保留天数需在 0–3650 之间');
+      return;
+    }
+    setRetentionBusy(true);
+    try {
+      const status = await api.updateRetentionDays(Math.floor(days));
+      setRetention(status);
+      setRetentionInput(String(status.retentionDays));
+      onToast(status.retentionDays === 0 ? '已关闭自动清理' : `已设置保留最近 ${status.retentionDays} 天`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : '保存失败');
+    } finally {
+      setRetentionBusy(false);
+    }
+  }
+
+  async function handlePurgeNow() {
+    const days = Number(retentionInput);
+    if (!Number.isFinite(days) || days <= 0) {
+      onToast('请先设置大于 0 的保留天数');
+      return;
+    }
+    const hint = retention?.expirableEntries ?? 0;
+    if (!window.confirm(`确定清理超过 ${Math.floor(days)} 天且未加星标的旧文章？（当前预计可清理 ${hint} 篇，星标文章永不删除）`)) {
+      return;
+    }
+    setRetentionBusy(true);
+    try {
+      const res = await api.purgeOldEntries(Math.floor(days));
+      const updated = await api.getRetentionStatus();
+      setRetention(updated);
+      await onFeedsChanged();
+      onToast(`清理完成：已删除 ${res.deleted} 篇旧文章，剩余 ${res.remaining} 篇`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : '清理失败');
+    } finally {
+      setRetentionBusy(false);
+    }
+  }
+
   return (
     <aside className={`sheet ${open ? 'open' : ''}`} aria-hidden={!open} role="dialog" aria-label="订阅源管理">
       <header className="sheet-header">
@@ -214,6 +306,9 @@ export function FeedsSheet({
             <button type="button" className="btn btn-outline" onClick={() => fileInputRef.current?.click()}>
               导入 OPML
             </button>
+            <button type="button" className="btn btn-outline" onClick={() => void handleExportOpml()}>
+              导出 OPML
+            </button>
             <input
               ref={fileInputRef}
               type="file"
@@ -222,7 +317,7 @@ export function FeedsSheet({
               onChange={(e) => void handleOpmlFile(e.target.files?.[0])}
             />
             <button type="button" className="btn btn-outline" onClick={handleSeedDefaults}>
-              一键导入 4 个示例源
+              导入示例源
             </button>
           </div>
         </section>
@@ -235,12 +330,32 @@ export function FeedsSheet({
               className="btn btn-sm btn-outline"
               onClick={() => {
                 onSelectFeed(null);
+                onSelectGroup(null);
                 onBack();
               }}
             >
               查看全部源
             </button>
           </div>
+
+          {groupsSummary.length > 1 && (
+            <div className="group-filter-chips">
+              {groupsSummary.map((g) => (
+                <button
+                  key={g.name}
+                  type="button"
+                  className={`group-chip ${selectedGroup === g.name && !selectedFeedId ? 'active' : ''}`}
+                  onClick={() => {
+                    onSelectFeed(null);
+                    onSelectGroup(g.name);
+                    onBack();
+                  }}
+                >
+                  {g.name} ({g.unread})
+                </button>
+              ))}
+            </div>
+          )}
 
           {feeds.length === 0 ? (
             <div className="state-box">暂无订阅源，点上方「一键导入 4 个示例源」或导入 OPML</div>
@@ -253,6 +368,7 @@ export function FeedsSheet({
                       type="button"
                       className="feed-card-title"
                       onClick={() => {
+                        onSelectGroup(null);
                         onSelectFeed(f.id);
                         onBack();
                       }}
@@ -358,6 +474,79 @@ export function FeedsSheet({
               ))}
             </ul>
           )}
+        </section>
+
+        <section className="card">
+          <h2>显示偏好与数据治理</h2>
+
+          <div className="prefs-row" style={{ marginBottom: 10 }}>
+            <span className="prefs-label">主题</span>
+            <div className="prefs-chips">
+              {([
+                ['system', '跟随系统'],
+                ['light', '浅色'],
+                ['dark', '深色']
+              ] as Array<[ReaderTheme, string]>).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  className={`prefs-chip ${prefs.theme === val ? 'active' : ''}`}
+                  onClick={() => onChangePrefs({ theme: val })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <label className="inline-check" style={{ marginBottom: 12 }}>
+            <input
+              type="checkbox"
+              checked={prefs.showThumbnails}
+              onChange={(e) => onChangePrefs({ showThumbnails: e.target.checked })}
+            />
+            <span>时间线卡片显示首图缩略图</span>
+          </label>
+
+          <div className="form-section" style={{ marginTop: 6 }}>
+            <div className="form-label">自动清理旧文章（星标永不删除）</div>
+            {retention && (
+              <div className="meta-muted">
+                共 {retention.totalEntries} 篇 · 星标 {retention.starredEntries} 篇 · 可清理 {retention.expirableEntries} 篇
+                {retention.lastPurgeAt ? ` · 上次清理：${formatRelativeTime(retention.lastPurgeAt)}` : ''}
+              </div>
+            )}
+            <div className="retention-row">
+              <select
+                className="input input-sm"
+                value={retentionInput}
+                onChange={(e) => setRetentionInput(e.target.value)}
+              >
+                <option value="30">保留最近 30 天</option>
+                <option value="60">保留最近 60 天</option>
+                <option value="90">保留最近 90 天（推荐）</option>
+                <option value="180">保留最近 180 天</option>
+                <option value="365">保留最近 365 天</option>
+                <option value="0">不自动清理</option>
+              </select>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                disabled={retentionBusy}
+                onClick={() => void handleSaveRetention()}
+              >
+                保存
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger-ghost"
+                disabled={retentionBusy || Number(retentionInput) <= 0}
+                onClick={() => void handlePurgeNow()}
+              >
+                立即清理
+              </button>
+            </div>
+          </div>
         </section>
 
         <section className="card">

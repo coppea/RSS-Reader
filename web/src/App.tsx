@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EntryFilter, EntrySummary, Feed, Rule } from '@rss-reader/shared';
 import { api, ApiError, formatRelativeTime } from './api';
+import { applyReaderPrefs, loadReaderPrefs, saveReaderPrefs, type ReaderPrefs } from './prefs';
 import { LoginView } from './components/LoginView';
 import { ArticleSheet } from './components/ArticleSheet';
 import { FeedsSheet } from './components/FeedsSheet';
@@ -14,6 +15,8 @@ export default function App() {
   const [items, setItems] = useState<EntrySummary[]>([]);
   const [filter, setFilter] = useState<EntryFilter>('all');
   const [selectedFeedId, setSelectedFeedId] = useState<number | null>(null);
+  const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
+  const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -23,6 +26,7 @@ export default function App() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
+  const [prefs, setPrefs] = useState<ReaderPrefs>(() => loadReaderPrefs());
   const [openArticleId, setOpenArticleId] = useState<number | null>(null);
   const [feedsOpen, setFeedsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -30,8 +34,22 @@ export default function App() {
   const [defaultTranslateDisplay, setDefaultTranslateDisplay] = useState<'bilingual' | 'translated'>('bilingual');
   const [expandedCollapsedIds, setExpandedCollapsedIds] = useState<Set<number>>(new Set());
   const savedScrollYRef = useRef(0);
+  const lastSyncAtRef = useRef(0);
+  const reportedThumbHostsRef = useRef<Set<string>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    applyReaderPrefs(prefs);
+  }, [prefs]);
+
+  const handleChangePrefs = useCallback((patch: Partial<ReaderPrefs>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveReaderPrefs(next);
+      return next;
+    });
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -64,17 +82,22 @@ export default function App() {
   }, []);
 
   const loadTimeline = useCallback(
-    async (opts: { reset: boolean; cursor?: string | null }) => {
-      if (opts.reset) setLoading(true);
-      else setLoadingMore(true);
+    async (opts: { reset: boolean; cursor?: string | null; silent?: boolean }) => {
+      if (!opts.silent) {
+        if (opts.reset) setLoading(true);
+        else setLoadingMore(true);
+      }
 
       try {
         const res = await api.getTimeline({
           feedId: selectedFeedId,
+          group: selectedFeedId ? null : selectedGroup,
+          label: selectedLabel,
           filter,
           q: searchQuery,
           cursor: opts.reset ? null : opts.cursor
         });
+        lastSyncAtRef.current = Date.now();
         setItems((prev) => (opts.reset ? res.items : [...prev, ...res.items]));
         setNextCursor(res.nextCursor);
         setHasMore(res.hasMore);
@@ -82,15 +105,17 @@ export default function App() {
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           setAuth('out');
-        } else {
+        } else if (!opts.silent) {
           showToast(err instanceof Error ? err.message : '加载时间线失败');
         }
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (!opts.silent) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [selectedFeedId, filter, searchQuery, showToast]
+    [selectedFeedId, selectedGroup, selectedLabel, filter, searchQuery, showToast]
   );
 
   useEffect(() => {
@@ -106,6 +131,20 @@ export default function App() {
     if (auth !== 'in') return;
     void loadTimeline({ reset: true });
   }, [auth, loadTimeline]);
+
+  // Silent foreground refresh when returning to PWA after 3+ minutes away
+  useEffect(() => {
+    if (auth !== 'in') return;
+    function onVisibilityChange() {
+      if (document.visibilityState !== 'visible') return;
+      if (openArticleId !== null || feedsOpen || rulesOpen || aiSettingsOpen) return;
+      if (Date.now() - lastSyncAtRef.current < 3 * 60 * 1000) return;
+      void loadFeeds();
+      void loadTimeline({ reset: true, silent: true });
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [auth, openArticleId, feedsOpen, rulesOpen, aiSettingsOpen, loadFeeds, loadTimeline]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setSearchQuery(searchInput.trim()), 280);
@@ -167,6 +206,11 @@ export default function App() {
     setAiSettingsOpen(false);
     setOpenArticleId(id);
     history.pushState({ view: 'article', id }, '', `#entry-${id}`);
+  }
+
+  function handleNavigateArticle(id: number) {
+    setOpenArticleId(id);
+    history.replaceState({ view: 'article', id }, '', `#entry-${id}`);
   }
 
   function handleOpenFeeds() {
@@ -247,7 +291,10 @@ export default function App() {
 
   async function handleMarkAllRead() {
     try {
-      const res = await api.markAllRead(selectedFeedId);
+      const res = await api.markAllRead({
+        feedId: selectedFeedId,
+        group: selectedFeedId ? null : selectedGroup
+      });
       await loadFeeds();
       await loadTimeline({ reset: true });
       showToast(`已将 ${res.updated} 条标为已读`);
@@ -274,6 +321,26 @@ export default function App() {
   }
 
   const selectedFeed = feeds.find((f) => f.id === selectedFeedId) || null;
+  const groupsSummary = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const f of feeds) {
+      const g = f.group_name || '默认';
+      map.set(g, (map.get(g) ?? 0) + f.unread_count);
+    }
+    return Array.from(map.entries()).map(([name, unread]) => ({ name, unread }));
+  }, [feeds]);
+
+  const navigableItems = useMemo(
+    () => items.filter((it) => it.rule_state !== 'hidden'),
+    [items]
+  );
+  const currentIdx = openArticleId !== null ? navigableItems.findIndex((i) => i.id === openArticleId) : -1;
+  const prevEntry =
+    currentIdx > 0 ? { id: navigableItems[currentIdx - 1].id, title: navigableItems[currentIdx - 1].title } : null;
+  const nextEntry =
+    currentIdx >= 0 && currentIdx < navigableItems.length - 1
+      ? { id: navigableItems[currentIdx + 1].id, title: navigableItems[currentIdx + 1].title }
+      : null;
 
   return (
     <div className="app-shell">
@@ -281,7 +348,7 @@ export default function App() {
         <div className="header-inner">
           <div className="brand">
             <img src="/icon-192.png" alt="RSS" className="brand-icon" width={26} height={26} />
-            <h1>{selectedFeed ? selectedFeed.title : '全部订阅'}</h1>
+            <h1>{selectedFeed ? selectedFeed.title : selectedGroup ? selectedGroup : '全部订阅'}</h1>
             <span className="unread-pill">{unreadTotal}</span>
           </div>
           <div className="header-actions">
@@ -321,13 +388,59 @@ export default function App() {
             onChange={(e) => setSearchInput(e.target.value)}
           />
         </div>
+
+        {groupsSummary.length > 1 && (
+          <div className="group-bar" role="tablist" aria-label="分组筛选">
+            <button
+              type="button"
+              className={`group-chip ${!selectedGroup && !selectedFeedId ? 'active' : ''}`}
+              onClick={() => {
+                setSelectedFeedId(null);
+                setSelectedGroup(null);
+              }}
+            >
+              全部分组
+            </button>
+            {groupsSummary.map((g) => (
+              <button
+                key={g.name}
+                type="button"
+                className={`group-chip ${selectedGroup === g.name && !selectedFeedId ? 'active' : ''}`}
+                onClick={() => {
+                  setSelectedFeedId(null);
+                  setSelectedGroup(g.name);
+                }}
+              >
+                {g.name}
+                {g.unread > 0 && <span className="group-chip-count">{g.unread}</span>}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
       <main className="timeline-view">
-        {selectedFeed && (
+        {(selectedFeed || selectedGroup || selectedLabel) && (
           <div className="active-filter-bar">
-            <span>当前筛选：{selectedFeed.title}</span>
-            <button type="button" className="btn btn-xs btn-outline" onClick={() => setSelectedFeedId(null)}>
+            <span>
+              当前筛选：
+              {[
+                selectedFeed ? `源「${selectedFeed.title}」` : null,
+                !selectedFeed && selectedGroup ? `分组「${selectedGroup}」` : null,
+                selectedLabel ? `标签「${selectedLabel}」` : null
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+            <button
+              type="button"
+              className="btn btn-xs btn-outline"
+              onClick={() => {
+                setSelectedFeedId(null);
+                setSelectedGroup(null);
+                setSelectedLabel(null);
+              }}
+            >
               清除
             </button>
           </div>
@@ -383,7 +496,18 @@ export default function App() {
                         {item.has_video && <span className="video-badge" title="含视频">▶ 视频</span>}
                         {item.prefer_iframe && <span className="view-pill">原页</span>}
                         {item.labels.slice(0, 2).map((lbl) => (
-                          <span key={lbl} className="label-pill">{lbl}</span>
+                          <button
+                            key={lbl}
+                            type="button"
+                            className="label-pill label-pill-btn"
+                            title={`按标签「${lbl}」筛选`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedLabel(selectedLabel === lbl ? null : lbl);
+                            }}
+                          >
+                            {lbl}
+                          </button>
                         ))}
                       </div>
                       <div className="item-right-meta">
@@ -391,8 +515,35 @@ export default function App() {
                         <span className="time-text">{formatRelativeTime(item.published_at)}</span>
                       </div>
                     </div>
-                    <h3 className="feed-item-title">{item.title}</h3>
-                    {item.snippet && <p className="feed-item-summary">{item.snippet}</p>}
+                    <div className="feed-item-main">
+                      <div className="feed-item-text">
+                        <h3 className="feed-item-title">{item.title}</h3>
+                        {item.snippet && <p className="feed-item-summary">{item.snippet}</p>}
+                      </div>
+                      {prefs.showThumbnails && item.thumbnail_url && (
+                        <img
+                          src={item.thumbnail_url}
+                          alt=""
+                          loading="lazy"
+                          className="feed-thumb"
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            if (img.dataset.retriedProxy !== '1' && item.thumbnail_proxy_url) {
+                              img.dataset.retriedProxy = '1';
+                              img.src = item.thumbnail_proxy_url;
+                              const h = item.thumbnail_host;
+                              if (h && !reportedThumbHostsRef.current.has(h)) {
+                                reportedThumbHostsRef.current.add(h);
+                                void api.reportImgHost(h);
+                              }
+                            } else {
+                              img.style.display = 'none';
+                            }
+                          }}
+                        />
+                      )}
+                    </div>
                     {filter === 'hidden' && item.rule_hits.length > 0 && (
                       <div className="hidden-reason">
                         命中规则：{item.rule_hits.map((h) => h.ruleName).join('、')}
@@ -430,6 +581,11 @@ export default function App() {
         entryId={openArticleId}
         open={openArticleId !== null}
         defaultTranslateDisplay={defaultTranslateDisplay}
+        prefs={prefs}
+        onChangePrefs={handleChangePrefs}
+        prevEntry={prevEntry}
+        nextEntry={nextEntry}
+        onNavigateEntry={handleNavigateArticle}
         onBack={handleCloseSheet}
         onOpenAiSettings={handleOpenAiSettings}
         onStateChange={handleEntryStateChange}
@@ -440,8 +596,18 @@ export default function App() {
         open={feedsOpen}
         feeds={feeds}
         selectedFeedId={selectedFeedId}
+        selectedGroup={selectedGroup}
+        prefs={prefs}
+        onChangePrefs={handleChangePrefs}
         onBack={handleCloseSheet}
-        onSelectFeed={(id) => setSelectedFeedId(id)}
+        onSelectFeed={(id) => {
+          setSelectedGroup(null);
+          setSelectedFeedId(id);
+        }}
+        onSelectGroup={(g) => {
+          setSelectedFeedId(null);
+          setSelectedGroup(g);
+        }}
         onFeedsChanged={async () => {
           await loadFeeds();
           await loadTimeline({ reset: true });

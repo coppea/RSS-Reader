@@ -65,3 +65,51 @@ export function parseOpml(xmlText: string): ParsedOpmlFeed[] {
   walk(body.outline, '默认');
   return results;
 }
+
+function escapeXmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export function generateOpml(
+  feeds: Array<{ title: string; url: string; site_url: string; group_name: string }>
+): string {
+  const groups = new Map<string, Array<{ title: string; url: string; site_url: string }>>();
+  for (const f of feeds) {
+    const group = (f.group_name || '默认').trim() || '默认';
+    const list = groups.get(group);
+    if (list) list.push(f);
+    else groups.set(group, [f]);
+  }
+
+  const lines: string[] = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<opml version="2.0">',
+    '  <head>',
+    '    <title>RSS Reader Subscriptions</title>',
+    `    <dateCreated>${new Date().toUTCString()}</dateCreated>`,
+    '  </head>',
+    '  <body>'
+  ];
+
+  for (const [groupName, items] of groups.entries()) {
+    const g = escapeXmlAttr(groupName);
+    lines.push(`    <outline text="${g}" title="${g}">`);
+    for (const f of items) {
+      const title = escapeXmlAttr(f.title || f.url);
+      const xmlUrl = escapeXmlAttr(f.url);
+      const htmlUrl = escapeXmlAttr(f.site_url || '');
+      const htmlAttr = htmlUrl ? ` htmlUrl="${htmlUrl}"` : '';
+      lines.push(`      <outline type="rss" text="${title}" title="${title}" xmlUrl="${xmlUrl}"${htmlAttr} />`);
+    }
+    lines.push('    </outline>');
+  }
+
+  lines.push('  </body>');
+  lines.push('</opml>');
+  return lines.join('\n');
+}

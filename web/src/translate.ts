@@ -18,6 +18,16 @@ export function annotateTranslatableHtml(html: string): { html: string; blocks: 
   }
 
   const doc = new DOMParser().parseFromString(html, 'text/html');
+
+  // Force all external HTTP(S) links to open in a new tab so standalone PWA reading isn't hijacked
+  for (const anchor of doc.body.querySelectorAll('a[href]')) {
+    const href = (anchor.getAttribute('href') || '').trim();
+    if (/^https?:\/\//i.test(href)) {
+      anchor.setAttribute('target', '_blank');
+      anchor.setAttribute('rel', 'noopener noreferrer');
+    }
+  }
+
   const candidates = doc.body.querySelectorAll(CANDIDATE_SELECTOR);
   const blocks: TranslatableBlock[] = [];
   let idx = 0;

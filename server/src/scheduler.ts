@@ -3,6 +3,7 @@ import type { AppConfig } from './config.js';
 import { syncEntryFts, type RssDatabase } from './db.js';
 import { parseFeed } from './feed-parser.js';
 import { extractFullArticle, sanitizeFeedHtml } from './extractor.js';
+import { purgeExpiredEntries } from './maintenance.js';
 import { fetchWithTransport, formatFetchError } from './net.js';
 import { applyRulesToEntry, loadEnabledRules } from './rules.js';
 
@@ -198,6 +199,7 @@ export async function fetchFeedById(
 export class FeedScheduler {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  private lastAutoPurgeAt = 0;
 
   constructor(private db: RssDatabase, private config: AppConfig) {}
 
@@ -220,6 +222,18 @@ export class FeedScheduler {
     this.running = true;
     try {
       const now = Date.now();
+      if (now - this.lastAutoPurgeAt >= 6 * 3600 * 1000) {
+        this.lastAutoPurgeAt = now;
+        try {
+          const purge = purgeExpiredEntries(this.db);
+          if (purge.deleted > 0) {
+            console.log(`[maintenance] Auto-purged ${purge.deleted} entries older than ${purge.retentionDays}d`);
+          }
+        } catch (err) {
+          console.warn('[maintenance] Auto-purge failed:', err instanceof Error ? err.message : err);
+        }
+      }
+
       const due = this.db.prepare(`
         SELECT id FROM feeds
         WHERE enabled = 1 AND next_fetch_at <= ?

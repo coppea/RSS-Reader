@@ -7,13 +7,24 @@ import type {
   EntryDetail
 } from '@rss-reader/shared';
 import { api, formatRelativeTime, streamPostSse } from '../api';
+import type { ReaderFontSize, ReaderLineHeight, ReaderPrefs, ReaderTheme } from '../prefs';
 import { annotateTranslatableHtml, applyTranslationsToContainer } from '../translate';
 import { transformArticleVideos, type DetectedVideo } from '../video';
+
+interface ArticleNavTarget {
+  id: number;
+  title: string;
+}
 
 interface ArticleSheetProps {
   entryId: number | null;
   open: boolean;
   defaultTranslateDisplay?: AiTranslateDisplay;
+  prefs: ReaderPrefs;
+  onChangePrefs: (patch: Partial<ReaderPrefs>) => void;
+  prevEntry: ArticleNavTarget | null;
+  nextEntry: ArticleNavTarget | null;
+  onNavigateEntry: (id: number) => void;
   onBack: () => void;
   onOpenAiSettings?: () => void;
   onStateChange: (id: number, patch: { read?: boolean; starred?: boolean }) => void;
@@ -85,6 +96,11 @@ export function ArticleSheet({
   entryId,
   open,
   defaultTranslateDisplay = 'bilingual',
+  prefs,
+  onChangePrefs,
+  prevEntry,
+  nextEntry,
+  onNavigateEntry,
   onBack,
   onOpenAiSettings,
   onStateChange,
@@ -95,6 +111,12 @@ export function ArticleSheet({
   const [extracting, setExtracting] = useState(false);
   const [viewMode, setViewMode] = useState<ReaderViewMode>('feed');
   const [modalVideo, setModalVideo] = useState<DetectedVideo | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    images: Array<{ src: string; alt: string }>;
+    index: number;
+    zoomed: boolean;
+  } | null>(null);
+  const [showPrefs, setShowPrefs] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [headerHidden, setHeaderHidden] = useState(false);
   const [atTop, setAtTop] = useState(true);
@@ -149,6 +171,8 @@ export function ArticleSheet({
     setTrTitle(null);
     setTrBlocks({});
     setTrMeta(null);
+    setLightbox(null);
+    setShowPrefs(false);
     autoTriggeredRef.current = '';
   }, [entryId, open, viewMode, abortAiRequests]);
 
@@ -567,7 +591,7 @@ export function ArticleSheet({
     }
   }
 
-  // Delegated click handler for video facade cards (inline play or modal popup)
+  // Delegated click handler for video facade cards & fullscreen image lightbox
   useEffect(() => {
     const container = contentRef.current;
     if (!container || viewMode === 'iframe') return;
@@ -575,7 +599,29 @@ export function ArticleSheet({
     function handleClick(e: MouseEvent) {
       const target = e.target as HTMLElement | null;
       if (!target) return;
-      if (target.closest('a')) return; // let external "原站 ↗" link work natively
+
+      // Fullscreen image lightbox (preserve external non-image links)
+      const imgEl = target.closest('img') as HTMLImageElement | null;
+      if (imgEl && !imgEl.closest('.video-facade')) {
+        const parentLink = imgEl.closest('a') as HTMLAnchorElement | null;
+        if (parentLink) {
+          const href = parentLink.href || '';
+          const isImgLink = /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(href) || href === imgEl.currentSrc || href === imgEl.src;
+          if (!isImgLink) return;
+          e.preventDefault();
+        }
+        const allImgs = Array.from(container!.querySelectorAll('img')).filter(
+          (im) => !im.closest('.video-facade') && (im.currentSrc || im.src)
+        );
+        const images = allImgs.map((im) => ({ src: im.currentSrc || im.src, alt: im.alt || '' }));
+        const index = Math.max(0, allImgs.indexOf(imgEl));
+        if (images.length > 0) {
+          setLightbox({ images, index, zoomed: false });
+        }
+        return;
+      }
+
+      if (target.closest('a')) return; // let external links work natively
 
       const facade = target.closest('.video-facade') as HTMLElement | null;
       if (!facade) return;
@@ -626,6 +672,29 @@ export function ArticleSheet({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [modalVideo]);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setLightbox(null);
+      } else if (e.key === 'ArrowLeft') {
+        setLightbox((prev) =>
+          prev && prev.images.length > 1
+            ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length, zoomed: false }
+            : prev
+        );
+      } else if (e.key === 'ArrowRight') {
+        setLightbox((prev) =>
+          prev && prev.images.length > 1
+            ? { ...prev, index: (prev.index + 1) % prev.images.length, zoomed: false }
+            : prev
+        );
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightbox]);
 
   const hasTranslation = Boolean(trTitle) || Object.keys(trBlocks).length > 0;
   const isFloatingHeader = viewMode !== 'iframe';
@@ -813,7 +882,74 @@ export function ArticleSheet({
                     {trMeta.provider}{trMeta.cached ? ' · 缓存' : ''}
                   </span>
                 )}
+
+                <button
+                  type="button"
+                  className={`ai-bar-btn ai-bar-aa ${showPrefs ? 'active' : ''}`}
+                  title="排版与主题设置"
+                  onClick={() => setShowPrefs((v) => !v)}
+                >
+                  Aa
+                </button>
               </div>
+
+              {showPrefs && (
+                <div className="reader-prefs-panel" role="group" aria-label="排版与主题设置">
+                  <div className="prefs-row">
+                    <span className="prefs-label">主题</span>
+                    <div className="prefs-chips">
+                      {([
+                        ['system', '跟随'],
+                        ['light', '浅色'],
+                        ['dark', '深色']
+                      ] as Array<[ReaderTheme, string]>).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          className={`prefs-chip ${prefs.theme === val ? 'active' : ''}`}
+                          onClick={() => onChangePrefs({ theme: val })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="prefs-row">
+                    <span className="prefs-label">字号</span>
+                    <div className="prefs-chips">
+                      {([14, 16, 18, 20] as ReaderFontSize[]).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          className={`prefs-chip ${prefs.fontSize === sz ? 'active' : ''}`}
+                          onClick={() => onChangePrefs({ fontSize: sz })}
+                        >
+                          {sz}px
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="prefs-row">
+                    <span className="prefs-label">行距</span>
+                    <div className="prefs-chips">
+                      {([
+                        ['compact', '紧凑'],
+                        ['normal', '标准'],
+                        ['relaxed', '宽松']
+                      ] as Array<[ReaderLineHeight, string]>).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          className={`prefs-chip ${prefs.lineHeight === val ? 'active' : ''}`}
+                          onClick={() => onChangePrefs({ lineHeight: val })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {showSummaryCard && (
                 <section className="ai-summary-card" aria-label="AI 摘要">
@@ -937,8 +1073,105 @@ export function ArticleSheet({
                   浏览器打开原页 ↗
                 </a>
               </div>
+
+              {(prevEntry || nextEntry) && (
+                <nav className="article-nav-row" aria-label="上下篇导航">
+                  {prevEntry ? (
+                    <button
+                      type="button"
+                      className="article-nav-btn"
+                      onClick={() => onNavigateEntry(prevEntry.id)}
+                    >
+                      <span className="article-nav-dir">← 上一篇</span>
+                      <span className="article-nav-title">{prevEntry.title}</span>
+                    </button>
+                  ) : (
+                    <div />
+                  )}
+                  {nextEntry ? (
+                    <button
+                      type="button"
+                      className="article-nav-btn is-next"
+                      onClick={() => onNavigateEntry(nextEntry.id)}
+                    >
+                      <span className="article-nav-dir">下一篇 →</span>
+                      <span className="article-nav-title">{nextEntry.title}</span>
+                    </button>
+                  ) : (
+                    <div />
+                  )}
+                </nav>
+              )}
             </article>
           )}
+        </div>
+      )}
+
+      {lightbox && lightbox.images[lightbox.index] && (
+        <div
+          className="img-lightbox-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="图片预览"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLightbox(null);
+          }}
+        >
+          <div
+            className={`img-lightbox-stage ${lightbox.zoomed ? 'is-zoomed' : ''}`}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setLightbox(null);
+            }}
+          >
+            <img
+              src={lightbox.images[lightbox.index].src}
+              alt={lightbox.images[lightbox.index].alt}
+              className={`img-lightbox-img ${lightbox.zoomed ? 'is-zoomed' : ''}`}
+              onClick={() => setLightbox((prev) => (prev ? { ...prev, zoomed: !prev.zoomed } : prev))}
+            />
+          </div>
+          <div className="img-lightbox-bar">
+            {lightbox.images.length > 1 && (
+              <button
+                type="button"
+                className="img-lightbox-btn"
+                onClick={() =>
+                  setLightbox((prev) =>
+                    prev
+                      ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length, zoomed: false }
+                      : prev
+                  )
+                }
+              >
+                ← 上一张
+              </button>
+            )}
+            <span className="img-lightbox-counter">
+              {lightbox.index + 1} / {lightbox.images.length}
+            </span>
+            <button
+              type="button"
+              className="img-lightbox-btn"
+              onClick={() => setLightbox((prev) => (prev ? { ...prev, zoomed: !prev.zoomed } : prev))}
+            >
+              {lightbox.zoomed ? '还原' : '放大'}
+            </button>
+            {lightbox.images.length > 1 && (
+              <button
+                type="button"
+                className="img-lightbox-btn"
+                onClick={() =>
+                  setLightbox((prev) =>
+                    prev
+                      ? { ...prev, index: (prev.index + 1) % prev.images.length, zoomed: false }
+                      : prev
+                  )
+                }
+              >
+                下一张 →
+              </button>
+            )}
+          </div>
         </div>
       )}
 

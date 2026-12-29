@@ -164,6 +164,9 @@ export interface EntrySummary {
   auto_summary: boolean;
   auto_translate: boolean;
   has_video: boolean;
+  thumbnail_url: string | null;
+  thumbnail_proxy_url: string | null;
+  thumbnail_host: string | null;
   extraction_status: 'none' | 'ok' | 'failed';
 }
 
@@ -280,4 +283,20 @@ export interface AiTestResult {
   latencyMs: number;
   sample?: string;
   error?: string;
+}
+
+// Data Governance & Maintenance
+export interface RetentionStatus {
+  retentionDays: number;
+  lastPurgeAt: number | null;
+  totalEntries: number;
+  starredEntries: number;
+  expirableEntries: number;
+}
+
+export interface PurgeResult {
+  deleted: number;
+  remaining: number;
+  retentionDays: number;
+  ranAt: number;
 }

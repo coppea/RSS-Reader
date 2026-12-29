@@ -8,7 +8,9 @@ import type {
   EntryFilter,
   Feed,
   OpmlImportResult,
+  PurgeResult,
   RefreshFeedResult,
+  RetentionStatus,
   Rule,
   RulePreviewResult,
   RuleReplayResult,
@@ -79,9 +81,28 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ xml })
     }),
+  exportOpml: async (): Promise<string> => {
+    const res = await fetch('/api/feeds/export-opml', { credentials: 'same-origin' });
+    if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
+    return res.text();
+  },
+
+  getRetentionStatus: () => request<RetentionStatus>('/api/maintenance/retention'),
+  updateRetentionDays: (retentionDays: number) =>
+    request<RetentionStatus>('/api/maintenance/retention', {
+      method: 'PUT',
+      body: JSON.stringify({ retentionDays })
+    }),
+  purgeOldEntries: (retentionDays?: number) =>
+    request<PurgeResult>('/api/maintenance/purge', {
+      method: 'POST',
+      body: JSON.stringify(retentionDays !== undefined ? { retentionDays } : {})
+    }),
 
   getTimeline: (params: {
     feedId?: number | null;
+    group?: string | null;
+    label?: string | null;
     filter: EntryFilter;
     q?: string;
     cursor?: string | null;
@@ -91,6 +112,8 @@ export const api = {
     qs.set('filter', params.filter);
     qs.set('limit', String(params.limit ?? 30));
     if (params.feedId) qs.set('feedId', String(params.feedId));
+    if (params.group && params.group.trim()) qs.set('group', params.group.trim());
+    if (params.label && params.label.trim()) qs.set('label', params.label.trim());
     if (params.q && params.q.trim()) qs.set('q', params.q.trim());
     if (params.cursor) qs.set('cursor', params.cursor);
     return request<TimelineResponse>(`/api/timeline?${qs.toString()}`);
@@ -111,10 +134,13 @@ export const api = {
       `/api/entries/${id}/state`,
       { method: 'POST', body: JSON.stringify(patch) }
     ),
-  markAllRead: (feedId?: number | null) =>
+  markAllRead: (opts?: { feedId?: number | null; group?: string | null }) =>
     request<{ updated: number }>('/api/entries/mark-all-read', {
       method: 'POST',
-      body: JSON.stringify(feedId ? { feedId } : {})
+      body: JSON.stringify({
+        ...(opts?.feedId ? { feedId: opts.feedId } : {}),
+        ...(opts?.group ? { group: opts.group } : {})
+      })
     }),
 
   reportImgHost: (host: string) =>

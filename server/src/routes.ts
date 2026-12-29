@@ -54,8 +54,15 @@ import {
   setSessionCookie
 } from './auth.js';
 import { extractFullArticle } from './extractor.js';
-import { getOrigin, handleImageProxy, reportHostNeedsProxy, rewriteHtmlImages } from './img-proxy.js';
-import { parseOpml } from './opml.js';
+import {
+  extractThumbnailFromHtml,
+  getOrigin,
+  handleImageProxy,
+  reportHostNeedsProxy,
+  rewriteHtmlImages
+} from './img-proxy.js';
+import { getRetentionStatus, purgeExpiredEntries, saveRetentionDays } from './maintenance.js';
+import { generateOpml, parseOpml } from './opml.js';
 import {
   applyRewrites,
   listRules,
@@ -114,11 +121,20 @@ const HAS_VIDEO_SQL = `(
   OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%.webm%'
 ) AS has_video`;
 
-function mapEntrySummary(row: Record<string, unknown>): { summary: EntrySummary; actions: StoredRuleActions } {
+function mapEntrySummary(
+  row: Record<string, unknown>,
+  db: RssDatabase,
+  hmacSecret: string
+): { summary: EntrySummary; actions: StoredRuleActions } {
   const labels = parseJsonSafe<string[]>(row.rule_labels_json, []);
   const ruleHits = parseJsonSafe<RuleHit[]>(row.rule_hits_json, []);
   const actions = parseJsonSafe<StoredRuleActions>(row.rule_actions_json, {});
   const displayTitle = applyRewrites(String(row.title), actions.rewrites, 'title');
+  const origin = getOrigin(String(row.url || '')) || getOrigin(String(row.feed_site_url || ''));
+  const thumbHtml = String(row.extracted_html || '') || String(row.feed_html || '');
+  const thumb = thumbHtml
+    ? extractThumbnailFromHtml(thumbHtml, origin, db, hmacSecret)
+    : { url: null, proxyUrl: null, host: null };
 
   return {
     summary: {
@@ -143,6 +159,9 @@ function mapEntrySummary(row: Record<string, unknown>): { summary: EntrySummary;
       auto_summary: Boolean(actions.auto_summary),
       auto_translate: Boolean(actions.auto_translate),
       has_video: Number(row.has_video) === 1,
+      thumbnail_url: thumb.url,
+      thumbnail_proxy_url: thumb.proxyUrl,
+      thumbnail_host: thumb.host,
       extraction_status: (String(row.extraction_status || 'none') as 'none' | 'ok' | 'failed')
     },
     actions
@@ -228,6 +247,7 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
   app.use('/api/rules', authMw);
   app.use('/api/rules/*', authMw);
   app.use('/api/ai/*', authMw);
+  app.use('/api/maintenance/*', authMw);
 
   // Feeds CRUD
   app.get('/api/feeds', (c) => {
@@ -388,9 +408,52 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
     return c.json(result);
   });
 
-  // Timeline with Keyset cursor + FTS5 trigram search + hidden filter
+  app.get('/api/feeds/export-opml', (c) => {
+    const rows = db.prepare(`
+      SELECT title, url, site_url, group_name
+      FROM feeds
+      ORDER BY group_name ASC, title ASC, id ASC
+    `).all() as Array<{ title: string; url: string; site_url: string; group_name: string }>;
+
+    const xml = generateOpml(rows);
+    return new Response(xml, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="rss-reader-feeds.opml"',
+        'Cache-Control': 'no-store'
+      }
+    });
+  });
+
+  // Data Governance / Retention Maintenance
+  app.get('/api/maintenance/retention', (c) => {
+    return c.json(getRetentionStatus(db));
+  });
+
+  app.put('/api/maintenance/retention', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { retentionDays?: number } | null;
+    if (!body || body.retentionDays === undefined) {
+      return c.json({ error: '缺少 retentionDays 参数' }, 400);
+    }
+    try {
+      return c.json(saveRetentionDays(db, Number(body.retentionDays)));
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : '参数无效' }, 400);
+    }
+  });
+
+  app.post('/api/maintenance/purge', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { retentionDays?: number };
+    const result = purgeExpiredEntries(db, body.retentionDays);
+    return c.json(result);
+  });
+
+  // Timeline with Keyset cursor + FTS5 trigram search + group/label/hidden filters
   app.get('/api/timeline', (c) => {
     const feedIdRaw = c.req.query('feedId');
+    const group = (c.req.query('group') || '').trim();
+    const label = (c.req.query('label') || '').trim();
     const filter = (c.req.query('filter') || 'all') as EntryFilter;
     const q = (c.req.query('q') || '').trim();
     const cursor = parseCursor(c.req.query('cursor'));
@@ -402,6 +465,13 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
     if (feedIdRaw && Number.isFinite(Number(feedIdRaw))) {
       where.push('e.feed_id = ?');
       params.push(Number(feedIdRaw));
+    } else if (group) {
+      where.push('f.group_name = ?');
+      params.push(group);
+    }
+    if (label) {
+      where.push('EXISTS (SELECT 1 FROM json_each(e.rule_labels_json) WHERE value = ?)');
+      params.push(label);
     }
     if (filter === 'unread') {
       where.push('e.read = 0');
@@ -431,6 +501,8 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
              e.url, e.title, e.author, e.snippet, e.published_at, e.fetched_at,
              e.updated_at, e.read, e.starred, e.rule_state,
              e.rule_hits_json, e.rule_labels_json, e.rule_actions_json,
+             COALESCE(c.feed_html, '') AS feed_html,
+             c.extracted_html,
              COALESCE(c.extraction_status, 'none') AS extraction_status,
              ${HAS_VIDEO_SQL}
       FROM entries e
@@ -445,7 +517,7 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
     const rows = db.prepare(sql).all(...params, limit + 1) as Record<string, unknown>[];
     const hasMore = rows.length > limit;
     const sliced = hasMore ? rows.slice(0, limit) : rows;
-    const items = sliced.map((r) => mapEntrySummary(r).summary);
+    const items = sliced.map((r) => mapEntrySummary(r, db, config.hmacSecret).summary);
     const last = items[items.length - 1];
     const nextCursor = hasMore && last ? `${last.published_at}:${last.id}` : null;
     const unreadTotal = Number((db.prepare("SELECT COUNT(*) AS c FROM entries WHERE read = 0 AND rule_state != 'hidden'").get() as { c: number }).c);
@@ -477,7 +549,7 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
 
     if (!row) return c.json({ error: 'Entry not found' }, 404);
 
-    const { summary, actions } = mapEntrySummary(row);
+    const { summary, actions } = mapEntrySummary(row, db, config.hmacSecret);
     const origin = getOrigin(String(row.url)) || getOrigin(String(row.feed_site_url || ''));
     const rewrittenFeedHtml = applyRewrites(String(row.feed_html || ''), actions.rewrites, 'html');
     const rewrittenExtractedHtml = row.extracted_html
@@ -546,7 +618,7 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
   });
 
   app.post('/api/entries/mark-all-read', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { feedId?: number };
+    const body = (await c.req.json().catch(() => ({}))) as { feedId?: number; group?: string };
     const now = Date.now();
     let res;
     if (body.feedId && Number.isFinite(Number(body.feedId))) {
@@ -554,6 +626,11 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
         now,
         Number(body.feedId)
       );
+    } else if (body.group && body.group.trim()) {
+      res = db.prepare(`
+        UPDATE entries SET read = 1, updated_at = ?
+        WHERE read = 0 AND feed_id IN (SELECT id FROM feeds WHERE group_name = ?)
+      `).run(now, body.group.trim());
     } else {
       res = db.prepare('UPDATE entries SET read = 1, updated_at = ? WHERE read = 0').run(now);
     }

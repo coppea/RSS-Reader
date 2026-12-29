@@ -104,6 +104,42 @@ export function rewriteHtmlImages(
   });
 }
 
+const SKIP_THUMB_RE = /(?:zw\.png|blank\.gif|spacer|pixel|tracking|favicon|1x1|\.svg(?:\?|$))/i;
+
+export function extractThumbnailFromHtml(
+  html: string,
+  entryOrigin: string,
+  db: RssDatabase,
+  secret: string
+): { url: string | null; proxyUrl: string | null; host: string | null } {
+  if (!html) return { url: null, proxyUrl: null, host: null };
+  const imgRe = /<img\b([^>]*)>/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = imgRe.exec(html)) !== null) {
+    const attrs = match[1] || '';
+    const srcMatch = attrs.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const rawSrc = (srcMatch?.[1] ?? srcMatch?.[2] ?? srcMatch?.[3] ?? '').trim();
+    if (!rawSrc || rawSrc.startsWith('data:') || rawSrc.startsWith('/img?')) continue;
+    if (!rawSrc.startsWith('http://') && !rawSrc.startsWith('https://')) continue;
+    if (SKIP_THUMB_RE.test(rawSrc)) continue;
+
+    // Skip 1px tracking pixels
+    if (/\b(?:width|height)\s*=\s*["']?1(?:px)?["']?(?:\s|\/|$)/i.test(attrs)) continue;
+
+    const host = getHostLower(rawSrc);
+    if (!host) continue;
+
+    const proxyUrl = signImageUrl(rawSrc, entryOrigin, secret);
+    if (shouldProxyHost(db, host)) {
+      return { url: proxyUrl, proxyUrl: null, host };
+    }
+    return { url: rawSrc, proxyUrl, host };
+  }
+
+  return { url: null, proxyUrl: null, host: null };
+}
+
 const directAgent = new Agent({ connect: { timeout: 8000 } });
 
 async function fetchWithSafeRedirects(
