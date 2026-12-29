@@ -1,0 +1,667 @@
+import type { Hono } from 'hono';
+import type {
+  CreateFeedInput,
+  CreateRuleInput,
+  EntryDetail,
+  EntryFilter,
+  EntrySummary,
+  Feed,
+  HealthResponse,
+  OpmlImportResult,
+  Rule,
+  RuleHit,
+  TimelineResponse,
+  UpdateFeedInput,
+  UpdateRuleInput
+} from '@rss-reader/shared';
+import type { AppConfig } from './config.js';
+import { deleteEntryFts, seedDefaultFeeds, type RssDatabase } from './db.js';
+import {
+  checkLoginRateLimit,
+  clearLoginFailures,
+  clearSessionCookie,
+  createAuthMiddleware,
+  getClientIp,
+  isAuthenticated,
+  recordLoginFailure,
+  safeEqualStr,
+  setSessionCookie
+} from './auth.js';
+import { extractFullArticle } from './extractor.js';
+import { getOrigin, handleImageProxy, reportHostNeedsProxy, rewriteHtmlImages } from './img-proxy.js';
+import { parseOpml } from './opml.js';
+import {
+  applyRewrites,
+  listRules,
+  mapRuleRow,
+  previewRule,
+  replayAllEntries,
+  validateRuleDefinition,
+  type StoredRuleActions
+} from './rules.js';
+import { fetchFeedById, type FeedScheduler } from './scheduler.js';
+
+const startedAt = Date.now();
+
+function mapFeedRow(row: Record<string, unknown>): Feed {
+  return {
+    id: Number(row.id),
+    url: String(row.url),
+    site_url: String(row.site_url || ''),
+    title: String(row.title),
+    group_name: String(row.group_name || '默认'),
+    icon_url: row.icon_url ? String(row.icon_url) : null,
+    enabled: Number(row.enabled) === 1,
+    poll_interval_sec: Number(row.poll_interval_sec),
+    fetch_fulltext_on_ingest: Number(row.fetch_fulltext_on_ingest) === 1,
+    use_proxy: Number(row.use_proxy) === 1,
+    etag: row.etag ? String(row.etag) : null,
+    last_modified: row.last_modified ? String(row.last_modified) : null,
+    last_fetched_at: row.last_fetched_at != null ? Number(row.last_fetched_at) : null,
+    next_fetch_at: Number(row.next_fetch_at),
+    consecutive_failures: Number(row.consecutive_failures),
+    last_error: row.last_error ? String(row.last_error) : null,
+    unread_count: Number(row.unread_count ?? 0),
+    total_count: Number(row.total_count ?? 0),
+    created_at: Number(row.created_at)
+  };
+}
+
+function parseJsonSafe<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== 'string' || !raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+const HAS_VIDEO_SQL = `(
+  LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%bilibili.com/video/%'
+  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%player.bilibili.com%'
+  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%youtube.com/watch%'
+  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%youtu.be/%'
+  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%youtube.com/embed/%'
+  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%vimeo.com/%'
+  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%<video%'
+  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%.mp4%'
+  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%.webm%'
+) AS has_video`;
+
+function mapEntrySummary(row: Record<string, unknown>): { summary: EntrySummary; actions: StoredRuleActions } {
+  const labels = parseJsonSafe<string[]>(row.rule_labels_json, []);
+  const ruleHits = parseJsonSafe<RuleHit[]>(row.rule_hits_json, []);
+  const actions = parseJsonSafe<StoredRuleActions>(row.rule_actions_json, {});
+  const displayTitle = applyRewrites(String(row.title), actions.rewrites, 'title');
+
+  return {
+    summary: {
+      id: Number(row.id),
+      feed_id: Number(row.feed_id),
+      feed_title: String(row.feed_title),
+      feed_site_url: String(row.feed_site_url || ''),
+      url: String(row.url),
+      title: displayTitle,
+      author: row.author ? String(row.author) : null,
+      snippet: String(row.snippet || ''),
+      published_at: Number(row.published_at),
+      fetched_at: Number(row.fetched_at),
+      updated_at: Number(row.updated_at),
+      read: Number(row.read) === 1,
+      starred: Number(row.starred) === 1,
+      rule_state: String(row.rule_state || 'normal'),
+      labels: Array.isArray(labels) ? labels : [],
+      rule_hits: Array.isArray(ruleHits) ? ruleHits : [],
+      prefer_iframe: Boolean(actions.prefer_iframe),
+      skip_ai: Boolean(actions.skip_ai),
+      has_video: Number(row.has_video) === 1,
+      extraction_status: (String(row.extraction_status || 'none') as 'none' | 'ok' | 'failed')
+    },
+    actions
+  };
+}
+
+function parseCursor(raw: string | undefined): { publishedAt: number; id: number } | null {
+  if (!raw) return null;
+  const [pStr, idStr] = raw.split(':');
+  const publishedAt = Number(pStr);
+  const id = Number(idStr);
+  if (!Number.isFinite(publishedAt) || !Number.isFinite(id)) return null;
+  return { publishedAt, id };
+}
+
+function sanitizeFtsQuery(q: string): string {
+  return `"${q.replace(/"/g, '""')}"`;
+}
+
+export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, scheduler: FeedScheduler): void {
+  // Public image proxy (HMAC-protected)
+  app.get('/img', (c) => handleImageProxy(c, db, config));
+
+  // Public health check
+  app.get('/api/health', (c) => {
+    const now = Date.now();
+    const feedCount = Number((db.prepare('SELECT COUNT(*) AS c FROM feeds').get() as { c: number }).c);
+    const entryCount = Number((db.prepare('SELECT COUNT(*) AS c FROM entries').get() as { c: number }).c);
+    const unreadCount = Number((db.prepare('SELECT COUNT(*) AS c FROM entries WHERE read = 0').get() as { c: number }).c);
+    const dueFeedCount = Number((db.prepare('SELECT COUNT(*) AS c FROM feeds WHERE enabled = 1 AND next_fetch_at <= ?').get(now) as { c: number }).c);
+
+    const payload: HealthResponse = {
+      ok: true,
+      uptimeSec: Math.round((now - startedAt) / 1000),
+      feedCount,
+      entryCount,
+      unreadCount,
+      dueFeedCount,
+      timestamp: now
+    };
+    return c.json(payload);
+  });
+
+  // Session login/logout
+  app.post('/api/session', async (c) => {
+    const ip = getClientIp(c);
+    if (!checkLoginRateLimit(ip)) {
+      return c.json({ error: '尝试次数过多，请 15 分钟后再试' }, 429);
+    }
+    let body: { token?: string } = {};
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'Invalid JSON' }, 400);
+    }
+    const token = String(body.token || '').trim();
+    if (!token || !safeEqualStr(token, config.appToken)) {
+      recordLoginFailure(ip);
+      return c.json({ error: 'Token 错误' }, 401);
+    }
+    clearLoginFailures(ip);
+    setSessionCookie(c, config);
+    return c.json({ authenticated: true });
+  });
+
+  app.delete('/api/session', (c) => {
+    clearSessionCookie(c);
+    return c.json({ authenticated: false });
+  });
+
+  app.get('/api/session', (c) => {
+    return c.json({ authenticated: isAuthenticated(c, config) });
+  });
+
+  // Protected API middleware
+  const authMw = createAuthMiddleware(config);
+  app.use('/api/feeds', authMw);
+  app.use('/api/feeds/*', authMw);
+  app.use('/api/timeline', authMw);
+  app.use('/api/entries', authMw);
+  app.use('/api/entries/*', authMw);
+  app.use('/api/img-hosts/*', authMw);
+  app.use('/api/rules', authMw);
+  app.use('/api/rules/*', authMw);
+
+  // Feeds CRUD
+  app.get('/api/feeds', (c) => {
+    const rows = db.prepare(`
+      SELECT f.*,
+        (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id AND e.read = 0) AS unread_count,
+        (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id) AS total_count
+      FROM feeds f
+      ORDER BY f.group_name ASC, f.title ASC, f.id ASC
+    `).all() as Record<string, unknown>[];
+    return c.json(rows.map(mapFeedRow));
+  });
+
+  app.post('/api/feeds', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as CreateFeedInput | null;
+    const url = body?.url?.trim();
+    if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
+      return c.json({ error: '请输入有效的 http/https 订阅源地址' }, 400);
+    }
+
+    let fallbackTitle = body?.title?.trim() || '';
+    if (!fallbackTitle) {
+      try {
+        fallbackTitle = new URL(url).hostname;
+      } catch {
+        fallbackTitle = url;
+      }
+    }
+
+    const now = Date.now();
+    try {
+      const res = db.prepare(`
+        INSERT INTO feeds (url, site_url, title, group_name, poll_interval_sec, fetch_fulltext_on_ingest, use_proxy, next_fetch_at, created_at)
+        VALUES (?, '', ?, ?, ?, ?, ?, 0, ?)
+      `).run(
+        url,
+        fallbackTitle,
+        body?.group_name?.trim() || '默认',
+        Math.max(300, Number(body?.poll_interval_sec ?? 1800)),
+        body?.fetch_fulltext_on_ingest ? 1 : 0,
+        body?.use_proxy ? 1 : 0,
+        now
+      );
+      const id = Number(res.lastInsertRowid);
+      const refresh = await fetchFeedById(db, config, id);
+      const row = db.prepare(`
+        SELECT f.*,
+          (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id AND e.read = 0) AS unread_count,
+          (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id) AS total_count
+        FROM feeds f WHERE f.id = ?
+      `).get(id) as Record<string, unknown>;
+      return c.json({ feed: mapFeedRow(row), refresh }, 201);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('UNIQUE')) {
+        return c.json({ error: '该订阅源已存在' }, 409);
+      }
+      return c.json({ error: msg }, 400);
+    }
+  });
+
+  app.patch('/api/feeds/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
+    const body = (await c.req.json().catch(() => null)) as UpdateFeedInput | null;
+    if (!body) return c.json({ error: 'Invalid JSON' }, 400);
+
+    const existing = db.prepare('SELECT id FROM feeds WHERE id = ?').get(id);
+    if (!existing) return c.json({ error: 'Feed not found' }, 404);
+
+    if (body.title !== undefined) {
+      const trimmedTitle = body.title.trim();
+      if (!trimmedTitle) return c.json({ error: '订阅名称不能为空' }, 400);
+      db.prepare('UPDATE feeds SET title = ? WHERE id = ?').run(trimmedTitle, id);
+    }
+    if (body.group_name !== undefined) {
+      db.prepare('UPDATE feeds SET group_name = ? WHERE id = ?').run(body.group_name.trim() || '默认', id);
+    }
+    if (body.enabled !== undefined) {
+      db.prepare('UPDATE feeds SET enabled = ? WHERE id = ?').run(body.enabled ? 1 : 0, id);
+    }
+    if (body.poll_interval_sec !== undefined) {
+      db.prepare('UPDATE feeds SET poll_interval_sec = ? WHERE id = ?').run(Math.max(300, Number(body.poll_interval_sec)), id);
+    }
+    if (body.fetch_fulltext_on_ingest !== undefined) {
+      db.prepare('UPDATE feeds SET fetch_fulltext_on_ingest = ? WHERE id = ?').run(body.fetch_fulltext_on_ingest ? 1 : 0, id);
+    }
+    if (body.use_proxy !== undefined) {
+      db.prepare('UPDATE feeds SET use_proxy = ? WHERE id = ?').run(body.use_proxy ? 1 : 0, id);
+    }
+
+    const row = db.prepare(`
+      SELECT f.*,
+        (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id AND e.read = 0) AS unread_count,
+        (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id) AS total_count
+      FROM feeds f WHERE f.id = ?
+    `).get(id) as Record<string, unknown>;
+    return c.json(mapFeedRow(row));
+  });
+
+  app.delete('/api/feeds/:id', (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
+    const entryIds = db.prepare('SELECT id FROM entries WHERE feed_id = ?').all(id) as Array<{ id: number }>;
+    for (const e of entryIds) {
+      deleteEntryFts(db, e.id);
+    }
+    const res = db.prepare('DELETE FROM feeds WHERE id = ?').run(id);
+    if (Number(res.changes) === 0) return c.json({ error: 'Feed not found' }, 404);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/feeds/:id/refresh', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
+    const result = await fetchFeedById(db, config, id);
+    return c.json(result, result.status === 'error' && result.error === 'Feed not found' ? 404 : 200);
+  });
+
+  app.post('/api/feeds/refresh-all', async (c) => {
+    const results = await scheduler.refreshAll();
+    return c.json({ results });
+  });
+
+  app.post('/api/feeds/seed-defaults', (c) => {
+    const res = seedDefaultFeeds(db);
+    return c.json(res);
+  });
+
+  app.post('/api/feeds/import-opml', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { xml?: string } | null;
+    const xml = body?.xml || '';
+    if (!xml.trim()) return c.json({ error: 'OPML 内容为空' }, 400);
+
+    let parsed;
+    try {
+      parsed = parseOpml(xml);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : 'OPML 解析失败' }, 400);
+    }
+
+    const now = Date.now();
+    const stmt = db.prepare(`
+      INSERT OR IGNORE INTO feeds (url, site_url, title, group_name, next_fetch_at, created_at)
+      VALUES (?, ?, ?, ?, 0, ?)
+    `);
+
+    const result: OpmlImportResult = { added: 0, skipped: 0, total: parsed.length, errors: [] };
+    for (const f of parsed) {
+      try {
+        const res = stmt.run(f.url, f.siteUrl, f.title, f.groupName, now);
+        if (Number(res.changes) > 0) result.added += 1;
+        else result.skipped += 1;
+      } catch (err) {
+        result.errors.push(`${f.url}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return c.json(result);
+  });
+
+  // Timeline with Keyset cursor + FTS5 trigram search + hidden filter
+  app.get('/api/timeline', (c) => {
+    const feedIdRaw = c.req.query('feedId');
+    const filter = (c.req.query('filter') || 'all') as EntryFilter;
+    const q = (c.req.query('q') || '').trim();
+    const cursor = parseCursor(c.req.query('cursor'));
+    const limit = Math.max(1, Math.min(100, Number(c.req.query('limit') || 30)));
+
+    const where: string[] = [filter === 'hidden' ? "e.rule_state = 'hidden'" : "e.rule_state != 'hidden'"];
+    const params: (string | number)[] = [];
+
+    if (feedIdRaw && Number.isFinite(Number(feedIdRaw))) {
+      where.push('e.feed_id = ?');
+      params.push(Number(feedIdRaw));
+    }
+    if (filter === 'unread') {
+      where.push('e.read = 0');
+    } else if (filter === 'starred') {
+      where.push('e.starred = 1');
+    }
+    if (cursor) {
+      where.push('(e.published_at < ? OR (e.published_at = ? AND e.id < ?))');
+      params.push(cursor.publishedAt, cursor.publishedAt, cursor.id);
+    }
+
+    let joinFts = '';
+    if (q) {
+      if (q.length >= 3) {
+        joinFts = 'INNER JOIN entries_fts fts ON fts.rowid = e.id';
+        where.push('entries_fts MATCH ?');
+        params.push(sanitizeFtsQuery(q));
+      } else {
+        const like = `%${q}%`;
+        where.push('(e.title LIKE ? OR e.snippet LIKE ?)');
+        params.push(like, like);
+      }
+    }
+
+    const sql = `
+      SELECT e.id, e.feed_id, f.title AS feed_title, f.site_url AS feed_site_url,
+             e.url, e.title, e.author, e.snippet, e.published_at, e.fetched_at,
+             e.updated_at, e.read, e.starred, e.rule_state,
+             e.rule_hits_json, e.rule_labels_json, e.rule_actions_json,
+             COALESCE(c.extraction_status, 'none') AS extraction_status,
+             ${HAS_VIDEO_SQL}
+      FROM entries e
+      INNER JOIN feeds f ON f.id = e.feed_id
+      LEFT JOIN contents c ON c.entry_id = e.id
+      ${joinFts}
+      WHERE ${where.join(' AND ')}
+      ORDER BY e.published_at DESC, e.id DESC
+      LIMIT ?
+    `;
+
+    const rows = db.prepare(sql).all(...params, limit + 1) as Record<string, unknown>[];
+    const hasMore = rows.length > limit;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
+    const items = sliced.map((r) => mapEntrySummary(r).summary);
+    const last = items[items.length - 1];
+    const nextCursor = hasMore && last ? `${last.published_at}:${last.id}` : null;
+    const unreadTotal = Number((db.prepare("SELECT COUNT(*) AS c FROM entries WHERE read = 0 AND rule_state != 'hidden'").get() as { c: number }).c);
+
+    const payload: TimelineResponse = { items, nextCursor, hasMore, unreadTotal };
+    return c.json(payload);
+  });
+
+  app.get('/api/entries/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
+
+    const row = db.prepare(`
+      SELECT e.id, e.feed_id, f.title AS feed_title, f.site_url AS feed_site_url,
+             e.url, e.title, e.author, e.snippet, e.published_at, e.fetched_at,
+             e.updated_at, e.read, e.starred, e.rule_state,
+             e.rule_hits_json, e.rule_labels_json, e.rule_actions_json,
+             COALESCE(c.feed_html, '') AS feed_html,
+             c.extracted_html,
+             COALESCE(c.plain_text, '') AS plain_text,
+             COALESCE(c.extraction_status, 'none') AS extraction_status,
+             c.extraction_error,
+             ${HAS_VIDEO_SQL}
+      FROM entries e
+      INNER JOIN feeds f ON f.id = e.feed_id
+      LEFT JOIN contents c ON c.entry_id = e.id
+      WHERE e.id = ?
+    `).get(id) as Record<string, unknown> | undefined;
+
+    if (!row) return c.json({ error: 'Entry not found' }, 404);
+
+    const { summary, actions } = mapEntrySummary(row);
+    const origin = getOrigin(String(row.url)) || getOrigin(String(row.feed_site_url || ''));
+    const rewrittenFeedHtml = applyRewrites(String(row.feed_html || ''), actions.rewrites, 'html');
+    const rewrittenExtractedHtml = row.extracted_html
+      ? applyRewrites(String(row.extracted_html), actions.rewrites, 'html')
+      : null;
+
+    const detail: EntryDetail = {
+      ...summary,
+      feed_html: rewriteHtmlImages(rewrittenFeedHtml, origin, db, config.hmacSecret),
+      extracted_html: rewrittenExtractedHtml
+        ? rewriteHtmlImages(rewrittenExtractedHtml, origin, db, config.hmacSecret)
+        : null,
+      plain_text: String(row.plain_text || ''),
+      extraction_error: row.extraction_error ? String(row.extraction_error) : null
+    };
+    return c.json(detail);
+  });
+
+  app.post('/api/entries/:id/extract', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
+    const result = await extractFullArticle(db, config, id);
+
+    const row = db.prepare(`
+      SELECT e.url, f.site_url AS feed_site_url, c.extracted_html, c.plain_text, c.extraction_status, c.extraction_error
+      FROM entries e
+      INNER JOIN feeds f ON f.id = e.feed_id
+      LEFT JOIN contents c ON c.entry_id = e.id
+      WHERE e.id = ?
+    `).get(id) as Record<string, unknown> | undefined;
+
+    if (!row) return c.json({ error: 'Entry not found' }, 404);
+    const origin = getOrigin(String(row.url)) || getOrigin(String(row.feed_site_url || ''));
+    return c.json({
+      status: result.status,
+      method: result.method,
+      error: result.error ?? null,
+      extracted_html: row.extracted_html
+        ? rewriteHtmlImages(String(row.extracted_html), origin, db, config.hmacSecret)
+        : null,
+      plain_text: String(row.plain_text || '')
+    });
+  });
+
+  app.post('/api/entries/:id/state', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
+    const body = (await c.req.json().catch(() => null)) as { read?: boolean; starred?: boolean } | null;
+    if (!body) return c.json({ error: 'Invalid JSON' }, 400);
+
+    const existing = db.prepare('SELECT id, read, starred FROM entries WHERE id = ?').get(id) as
+      | { id: number; read: number; starred: number }
+      | undefined;
+    if (!existing) return c.json({ error: 'Entry not found' }, 404);
+
+    const nextRead = body.read !== undefined ? (body.read ? 1 : 0) : existing.read;
+    const nextStarred = body.starred !== undefined ? (body.starred ? 1 : 0) : existing.starred;
+    const now = Date.now();
+    db.prepare('UPDATE entries SET read = ?, starred = ?, updated_at = ? WHERE id = ?').run(
+      nextRead,
+      nextStarred,
+      now,
+      id
+    );
+    return c.json({ id, read: nextRead === 1, starred: nextStarred === 1, updated_at: now });
+  });
+
+  app.post('/api/entries/mark-all-read', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { feedId?: number };
+    const now = Date.now();
+    let res;
+    if (body.feedId && Number.isFinite(Number(body.feedId))) {
+      res = db.prepare('UPDATE entries SET read = 1, updated_at = ? WHERE feed_id = ? AND read = 0').run(
+        now,
+        Number(body.feedId)
+      );
+    } else {
+      res = db.prepare('UPDATE entries SET read = 1, updated_at = ? WHERE read = 0').run(now);
+    }
+    return c.json({ updated: Number(res.changes) });
+  });
+
+  app.post('/api/img-hosts/report', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { host?: string } | null;
+    const host = body?.host?.trim().toLowerCase();
+    if (!host) return c.json({ error: 'Missing host' }, 400);
+    reportHostNeedsProxy(db, host);
+    return c.json({ ok: true, host });
+  });
+
+  // Rules Engine CRUD + preview + reversible replay
+  app.get('/api/rules', (c) => {
+    return c.json(listRules(db));
+  });
+
+  app.post('/api/rules', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as CreateRuleInput | null;
+    if (!body || !body.name?.trim()) {
+      return c.json({ error: '请填写规则名称' }, 400);
+    }
+    const validation = validateRuleDefinition(body.scope, body.match, body.actions || {});
+    if (!validation.ok) {
+      return c.json({ error: validation.error }, 400);
+    }
+    if (body.scope === 'feed' && !body.feed_id) {
+      return c.json({ error: '按单源生效时请选择订阅源' }, 400);
+    }
+    if (body.scope === 'group' && !body.group_name?.trim()) {
+      return c.json({ error: '按分组生效时请选择分组' }, 400);
+    }
+
+    const now = Date.now();
+    const res = db.prepare(`
+      INSERT INTO rules (name, scope, feed_id, group_name, priority, enabled, match_json, actions_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      body.name.trim(),
+      body.scope,
+      body.scope === 'feed' ? Number(body.feed_id) : null,
+      body.scope === 'group' ? body.group_name!.trim() : null,
+      Number(body.priority ?? 100),
+      body.enabled === false ? 0 : 1,
+      JSON.stringify(body.match),
+      JSON.stringify(body.actions || {}),
+      now
+    );
+
+    const row = db.prepare('SELECT * FROM rules WHERE id = ?').get(Number(res.lastInsertRowid)) as Record<string, unknown>;
+    const rule: Rule = mapRuleRow(row);
+    const replay = body.replayAfter ? replayAllEntries(db) : null;
+    return c.json({ rule, replay }, 201);
+  });
+
+  app.patch('/api/rules/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
+    const existingRow = db.prepare('SELECT * FROM rules WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!existingRow) return c.json({ error: 'Rule not found' }, 404);
+    const existing = mapRuleRow(existingRow);
+
+    const body = (await c.req.json().catch(() => null)) as UpdateRuleInput | null;
+    if (!body) return c.json({ error: 'Invalid JSON' }, 400);
+
+    const nextScope = body.scope ?? existing.scope;
+    const nextMatch = body.match ?? existing.match;
+    const nextActions = body.actions ?? existing.actions;
+    const validation = validateRuleDefinition(nextScope, nextMatch, nextActions);
+    if (!validation.ok) return c.json({ error: validation.error }, 400);
+
+    const nextName = body.name !== undefined ? body.name.trim() : existing.name;
+    if (!nextName) return c.json({ error: '规则名称不能为空' }, 400);
+    const nextFeedId = nextScope === 'feed' ? (body.feed_id !== undefined ? body.feed_id : existing.feed_id) : null;
+    const nextGroupName = nextScope === 'group' ? (body.group_name !== undefined ? body.group_name?.trim() || null : existing.group_name) : null;
+    if (nextScope === 'feed' && !nextFeedId) return c.json({ error: '请选择订阅源' }, 400);
+    if (nextScope === 'group' && !nextGroupName) return c.json({ error: '请选择分组' }, 400);
+
+    const nextPriority = body.priority !== undefined ? Number(body.priority) : existing.priority;
+    const nextEnabled = body.enabled !== undefined ? (body.enabled ? 1 : 0) : (existing.enabled ? 1 : 0);
+
+    db.prepare(`
+      UPDATE rules
+      SET name = ?, scope = ?, feed_id = ?, group_name = ?, priority = ?, enabled = ?,
+          match_json = ?, actions_json = ?, updated_at = ?
+      WHERE id = ?
+    `).run(
+      nextName,
+      nextScope,
+      nextFeedId,
+      nextGroupName,
+      nextPriority,
+      nextEnabled,
+      JSON.stringify(nextMatch),
+      JSON.stringify(nextActions),
+      Date.now(),
+      id
+    );
+
+    const updated = mapRuleRow(db.prepare('SELECT * FROM rules WHERE id = ?').get(id) as Record<string, unknown>);
+    const replay = body.replayAfter ? replayAllEntries(db) : null;
+    return c.json({ rule: updated, replay });
+  });
+
+  app.delete('/api/rules/:id', (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
+    const res = db.prepare('DELETE FROM rules WHERE id = ?').run(id);
+    if (Number(res.changes) === 0) return c.json({ error: 'Rule not found' }, 404);
+    const shouldReplay = c.req.query('replay') === '1';
+    const replay = shouldReplay ? replayAllEntries(db) : null;
+    return c.json({ ok: true, replay });
+  });
+
+  app.post('/api/rules/preview', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as CreateRuleInput | null;
+    if (!body) return c.json({ error: 'Invalid JSON' }, 400);
+    const validation = validateRuleDefinition(body.scope, body.match, body.actions || {});
+    if (!validation.ok) return c.json({ error: validation.error }, 400);
+
+    const result = previewRule(db, {
+      name: body.name?.trim() || '预览规则',
+      scope: body.scope,
+      feed_id: body.scope === 'feed' ? (body.feed_id ?? null) : null,
+      group_name: body.scope === 'group' ? (body.group_name?.trim() ?? null) : null,
+      priority: Number(body.priority ?? 100),
+      enabled: true,
+      match: body.match,
+      actions: body.actions || {}
+    });
+    return c.json(result);
+  });
+
+  app.post('/api/rules/replay', (c) => {
+    const result = replayAllEntries(db);
+    return c.json(result);
+  });
+}

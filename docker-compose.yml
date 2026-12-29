@@ -1,0 +1,25 @@
+services:
+  rss-reader:
+    # 可在同目录 .env 中设置 RSS_IMAGE，或直接改成你的阿里云 ACR 镜像地址
+    # 示例：registry.cn-beijing.aliyuncs.com/<命名空间>/rss-reader:latest
+    image: ${RSS_IMAGE:-rss-reader:latest}
+    build: .
+    container_name: rss-reader
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file:
+      - .env
+    # 也可直接在 environment 中填入海外中继变量：
+    # environment:
+    #   - RELAY_URL=https://relay.yourdomain.com/fetch
+    #   - RELAY_SECRET=your-relay-secret
+    volumes:
+      - ./data:/app/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

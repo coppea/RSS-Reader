@@ -1,0 +1,213 @@
+export interface Feed {
+  id: number;
+  url: string;
+  site_url: string;
+  title: string;
+  group_name: string;
+  icon_url: string | null;
+  enabled: boolean;
+  poll_interval_sec: number;
+  fetch_fulltext_on_ingest: boolean;
+  use_proxy: boolean;
+  etag: string | null;
+  last_modified: string | null;
+  last_fetched_at: number | null;
+  next_fetch_at: number;
+  consecutive_failures: number;
+  last_error: string | null;
+  unread_count: number;
+  total_count: number;
+  created_at: number;
+}
+
+export interface CreateFeedInput {
+  url: string;
+  title?: string;
+  group_name?: string;
+  poll_interval_sec?: number;
+  fetch_fulltext_on_ingest?: boolean;
+  use_proxy?: boolean;
+}
+
+export interface UpdateFeedInput {
+  title?: string;
+  group_name?: string;
+  enabled?: boolean;
+  poll_interval_sec?: number;
+  fetch_fulltext_on_ingest?: boolean;
+  use_proxy?: boolean;
+}
+
+export type EntryFilter = 'all' | 'unread' | 'starred' | 'hidden';
+
+export type RuleScope = 'global' | 'group' | 'feed';
+export type RuleField = 'title' | 'plain_text' | 'author' | 'url' | 'domain' | 'feed_title';
+export type RuleOperator = 'contains' | 'not_contains' | 'equals' | 'regex';
+
+export interface RuleCondition {
+  field: RuleField;
+  op: RuleOperator;
+  value: string;
+  caseSensitive?: boolean;
+}
+
+export interface RuleMatch {
+  mode: 'all' | 'any';
+  conditions: RuleCondition[];
+}
+
+export interface RuleRewrite {
+  target: 'title' | 'html';
+  pattern: string;
+  replacement: string;
+  isRegex?: boolean;
+}
+
+export interface RuleActions {
+  hide?: boolean;
+  collapse?: boolean;
+  mark_read?: boolean;
+  star?: boolean;
+  label?: string;
+  prefer_iframe?: boolean;
+  auto_extract?: boolean;
+  skip_ai?: boolean;
+  auto_summary?: boolean;
+  auto_translate?: boolean;
+  rewrites?: RuleRewrite[];
+}
+
+export interface RuleHit {
+  ruleId: number;
+  ruleName: string;
+  summary: string[];
+}
+
+export interface Rule {
+  id: number;
+  name: string;
+  scope: RuleScope;
+  feed_id: number | null;
+  group_name: string | null;
+  priority: number;
+  enabled: boolean;
+  match: RuleMatch;
+  actions: RuleActions;
+  updated_at: number;
+}
+
+export interface CreateRuleInput {
+  name: string;
+  scope: RuleScope;
+  feed_id?: number | null;
+  group_name?: string | null;
+  priority?: number;
+  enabled?: boolean;
+  match: RuleMatch;
+  actions: RuleActions;
+  replayAfter?: boolean;
+}
+
+export interface UpdateRuleInput {
+  name?: string;
+  scope?: RuleScope;
+  feed_id?: number | null;
+  group_name?: string | null;
+  priority?: number;
+  enabled?: boolean;
+  match?: RuleMatch;
+  actions?: RuleActions;
+  replayAfter?: boolean;
+}
+
+export interface RulePreviewSample {
+  id: number;
+  feed_title: string;
+  title: string;
+  published_at: number;
+}
+
+export interface RulePreviewResult {
+  checked: number;
+  matched: number;
+  samples: RulePreviewSample[];
+}
+
+export interface RuleReplayResult {
+  processed: number;
+  hidden: number;
+  collapsed: number;
+  labeled: number;
+  preferIframe: number;
+  durationMs: number;
+}
+
+export interface EntrySummary {
+  id: number;
+  feed_id: number;
+  feed_title: string;
+  feed_site_url: string;
+  url: string;
+  title: string;
+  author: string | null;
+  snippet: string;
+  published_at: number;
+  fetched_at: number;
+  updated_at: number;
+  read: boolean;
+  starred: boolean;
+  rule_state: string;
+  labels: string[];
+  rule_hits: RuleHit[];
+  prefer_iframe: boolean;
+  skip_ai: boolean;
+  has_video: boolean;
+  extraction_status: 'none' | 'ok' | 'failed';
+}
+
+export interface EntryDetail extends EntrySummary {
+  feed_html: string;
+  extracted_html: string | null;
+  plain_text: string;
+  extraction_error: string | null;
+}
+
+export interface TimelineResponse {
+  items: EntrySummary[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  unreadTotal: number;
+}
+
+export interface HealthResponse {
+  ok: boolean;
+  uptimeSec: number;
+  feedCount: number;
+  entryCount: number;
+  unreadCount: number;
+  dueFeedCount: number;
+  timestamp: number;
+}
+
+export interface OpmlImportResult {
+  added: number;
+  skipped: number;
+  total: number;
+  errors: string[];
+}
+
+export interface RefreshFeedResult {
+  feedId: number;
+  status: 'ok' | 'not_modified' | 'error';
+  added: number;
+  skipped: number;
+  error?: string;
+}
+
+export interface ImgHostPolicy {
+  host: string;
+  need_proxy: boolean;
+  referer_mode: 'entry_origin' | 'empty' | 'host_root' | 'custom';
+  custom_referer: string | null;
+  updated_at: number;
+}

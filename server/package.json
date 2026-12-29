@@ -1,0 +1,32 @@
+{
+  "name": "@rss-reader/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "backup": "node dist/backup.js"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.1",
+    "@mozilla/readability": "^0.6.0",
+    "@rss-reader/shared": "*",
+    "defuddle": "^0.19.13",
+    "fast-xml-parser": "^5.12.2",
+    "hono": "^4.12.0",
+    "iconv-lite": "^0.6.3",
+    "linkedom": "^0.18.15",
+    "sanitize-html": "^2.17.0",
+    "undici": "^7.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/sanitize-html": "^2.16.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

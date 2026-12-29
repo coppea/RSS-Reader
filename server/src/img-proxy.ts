@@ -1,0 +1,314 @@
+import crypto from 'node:crypto';
+import type { Context } from 'hono';
+import { Agent, ProxyAgent, fetch as undiciFetch } from 'undici';
+import type { AppConfig } from './config.js';
+import type { RssDatabase } from './db.js';
+import { assertSafeUrl } from './ssrf.js';
+import { safeEqualStr } from './auth.js';
+import { fetchViaRelay, formatFetchError } from './net.js';
+
+const MAX_REDIRECTS = 5;
+const MAX_IMG_BYTES = 10 * 1024 * 1024;
+const IMG_TIMEOUT_MS = 10_000;
+const BROWSER_UA =
+  'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
+export function signImageUrl(imgUrl: string, entryOrigin: string, secret: string): string {
+  const u = Buffer.from(imgUrl, 'utf-8').toString('base64url');
+  const r = Buffer.from(entryOrigin, 'utf-8').toString('base64url');
+  const s = crypto.createHmac('sha256', secret).update(`img:${u}:${r}`).digest('base64url');
+  return `/img?u=${u}&r=${r}&s=${s}`;
+}
+
+export function verifyImageSignature(u: string, r: string, s: string, secret: string): boolean {
+  if (!u || !s) return false;
+  const expected = crypto.createHmac('sha256', secret).update(`img:${u}:${r}`).digest('base64url');
+  return safeEqualStr(s, expected);
+}
+
+export function getOrigin(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).origin + '/';
+  } catch {
+    return '';
+  }
+}
+
+export function getHostLower(rawUrl: string): string | null {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function shouldProxyHost(db: RssDatabase, host: string): boolean {
+  const row = db.prepare('SELECT need_proxy FROM img_host_policies WHERE host = ?').get(host.toLowerCase()) as
+    | { need_proxy: number }
+    | undefined;
+  return row ? row.need_proxy === 1 : false;
+}
+
+export function reportHostNeedsProxy(db: RssDatabase, rawHost: string): void {
+  const host = rawHost.trim().toLowerCase();
+  if (!host || host.includes('/') || host.length > 253) return;
+  const now = Date.now();
+  db.prepare(`
+    INSERT INTO img_host_policies (host, need_proxy, referer_mode, custom_referer, updated_at)
+    VALUES (?, 1, 'entry_origin', NULL, ?)
+    ON CONFLICT(host) DO UPDATE SET need_proxy = 1, updated_at = excluded.updated_at
+  `).run(host, now);
+}
+
+function saveRefererMode(db: RssDatabase, host: string, mode: string, customReferer?: string | null): void {
+  const now = Date.now();
+  db.prepare(`
+    INSERT INTO img_host_policies (host, need_proxy, referer_mode, custom_referer, updated_at)
+    VALUES (?, 1, ?, ?, ?)
+    ON CONFLICT(host) DO UPDATE SET
+      need_proxy = 1,
+      referer_mode = excluded.referer_mode,
+      custom_referer = COALESCE(excluded.custom_referer, img_host_policies.custom_referer),
+      updated_at = excluded.updated_at
+  `).run(host.toLowerCase(), mode, customReferer ?? null, now);
+}
+
+export function rewriteHtmlImages(
+  html: string,
+  entryOrigin: string,
+  db: RssDatabase,
+  secret: string
+): string {
+  if (!html) return '';
+  return html.replace(/<img\b([^>]*)>/gi, (full, attrs: string) => {
+    const srcMatch = attrs.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const rawSrc = srcMatch?.[1] ?? srcMatch?.[2] ?? srcMatch?.[3] ?? '';
+    if (!rawSrc || rawSrc.startsWith('data:') || rawSrc.startsWith('/img?')) {
+      return full;
+    }
+
+    const host = getHostLower(rawSrc);
+    if (!host) return full;
+
+    const proxyUrl = signImageUrl(rawSrc, entryOrigin, secret);
+    if (shouldProxyHost(db, host)) {
+      const updatedAttrs = attrs.replace(
+        /\bsrc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
+        `src="${proxyUrl}" data-proxied="1" data-img-host="${host}"`
+      );
+      return `<img${updatedAttrs}>`;
+    }
+
+    // Direct-first for zero-bandwidth savings, with automatic onerror proxy fallback
+    return `<img${attrs} data-proxy-src="${proxyUrl}" data-img-host="${host}">`;
+  });
+}
+
+const directAgent = new Agent({ connect: { timeout: 8000 } });
+
+async function fetchWithSafeRedirects(
+  targetUrl: string,
+  referer: string | null,
+  proxyUrl: string | null
+): Promise<Response> {
+  let current = targetUrl;
+  const dispatcher = proxyUrl ? new ProxyAgent(proxyUrl) : directAgent;
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    await assertSafeUrl(current);
+    const headers: Record<string, string> = {
+      'User-Agent': BROWSER_UA,
+      Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
+    };
+    if (referer) {
+      headers.Referer = referer;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), IMG_TIMEOUT_MS);
+    let res: Awaited<ReturnType<typeof undiciFetch>>;
+    try {
+      res = await undiciFetch(current, {
+        method: 'GET',
+        headers,
+        redirect: 'manual',
+        signal: controller.signal,
+        dispatcher
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location');
+      if (!loc) throw new Error('Redirect without Location header');
+      await res.body?.cancel();
+      current = new URL(loc, current).toString();
+      continue;
+    }
+    return res as unknown as Response;
+  }
+  throw new Error('Too many redirects');
+}
+
+async function readImageWithLimit(res: Response): Promise<Uint8Array<ArrayBuffer>> {
+  const contentLength = Number(res.headers.get('content-length') || '0');
+  if (contentLength > MAX_IMG_BYTES) {
+    throw new Error('Image exceeds maximum allowed size');
+  }
+  if (!res.body) {
+    return new Uint8Array(new ArrayBuffer(0));
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > MAX_IMG_BYTES) {
+      await reader.cancel();
+      throw new Error('Image exceeds maximum allowed size');
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(new ArrayBuffer(total));
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+export async function handleImageProxy(c: Context, db: RssDatabase, config: AppConfig): Promise<Response> {
+  const u = c.req.query('u') || '';
+  const r = c.req.query('r') || '';
+  const s = c.req.query('s') || '';
+
+  if (!verifyImageSignature(u, r, s, config.hmacSecret)) {
+    return c.text('Forbidden', 403);
+  }
+
+  let imgUrl = '';
+  let entryOrigin = '';
+  try {
+    imgUrl = Buffer.from(u, 'base64url').toString('utf-8');
+    entryOrigin = r ? Buffer.from(r, 'base64url').toString('utf-8') : '';
+  } catch {
+    return c.text('Bad Request', 400);
+  }
+
+  const host = getHostLower(imgUrl);
+  if (!host) {
+    return c.text('Bad Request', 400);
+  }
+
+  const policy = db.prepare('SELECT referer_mode, custom_referer FROM img_host_policies WHERE host = ?').get(host) as
+    | { referer_mode: string; custom_referer: string | null }
+    | undefined;
+
+  const hostRoot = getOrigin(imgUrl);
+  const candidates: Array<{ mode: string; referer: string | null }> = [];
+  const pushCandidate = (mode: string, referer: string | null) => {
+    if (candidates.some((item) => item.mode === mode && item.referer === referer)) return;
+    candidates.push({ mode, referer });
+  };
+
+  if (policy?.referer_mode === 'custom' && policy.custom_referer) {
+    pushCandidate('custom', policy.custom_referer);
+  } else if (policy?.referer_mode === 'empty') {
+    pushCandidate('empty', null);
+  } else if (policy?.referer_mode === 'host_root' && hostRoot) {
+    pushCandidate('host_root', hostRoot);
+  } else if (entryOrigin) {
+    pushCandidate('entry_origin', entryOrigin);
+  }
+
+  if (entryOrigin) pushCandidate('entry_origin', entryOrigin);
+  pushCandidate('empty', null);
+  if (hostRoot) pushCandidate('host_root', hostRoot);
+
+  let lastStatus = 502;
+  let lastError = '';
+  let sawNetworkError = false;
+  for (let i = 0; i < candidates.length; i++) {
+    const attempt = candidates[i];
+    try {
+      const res = await fetchWithSafeRedirects(imgUrl, attempt.referer, null);
+      if (res.ok) {
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.toLowerCase().startsWith('image/')) {
+          await res.body?.cancel();
+          return c.text('Upstream is not an image', 415);
+        }
+        const bytes = await readImageWithLimit(res);
+        // Remember winning fallback strategy automatically
+        if (i > 0 || !policy) {
+          saveRefererMode(db, host, attempt.mode, attempt.mode === 'custom' ? attempt.referer : null);
+        }
+        return new Response(bytes, {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'Cache-Control': 'public, max-age=604800, immutable',
+            'X-Content-Type-Options': 'nosniff'
+          }
+        });
+      }
+      lastStatus = res.status;
+      lastError = `HTTP ${res.status}`;
+      await res.body?.cancel();
+      if (res.status !== 403 && res.status !== 401 && res.status !== 404) {
+        break;
+      }
+    } catch (err) {
+      const msg = formatFetchError(err);
+      if (msg.includes('Disallowed')) {
+        return c.text('Blocked by SSRF policy', 403);
+      }
+      sawNetworkError = true;
+      lastStatus = 502;
+      lastError = msg;
+    }
+  }
+
+  // Optional single fallback via Cloudflare Worker relay on direct network/timeout failures
+  if (sawNetworkError && config.relayUrl) {
+    const attempt = candidates[0] ?? { mode: 'empty', referer: null };
+    try {
+      const relayHeaders: Record<string, string> = {
+        'User-Agent': BROWSER_UA,
+        Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
+      };
+      if (attempt.referer) relayHeaders.Referer = attempt.referer;
+      const res = await fetchViaRelay(imgUrl, relayHeaders, IMG_TIMEOUT_MS, config);
+      if (res.ok) {
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.toLowerCase().startsWith('image/')) {
+          await res.body?.cancel();
+          return c.text('Upstream is not an image', 415);
+        }
+        const bytes = await readImageWithLimit(res as unknown as Response);
+        return new Response(bytes, {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'Cache-Control': 'public, max-age=604800, immutable',
+            'X-Content-Type-Options': 'nosniff'
+          }
+        });
+      }
+      lastStatus = res.status;
+      lastError = `Relay HTTP ${res.status}`;
+      await res.body?.cancel();
+    } catch (err) {
+      lastError = `Relay: ${formatFetchError(err)}`;
+    }
+  }
+
+  return c.text(`Image fetch failed (${lastError || lastStatus})`, 502, {
+    'Cache-Control': 'public, max-age=60'
+  });
+}

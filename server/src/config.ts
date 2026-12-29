@@ -1,0 +1,61 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.resolve(__dirname, '../..');
+
+export interface AppConfig {
+  port: number;
+  dataDir: string;
+  dbPath: string;
+  appToken: string;
+  hmacSecret: string;
+  outboundProxy: string | null;
+  relayUrl: string | null;
+  relaySecret: string | null;
+  pollTickSec: number;
+  fetchConcurrency: number;
+  webDistDir: string;
+  isProduction: boolean;
+}
+
+export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
+  const isProduction = process.env.NODE_ENV === 'production';
+  const rawToken = (overrides.appToken ?? process.env.APP_TOKEN ?? '').trim();
+
+  if (isProduction && !rawToken) {
+    throw new Error('APP_TOKEN environment variable is required in production');
+  }
+
+  const appToken = rawToken || 'dev-token';
+  if (!rawToken && !isProduction) {
+    console.warn('[config] APP_TOKEN not set; using default "dev-token" for non-production.');
+  }
+
+  const rawSecret = (overrides.hmacSecret ?? process.env.HMAC_SECRET ?? '').trim();
+  const hmacSecret = rawSecret || crypto.createHash('sha256').update(`rss-reader-hmac:${appToken}`).digest('hex');
+
+  const dataDir = path.resolve(overrides.dataDir ?? process.env.DATA_DIR ?? path.join(projectRoot, 'data'));
+  const dbPath = overrides.dbPath ?? path.join(dataDir, 'rss.db');
+  const webDistDir = path.resolve(overrides.webDistDir ?? process.env.WEB_DIST_DIR ?? path.join(projectRoot, 'web', 'dist'));
+
+  const outboundProxy = (overrides.outboundProxy ?? process.env.OUTBOUND_PROXY ?? '').trim() || null;
+  const relayUrl = (overrides.relayUrl ?? process.env.RELAY_URL ?? '').trim() || null;
+  const relaySecret = (overrides.relaySecret ?? process.env.RELAY_SECRET ?? '').trim() || null;
+
+  return {
+    port: Number(overrides.port ?? process.env.PORT ?? 3000),
+    dataDir,
+    dbPath,
+    appToken,
+    hmacSecret,
+    outboundProxy,
+    relayUrl,
+    relaySecret,
+    pollTickSec: Math.max(10, Number(overrides.pollTickSec ?? process.env.POLL_TICK_SEC ?? 45)),
+    fetchConcurrency: Math.max(1, Math.min(16, Number(overrides.fetchConcurrency ?? process.env.FETCH_CONCURRENCY ?? 4))),
+    webDistDir,
+    isProduction
+  };
+}
