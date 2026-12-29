@@ -161,6 +161,8 @@ export interface EntrySummary {
   rule_hits: RuleHit[];
   prefer_iframe: boolean;
   skip_ai: boolean;
+  auto_summary: boolean;
+  auto_translate: boolean;
   has_video: boolean;
   extraction_status: 'none' | 'ok' | 'failed';
 }
@@ -210,4 +212,72 @@ export interface ImgHostPolicy {
   referer_mode: 'entry_origin' | 'empty' | 'host_root' | 'custom';
   custom_referer: string | null;
   updated_at: number;
+}
+
+// M3: AI Summary & Bilingual Translation
+export type AiTranslateProvider = 'bilibili' | 'shared' | 'custom';
+export type AiTranslateDisplay = 'bilingual' | 'translated';
+export type AiTranslateMode = 'original' | 'bilingual' | 'translated';
+
+export interface AiSettingsPublic {
+  summaryBaseUrl: string;
+  summaryHasApiKey: boolean;
+  summaryApiKeyPreview: string;
+  summaryModels: string;
+  summaryPromptExtra: string;
+  translateProvider: AiTranslateProvider;
+  translateBaseUrl: string;
+  translateHasApiKey: boolean;
+  translateApiKeyPreview: string;
+  translateModel: string;
+  targetLang: string;
+  defaultTranslateDisplay: AiTranslateDisplay;
+}
+
+export interface UpdateAiSettingsInput {
+  summaryBaseUrl?: string;
+  summaryApiKey?: string;
+  clearSummaryApiKey?: boolean;
+  summaryModels?: string;
+  summaryPromptExtra?: string;
+  translateProvider?: AiTranslateProvider;
+  translateBaseUrl?: string;
+  translateApiKey?: string;
+  clearTranslateApiKey?: boolean;
+  translateModel?: string;
+  targetLang?: string;
+  defaultTranslateDisplay?: AiTranslateDisplay;
+}
+
+export interface AiSummaryPayload {
+  markdown: string;
+  provider: string;
+  model: string;
+  cached: boolean;
+  createdAt: number;
+}
+
+export interface AiTranslationPayload {
+  title: string | null;
+  blocks: Record<string, string>;
+  provider: string;
+  model: string;
+  lang: string;
+  cached: boolean;
+  skippedSameLang?: boolean;
+  createdAt: number;
+}
+
+export interface AiEntryCacheResponse {
+  summary: AiSummaryPayload | null;
+  translation: AiTranslationPayload | null;
+}
+
+export interface AiTestResult {
+  ok: boolean;
+  channel: 'summary' | 'translate';
+  model?: string;
+  latencyMs: number;
+  sample?: string;
+  error?: string;
 }

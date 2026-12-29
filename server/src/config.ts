@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { AiTranslateProvider } from '@rss-reader/shared';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '../..');
@@ -18,6 +19,14 @@ export interface AppConfig {
   fetchConcurrency: number;
   webDistDir: string;
   isProduction: boolean;
+  aiBaseUrl: string;
+  aiApiKey: string;
+  aiModels: string;
+  aiTranslateProvider: AiTranslateProvider;
+  aiTranslateBaseUrl: string;
+  aiTranslateApiKey: string;
+  aiTranslateModel: string;
+  aiTargetLang: string;
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -44,6 +53,10 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const relayUrl = (overrides.relayUrl ?? process.env.RELAY_URL ?? '').trim() || null;
   const relaySecret = (overrides.relaySecret ?? process.env.RELAY_SECRET ?? '').trim() || null;
 
+  const rawTranslateProvider = (overrides.aiTranslateProvider ?? process.env.AI_TRANSLATE_PROVIDER ?? 'bilibili').trim();
+  const aiTranslateProvider: AiTranslateProvider =
+    rawTranslateProvider === 'shared' || rawTranslateProvider === 'custom' ? rawTranslateProvider : 'bilibili';
+
   return {
     port: Number(overrides.port ?? process.env.PORT ?? 3000),
     dataDir,
@@ -56,6 +69,14 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     pollTickSec: Math.max(10, Number(overrides.pollTickSec ?? process.env.POLL_TICK_SEC ?? 45)),
     fetchConcurrency: Math.max(1, Math.min(16, Number(overrides.fetchConcurrency ?? process.env.FETCH_CONCURRENCY ?? 4))),
     webDistDir,
-    isProduction
+    isProduction,
+    aiBaseUrl: (overrides.aiBaseUrl ?? process.env.AI_BASE_URL ?? '').trim(),
+    aiApiKey: (overrides.aiApiKey ?? process.env.AI_API_KEY ?? '').trim(),
+    aiModels: (overrides.aiModels ?? process.env.AI_MODELS ?? process.env.AI_MODEL ?? '').trim(),
+    aiTranslateProvider,
+    aiTranslateBaseUrl: (overrides.aiTranslateBaseUrl ?? process.env.AI_TRANSLATE_BASE_URL ?? 'https://index-translate.bilibili.com/v1').trim(),
+    aiTranslateApiKey: (overrides.aiTranslateApiKey ?? process.env.AI_TRANSLATE_API_KEY ?? '').trim(),
+    aiTranslateModel: (overrides.aiTranslateModel ?? process.env.AI_TRANSLATE_MODEL ?? 'Index-Translate-9B').trim(),
+    aiTargetLang: (overrides.aiTargetLang ?? process.env.AI_TARGET_LANG ?? 'zh-CN').trim()
   };
 }

@@ -1,0 +1,745 @@
+import crypto from 'node:crypto';
+import type {
+  AiEntryCacheResponse,
+  AiSummaryPayload,
+  AiTestResult,
+  AiTranslationPayload
+} from '@rss-reader/shared';
+import type { AppConfig } from './config.js';
+import type { RssDatabase } from './db.js';
+import {
+  BILIBILI_TRANSLATE_BASE_URL,
+  DEFAULT_TRANSLATE_MODEL,
+  loadEffectiveAiSettings,
+  type EffectiveAiSettings
+} from './ai-settings.js';
+import { formatFetchError } from './net.js';
+
+export const SUMMARY_PROMPT_VERSION = 'v1';
+export const TRANSLATE_PROMPT_VERSION = 'v1';
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiEndpointConfig {
+  baseUrl: string;
+  apiKey: string;
+  models: string[];
+  providerLabel: string;
+  sendDisableThinking?: boolean;
+}
+
+export function stripThinkTags(text: string): string {
+  return text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^[\s\S]*?<\/think>/i, '')
+    .replace(/<think>[\s\S]*$/i, '')
+    .trim();
+}
+
+export class ThinkStreamFilter {
+  private buffer = '';
+  private inThink = false;
+
+  push(chunk: string): string {
+    if (!chunk) return '';
+    this.buffer += chunk;
+    let out = '';
+
+    while (this.buffer.length > 0) {
+      if (this.inThink) {
+        const closeIdx = this.buffer.toLowerCase().indexOf('</think>');
+        if (closeIdx === -1) {
+          // Keep tail in case closing tag is split across chunks
+          if (this.buffer.length > 8) {
+            this.buffer = this.buffer.slice(-8);
+          }
+          break;
+        }
+        this.buffer = this.buffer.slice(closeIdx + 8);
+        this.inThink = false;
+      } else {
+        const openIdx = this.buffer.toLowerCase().indexOf('<think>');
+        if (openIdx !== -1) {
+          out += this.buffer.slice(0, openIdx);
+          this.buffer = this.buffer.slice(openIdx + 7);
+          this.inThink = true;
+        } else {
+          const partial = this.getPartialTagTail(this.buffer, '<think>');
+          if (partial > 0) {
+            out += this.buffer.slice(0, this.buffer.length - partial);
+            this.buffer = this.buffer.slice(this.buffer.length - partial);
+          } else {
+            out += this.buffer;
+            this.buffer = '';
+          }
+          break;
+        }
+      }
+    }
+
+    return out;
+  }
+
+  flush(): string {
+    if (this.inThink) {
+      this.buffer = '';
+      this.inThink = false;
+      return '';
+    }
+    const out = this.buffer;
+    this.buffer = '';
+    return out;
+  }
+
+  private getPartialTagTail(text: string, tag: string): number {
+    const lower = text.toLowerCase();
+    const maxLen = Math.min(tag.length - 1, lower.length);
+    for (let len = maxLen; len > 0; len--) {
+      if (tag.startsWith(lower.slice(lower.length - len))) {
+        return len;
+      }
+    }
+    return 0;
+  }
+}
+
+export function parseModelChain(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,\n]/)) {
+    const m = part.trim();
+    if (m && !seen.has(m)) {
+      seen.add(m);
+      out.push(m);
+    }
+  }
+  return out;
+}
+
+export function isAlreadyTargetLang(text: string, targetLang: string): boolean {
+  const cleaned = text.replace(/https?:\/\/\S+/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return true;
+
+  const han = (cleaned.match(/[\u4e00-\u9fff]/g) || []).length;
+  const kana = (cleaned.match(/[\u3040-\u30ff]/g) || []).length;
+  const hangul = (cleaned.match(/[\uac00-\ud7af]/g) || []).length;
+  const latin = (cleaned.match(/[A-Za-z]/g) || []).length;
+
+  const norm = targetLang.trim().toLowerCase();
+  if (norm.startsWith('zh')) {
+    if (kana >= 3 || hangul >= 3) return false;
+    return han >= 4 && han / Math.max(1, han + latin) >= 0.35;
+  }
+  if (norm.startsWith('en')) {
+    const total = latin + han + kana + hangul;
+    return latin >= 10 && (han + kana + hangul) / Math.max(1, total) < 0.08;
+  }
+  return false;
+}
+
+export function computeAiHash(prefix: string, parts: string[]): string {
+  const digest = crypto.createHash('sha256').update(parts.join('\n\0\n')).digest('hex').slice(0, 32);
+  return `${prefix}:${digest}`;
+}
+
+export function stripHtmlToText(html: string): string {
+  if (!html) return '';
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<\/(p|div|li|h[1-6]|blockquote|tr|br)\s*>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function getLangDisplayName(lang: string): string {
+  const norm = lang.trim().toLowerCase();
+  if (norm === 'zh-tw' || norm === 'zh-hk' || norm === 'zh-hant') return '繁體中文';
+  if (norm.startsWith('zh')) return '简体中文';
+  if (norm.startsWith('en')) return 'English';
+  if (norm.startsWith('ja')) return '日本語';
+  if (norm.startsWith('ko')) return '한국어';
+  return lang;
+}
+
+export function buildSummaryMessages(
+  title: string,
+  plainText: string,
+  targetLang: string,
+  extraPrompt = ''
+): ChatMessage[] {
+  const langName = getLangDisplayName(targetLang);
+  const clipped = plainText.trim().slice(0, 14_000);
+  const extra = extraPrompt.trim() ? `\n补充要求：${extraPrompt.trim()}` : '';
+  return [
+    {
+      role: 'system',
+      content: `你是高效的个人 RSS 阅读助手。请严格使用${langName}输出简洁、克制、信息密度高的 Markdown 摘要，不要编造原文没有的事实。`
+    },
+    {
+      role: 'user',
+      content: [
+        `请总结下面这篇文章，严格按以下三段格式输出：`,
+        ``,
+        `**一句话结论**：用一句话概括最核心的结论或新闻点。`,
+        ``,
+        `**核心要点**：`,
+        `- 要点 1`,
+        `- 要点 2`,
+        `- 要点 3（共 3–5 条，每条简短直接）`,
+        ``,
+        `**关键词**：关键词1 · 关键词2 · 关键词3`,
+        extra,
+        ``,
+        `标题：${title}`,
+        `正文：`,
+        clipped
+      ].join('\n')
+    }
+  ];
+}
+
+export function buildTranslateMessages(text: string, targetLang: string, isTitle = false): ChatMessage[] {
+  const langName = getLangDisplayName(targetLang);
+  const kind = isTitle ? '标题' : '段落';
+  return [
+    {
+      role: 'user',
+      content: `请将以下${kind}精准自然地翻译为${langName}。保留专有名词、代码标识符与品牌名；直接输出译文，不要添加引号、解释或任何前缀。\n\n${text}`
+    }
+  ];
+}
+
+function getProviderLabelFromUrl(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).hostname;
+  } catch {
+    return 'openai-compat';
+  }
+}
+
+function shouldDisableThinking(baseUrl: string, model: string): boolean {
+  return (
+    baseUrl.includes('index-translate.bilibili.com') ||
+    /^index-(translate|mt|homura|nailong)/i.test(model)
+  );
+}
+
+export function resolveSummaryEndpoint(settings: EffectiveAiSettings): AiEndpointConfig {
+  const models = parseModelChain(settings.summaryModels);
+  if (!settings.summaryBaseUrl || models.length === 0) {
+    throw new Error('尚未配置 AI 摘要接口，请点击右上角「AI」完成设置');
+  }
+  return {
+    baseUrl: settings.summaryBaseUrl,
+    apiKey: settings.summaryApiKey || 'none',
+    models,
+    providerLabel: getProviderLabelFromUrl(settings.summaryBaseUrl)
+  };
+}
+
+export function resolveTranslateEndpoints(settings: EffectiveAiSettings): AiEndpointConfig[] {
+  const endpoints: AiEndpointConfig[] = [];
+
+  if (settings.translateProvider === 'shared') {
+    const models = parseModelChain(settings.summaryModels);
+    if (!settings.summaryBaseUrl || models.length === 0) {
+      throw new Error('翻译设置为「复用摘要引擎」，请先在「AI」面板配置摘要接口');
+    }
+    endpoints.push({
+      baseUrl: settings.summaryBaseUrl,
+      apiKey: settings.summaryApiKey || 'none',
+      models,
+      providerLabel: getProviderLabelFromUrl(settings.summaryBaseUrl)
+    });
+    return endpoints;
+  }
+
+  if (settings.translateProvider === 'custom') {
+    const models = parseModelChain(settings.translateModel);
+    if (!settings.translateBaseUrl || models.length === 0) {
+      throw new Error('请完善自定义翻译接口的 Base URL 与模型名');
+    }
+    endpoints.push({
+      baseUrl: settings.translateBaseUrl,
+      apiKey: settings.translateApiKey || 'none',
+      models,
+      providerLabel: getProviderLabelFromUrl(settings.translateBaseUrl)
+    });
+    return endpoints;
+  }
+
+  // Default: Bilibili official free Index-Translate
+  const biliBase = settings.translateBaseUrl || BILIBILI_TRANSLATE_BASE_URL;
+  const biliModels = parseModelChain(settings.translateModel || DEFAULT_TRANSLATE_MODEL);
+  endpoints.push({
+    baseUrl: biliBase,
+    apiKey: settings.translateApiKey || 'none',
+    models: biliModels.length > 0 ? biliModels : [DEFAULT_TRANSLATE_MODEL],
+    providerLabel: 'Index-Translate',
+    sendDisableThinking: true
+  });
+
+  // Optional fallback to summary LLM if configured
+  const fallbackModels = parseModelChain(settings.summaryModels);
+  if (settings.summaryBaseUrl && fallbackModels.length > 0) {
+    endpoints.push({
+      baseUrl: settings.summaryBaseUrl,
+      apiKey: settings.summaryApiKey || 'none',
+      models: fallbackModels,
+      providerLabel: getProviderLabelFromUrl(settings.summaryBaseUrl)
+    });
+  }
+
+  return endpoints;
+}
+
+function buildChatUrl(baseUrl: string): string {
+  const clean = baseUrl.replace(/\/+$/, '');
+  return clean.endsWith('/chat/completions') ? clean : `${clean}/chat/completions`;
+}
+
+function buildHeaders(apiKey: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json'
+  };
+  if (apiKey && apiKey !== 'none') {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+  return headers;
+}
+
+function mergeAbortSignals(userSignal: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal; cleanup: () => void } {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error(`请求超时 (${Math.round(timeoutMs / 1000)}s)`)), timeoutMs);
+  const onUserAbort = () => ctrl.abort(userSignal?.reason ?? new Error('已取消'));
+  if (userSignal) {
+    if (userSignal.aborted) {
+      ctrl.abort(userSignal.reason ?? new Error('已取消'));
+    } else {
+      userSignal.addEventListener('abort', onUserAbort, { once: true });
+    }
+  }
+  return {
+    signal: ctrl.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      userSignal?.removeEventListener('abort', onUserAbort);
+    }
+  };
+}
+
+async function readErrorBody(res: Response): Promise<string> {
+  try {
+    const text = await res.text();
+    if (!text) return `HTTP ${res.status}`;
+    try {
+      const json = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
+      if (typeof json.error === 'string') return `HTTP ${res.status}: ${json.error}`;
+      if (json.error?.message) return `HTTP ${res.status}: ${json.error.message}`;
+      if (json.message) return `HTTP ${res.status}: ${json.message}`;
+    } catch {
+      // plain text body
+    }
+    return `HTTP ${res.status}: ${text.slice(0, 200)}`;
+  } catch {
+    return `HTTP ${res.status}`;
+  }
+}
+
+export async function streamChatCompletion(
+  endpoint: AiEndpointConfig,
+  messages: ChatMessage[],
+  opts: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    maxTokens?: number;
+    temperature?: number;
+    onDelta: (delta: string) => void | Promise<void>;
+    fetchImpl?: typeof fetch;
+  }
+): Promise<{ text: string; model: string; provider: string }> {
+  const doFetch = opts.fetchImpl ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? 60_000;
+  const errors: string[] = [];
+
+  for (const model of endpoint.models) {
+    if (opts.signal?.aborted) throw new Error('已取消');
+    const { signal, cleanup } = mergeAbortSignals(opts.signal, timeoutMs);
+    const payload: Record<string, unknown> = {
+      model,
+      messages,
+      stream: true,
+      max_tokens: opts.maxTokens ?? 1200,
+      temperature: opts.temperature ?? 0.3
+    };
+    if (endpoint.sendDisableThinking || shouldDisableThinking(endpoint.baseUrl, model)) {
+      payload.chat_template_kwargs = { enable_thinking: false };
+    }
+
+    try {
+      const res = await doFetch(buildChatUrl(endpoint.baseUrl), {
+        method: 'POST',
+        headers: { ...buildHeaders(endpoint.apiKey), Accept: 'text/event-stream' },
+        body: JSON.stringify(payload),
+        signal
+      });
+
+      if (!res.ok) {
+        const msg = await readErrorBody(res);
+        errors.push(`[${model}] ${msg}`);
+        continue;
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('text/event-stream') && res.body) {
+        const json = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string }; text?: string }>;
+        };
+        const raw = json.choices?.[0]?.message?.content ?? json.choices?.[0]?.text ?? '';
+        const cleaned = stripThinkTags(raw);
+        if (!cleaned) {
+          errors.push(`[${model}] 返回内容为空`);
+          continue;
+        }
+        await opts.onDelta(cleaned);
+        return { text: cleaned, model, provider: endpoint.providerLabel };
+      }
+
+      if (!res.body) {
+        errors.push(`[${model}] 响应流为空`);
+        continue;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      const filter = new ThinkStreamFilter();
+      let buf = '';
+      let emitted = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+
+        let newlineIdx: number;
+        while ((newlineIdx = buf.indexOf('\n')) !== -1) {
+          const line = buf.slice(0, newlineIdx).trim();
+          buf = buf.slice(newlineIdx + 1);
+          if (!line.startsWith('data:')) continue;
+          const dataStr = line.slice(5).trim();
+          if (!dataStr || dataStr === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(dataStr) as {
+              choices?: Array<{
+                delta?: { content?: string };
+                message?: { content?: string };
+              }>;
+            };
+            const piece =
+              parsed.choices?.[0]?.delta?.content ??
+              parsed.choices?.[0]?.message?.content ??
+              '';
+            if (piece) {
+              const visible = filter.push(piece);
+              if (visible) {
+                emitted += visible;
+                await opts.onDelta(visible);
+              }
+            }
+          } catch {
+            // ignore malformed keep-alive chunk
+          }
+        }
+      }
+
+      const tail = filter.flush();
+      if (tail) {
+        emitted += tail;
+        await opts.onDelta(tail);
+      }
+
+      const finalText = emitted.trim();
+      if (!finalText) {
+        errors.push(`[${model}] 流式返回内容为空`);
+        continue;
+      }
+      return { text: finalText, model, provider: endpoint.providerLabel };
+    } catch (err) {
+      if (opts.signal?.aborted) throw new Error('已取消');
+      errors.push(`[${model}] ${formatFetchError(err)}`);
+    } finally {
+      cleanup();
+    }
+  }
+
+  throw new Error(errors.join('；') || '所有模型调用均失败');
+}
+
+export async function completeChatWithEndpoints(
+  endpoints: AiEndpointConfig[],
+  messages: ChatMessage[],
+  opts: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    maxTokens?: number;
+    temperature?: number;
+    fetchImpl?: typeof fetch;
+  } = {}
+): Promise<{ text: string; model: string; provider: string }> {
+  const doFetch = opts.fetchImpl ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? 25_000;
+  const errors: string[] = [];
+
+  for (const endpoint of endpoints) {
+    for (const model of endpoint.models) {
+      if (opts.signal?.aborted) throw new Error('已取消');
+      const { signal, cleanup } = mergeAbortSignals(opts.signal, timeoutMs);
+      const payload: Record<string, unknown> = {
+        model,
+        messages,
+        stream: false,
+        max_tokens: opts.maxTokens ?? 1024,
+        temperature: opts.temperature ?? 0
+      };
+      if (endpoint.sendDisableThinking || shouldDisableThinking(endpoint.baseUrl, model)) {
+        payload.chat_template_kwargs = { enable_thinking: false };
+      }
+
+      try {
+        const res = await doFetch(buildChatUrl(endpoint.baseUrl), {
+          method: 'POST',
+          headers: buildHeaders(endpoint.apiKey),
+          body: JSON.stringify(payload),
+          signal
+        });
+
+        if (!res.ok) {
+          errors.push(`[${endpoint.providerLabel}/${model}] ${await readErrorBody(res)}`);
+          continue;
+        }
+
+        const json = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string }; text?: string }>;
+        };
+        const raw = json.choices?.[0]?.message?.content ?? json.choices?.[0]?.text ?? '';
+        const cleaned = stripThinkTags(raw);
+        if (!cleaned) {
+          errors.push(`[${endpoint.providerLabel}/${model}] 返回内容为空`);
+          continue;
+        }
+        return { text: cleaned, model, provider: endpoint.providerLabel };
+      } catch (err) {
+        if (opts.signal?.aborted) throw new Error('已取消');
+        errors.push(`[${endpoint.providerLabel}/${model}] ${formatFetchError(err)}`);
+      } finally {
+        cleanup();
+      }
+    }
+  }
+
+  throw new Error(errors.join('；') || '所有模型调用均失败');
+}
+
+// SQLite ai_results cache helpers
+interface AiResultRow {
+  provider: string;
+  model: string;
+  lang: string;
+  result_json: string;
+  created_at: number;
+}
+
+export function getExactCachedAiResult<T>(
+  db: RssDatabase,
+  entryId: number,
+  kind: 'summary' | 'translate',
+  lang: string,
+  contentHash: string,
+  promptVersion: string
+): { data: T; provider: string; model: string; lang: string; createdAt: number } | null {
+  const row = db.prepare(`
+    SELECT provider, model, lang, result_json, created_at
+    FROM ai_results
+    WHERE entry_id = ? AND kind = ? AND lang = ? AND content_hash = ? AND prompt_version = ?
+    ORDER BY created_at DESC
+    LIMIT 1
+  `).get(entryId, kind, lang, contentHash, promptVersion) as AiResultRow | undefined;
+
+  if (!row) return null;
+  try {
+    return {
+      data: JSON.parse(row.result_json) as T,
+      provider: row.provider,
+      model: row.model,
+      lang: row.lang,
+      createdAt: Number(row.created_at)
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function getLatestEntryAiCache(
+  db: RssDatabase,
+  entryId: number,
+  sourceMode: 'feed' | 'extracted',
+  lang: string
+): AiEntryCacheResponse {
+  const prefix = `${sourceMode}:%`;
+
+  const sumRow = db.prepare(`
+    SELECT provider, model, lang, result_json, created_at
+    FROM ai_results
+    WHERE entry_id = ? AND kind = 'summary' AND lang = ? AND content_hash LIKE ? AND prompt_version = ?
+    ORDER BY created_at DESC
+    LIMIT 1
+  `).get(entryId, lang, prefix, SUMMARY_PROMPT_VERSION) as AiResultRow | undefined;
+
+  const trRow = db.prepare(`
+    SELECT provider, model, lang, result_json, created_at
+    FROM ai_results
+    WHERE entry_id = ? AND kind = 'translate' AND lang = ? AND content_hash LIKE ? AND prompt_version = ?
+    ORDER BY created_at DESC
+    LIMIT 1
+  `).get(entryId, lang, prefix, TRANSLATE_PROMPT_VERSION) as AiResultRow | undefined;
+
+  let summary: AiSummaryPayload | null = null;
+  if (sumRow) {
+    try {
+      const parsed = JSON.parse(sumRow.result_json) as { markdown?: string };
+      if (parsed.markdown) {
+        summary = {
+          markdown: parsed.markdown,
+          provider: sumRow.provider,
+          model: sumRow.model,
+          cached: true,
+          createdAt: Number(sumRow.created_at)
+        };
+      }
+    } catch {
+      summary = null;
+    }
+  }
+
+  let translation: AiTranslationPayload | null = null;
+  if (trRow) {
+    try {
+      const parsed = JSON.parse(trRow.result_json) as {
+        title?: string | null;
+        blocks?: Record<string, string>;
+      };
+      if (parsed.blocks && typeof parsed.blocks === 'object') {
+        translation = {
+          title: parsed.title ?? null,
+          blocks: parsed.blocks,
+          provider: trRow.provider,
+          model: trRow.model,
+          lang: trRow.lang,
+          cached: true,
+          createdAt: Number(trRow.created_at)
+        };
+      }
+    } catch {
+      translation = null;
+    }
+  }
+
+  return { summary, translation };
+}
+
+export function saveCachedAiResult(
+  db: RssDatabase,
+  params: {
+    entryId: number;
+    kind: 'summary' | 'translate';
+    lang: string;
+    contentHash: string;
+    provider: string;
+    model: string;
+    promptVersion: string;
+    result: unknown;
+  }
+): number {
+  const now = Date.now();
+  db.prepare(`
+    DELETE FROM ai_results
+    WHERE entry_id = ? AND kind = ? AND lang = ? AND content_hash = ? AND prompt_version = ?
+  `).run(params.entryId, params.kind, params.lang, params.contentHash, params.promptVersion);
+
+  db.prepare(`
+    INSERT INTO ai_results (entry_id, kind, lang, content_hash, provider, model, prompt_version, result_json, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    params.entryId,
+    params.kind,
+    params.lang,
+    params.contentHash,
+    params.provider,
+    params.model,
+    params.promptVersion,
+    JSON.stringify(params.result),
+    now
+  );
+  return now;
+}
+
+export async function testAiChannel(
+  db: RssDatabase,
+  config: AppConfig,
+  channel: 'summary' | 'translate',
+  fetchImpl?: typeof fetch
+): Promise<AiTestResult> {
+  const started = Date.now();
+  try {
+    const settings = loadEffectiveAiSettings(db, config);
+    if (channel === 'summary') {
+      const endpoint = resolveSummaryEndpoint(settings);
+      const res = await completeChatWithEndpoints(
+        [endpoint],
+        [{ role: 'user', content: '请只回复：连通性正常' }],
+        { timeoutMs: 20_000, maxTokens: 32, temperature: 0, fetchImpl }
+      );
+      return {
+        ok: true,
+        channel,
+        model: res.model,
+        latencyMs: Date.now() - started,
+        sample: res.text.slice(0, 80)
+      };
+    }
+
+    const endpoints = resolveTranslateEndpoints(settings);
+    const res = await completeChatWithEndpoints(
+      endpoints,
+      buildTranslateMessages('Hello, world!', settings.targetLang, false),
+      { timeoutMs: 20_000, maxTokens: 64, temperature: 0, fetchImpl }
+    );
+    return {
+      ok: true,
+      channel,
+      model: `${res.provider}/${res.model}`,
+      latencyMs: Date.now() - started,
+      sample: res.text.slice(0, 80)
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      channel,
+      latencyMs: Date.now() - started,
+      error: err instanceof Error ? err.message : String(err)
+    };
+  }
+}

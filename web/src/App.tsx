@@ -5,6 +5,7 @@ import { LoginView } from './components/LoginView';
 import { ArticleSheet } from './components/ArticleSheet';
 import { FeedsSheet } from './components/FeedsSheet';
 import { RulesSheet } from './components/RulesSheet';
+import { AiSettingsSheet } from './components/AiSettingsSheet';
 
 export default function App() {
   const [auth, setAuth] = useState<'checking' | 'in' | 'out'>('checking');
@@ -25,6 +26,8 @@ export default function App() {
   const [openArticleId, setOpenArticleId] = useState<number | null>(null);
   const [feedsOpen, setFeedsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [defaultTranslateDisplay, setDefaultTranslateDisplay] = useState<'bilingual' | 'translated'>('bilingual');
   const [expandedCollapsedIds, setExpandedCollapsedIds] = useState<Set<number>>(new Set());
   const savedScrollYRef = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
@@ -94,6 +97,9 @@ export default function App() {
     if (auth !== 'in') return;
     void loadFeeds();
     void loadRules();
+    void api.getAiSettings()
+      .then((s) => setDefaultTranslateDisplay(s.defaultTranslateDisplay))
+      .catch(() => undefined);
   }, [auth, loadFeeds, loadRules]);
 
   useEffect(() => {
@@ -107,9 +113,9 @@ export default function App() {
   }, [searchInput]);
 
   useEffect(() => {
-    const anyOpen = openArticleId !== null || feedsOpen || rulesOpen;
+    const anyOpen = openArticleId !== null || feedsOpen || rulesOpen || aiSettingsOpen;
     document.body.classList.toggle('sheet-open', anyOpen);
-  }, [openArticleId, feedsOpen, rulesOpen]);
+  }, [openArticleId, feedsOpen, rulesOpen, aiSettingsOpen]);
 
   useEffect(() => {
     function onPopState(e: PopStateEvent) {
@@ -117,19 +123,28 @@ export default function App() {
       if (state?.view === 'article' && state.id) {
         setFeedsOpen(false);
         setRulesOpen(false);
+        setAiSettingsOpen(false);
         setOpenArticleId(state.id);
       } else if (state?.view === 'feeds') {
         setOpenArticleId(null);
         setRulesOpen(false);
+        setAiSettingsOpen(false);
         setFeedsOpen(true);
       } else if (state?.view === 'rules') {
         setOpenArticleId(null);
         setFeedsOpen(false);
+        setAiSettingsOpen(false);
         setRulesOpen(true);
+      } else if (state?.view === 'ai') {
+        setOpenArticleId(null);
+        setFeedsOpen(false);
+        setRulesOpen(false);
+        setAiSettingsOpen(true);
       } else {
         setOpenArticleId(null);
         setFeedsOpen(false);
         setRulesOpen(false);
+        setAiSettingsOpen(false);
         requestAnimationFrame(() => {
           window.scrollTo(0, savedScrollYRef.current);
         });
@@ -140,7 +155,7 @@ export default function App() {
   }, []);
 
   function snapshotScroll() {
-    if (openArticleId === null && !feedsOpen && !rulesOpen) {
+    if (openArticleId === null && !feedsOpen && !rulesOpen && !aiSettingsOpen) {
       savedScrollYRef.current = window.scrollY;
     }
   }
@@ -149,6 +164,7 @@ export default function App() {
     snapshotScroll();
     setFeedsOpen(false);
     setRulesOpen(false);
+    setAiSettingsOpen(false);
     setOpenArticleId(id);
     history.pushState({ view: 'article', id }, '', `#entry-${id}`);
   }
@@ -157,6 +173,7 @@ export default function App() {
     snapshotScroll();
     setOpenArticleId(null);
     setRulesOpen(false);
+    setAiSettingsOpen(false);
     setFeedsOpen(true);
     history.pushState({ view: 'feeds' }, '', '#feeds');
   }
@@ -165,19 +182,35 @@ export default function App() {
     snapshotScroll();
     setOpenArticleId(null);
     setFeedsOpen(false);
+    setAiSettingsOpen(false);
     setRulesOpen(true);
     void loadRules();
     history.pushState({ view: 'rules' }, '', '#rules');
   }
 
+  function handleOpenAiSettings() {
+    snapshotScroll();
+    setOpenArticleId(null);
+    setFeedsOpen(false);
+    setRulesOpen(false);
+    setAiSettingsOpen(true);
+    history.pushState({ view: 'ai' }, '', '#ai');
+  }
+
   function handleCloseSheet() {
     const state = history.state as { view?: string } | null;
-    if (state?.view === 'article' || state?.view === 'feeds' || state?.view === 'rules') {
+    if (
+      state?.view === 'article' ||
+      state?.view === 'feeds' ||
+      state?.view === 'rules' ||
+      state?.view === 'ai'
+    ) {
       history.back();
     } else {
       setOpenArticleId(null);
       setFeedsOpen(false);
       setRulesOpen(false);
+      setAiSettingsOpen(false);
       requestAnimationFrame(() => window.scrollTo(0, savedScrollYRef.current));
     }
   }
@@ -227,6 +260,7 @@ export default function App() {
     await api.logout();
     setFeedsOpen(false);
     setRulesOpen(false);
+    setAiSettingsOpen(false);
     setOpenArticleId(null);
     setAuth('out');
   }
@@ -253,6 +287,9 @@ export default function App() {
           <div className="header-actions">
             <button type="button" className="icon-btn" onClick={handleRefresh} disabled={refreshing}>
               {refreshing ? '…' : '刷新'}
+            </button>
+            <button type="button" className="icon-btn" onClick={handleOpenAiSettings}>
+              AI
             </button>
             <button type="button" className="icon-btn" onClick={handleOpenRules}>
               规则
@@ -392,7 +429,9 @@ export default function App() {
       <ArticleSheet
         entryId={openArticleId}
         open={openArticleId !== null}
+        defaultTranslateDisplay={defaultTranslateDisplay}
         onBack={handleCloseSheet}
+        onOpenAiSettings={handleOpenAiSettings}
         onStateChange={handleEntryStateChange}
         onToast={showToast}
       />
@@ -421,6 +460,13 @@ export default function App() {
           await loadFeeds();
           await loadTimeline({ reset: true });
         }}
+        onToast={showToast}
+      />
+
+      <AiSettingsSheet
+        open={aiSettingsOpen}
+        onBack={handleCloseSheet}
+        onSaved={(s) => setDefaultTranslateDisplay(s.defaultTranslateDisplay)}
         onToast={showToast}
       />
 

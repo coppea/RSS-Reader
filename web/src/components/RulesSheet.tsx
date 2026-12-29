@@ -419,8 +419,8 @@ export function RulesSheet({ open, rules, feeds, onBack, onRulesChanged, onToast
                   ['prefer_iframe', '内嵌原页'],
                   ['auto_extract', '自动全文'],
                   ['skip_ai', '跳过 AI'],
-                  ['auto_summary', '自动摘要(M3)'],
-                  ['auto_translate', '自动翻译(M3)']
+                  ['auto_summary', '自动摘要'],
+                  ['auto_translate', '自动翻译']
                 ].map(([key, label]) => (
                   <label key={key} className="action-chip">
                     <input

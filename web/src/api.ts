@@ -1,4 +1,7 @@
 import type {
+  AiEntryCacheResponse,
+  AiSettingsPublic,
+  AiTestResult,
   CreateFeedInput,
   CreateRuleInput,
   EntryDetail,
@@ -10,6 +13,7 @@ import type {
   RulePreviewResult,
   RuleReplayResult,
   TimelineResponse,
+  UpdateAiSettingsInput,
   UpdateFeedInput,
   UpdateRuleInput
 } from '@rss-reader/shared';
@@ -140,8 +144,95 @@ export const api = {
       body: JSON.stringify(input)
     }),
   replayRules: () =>
-    request<RuleReplayResult>('/api/rules/replay', { method: 'POST' })
+    request<RuleReplayResult>('/api/rules/replay', { method: 'POST' }),
+
+  // M3 AI endpoints
+  getAiSettings: () => request<AiSettingsPublic>('/api/ai/settings'),
+  updateAiSettings: (input: UpdateAiSettingsInput) =>
+    request<AiSettingsPublic>('/api/ai/settings', {
+      method: 'PUT',
+      body: JSON.stringify(input)
+    }),
+  testAiChannel: (channel: 'summary' | 'translate') =>
+    request<AiTestResult>('/api/ai/test', {
+      method: 'POST',
+      body: JSON.stringify({ channel })
+    }),
+  getEntryAiCache: (id: number, sourceMode: 'feed' | 'extracted', lang?: string) => {
+    const qs = new URLSearchParams({ sourceMode });
+    if (lang) qs.set('lang', lang);
+    return request<AiEntryCacheResponse>(`/api/entries/${id}/ai/cache?${qs.toString()}`);
+  }
 };
+
+export async function streamPostSse(
+  url: string,
+  body: unknown,
+  onEvent: (event: string, data: unknown) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const res = await fetch(url, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream'
+    },
+    body: JSON.stringify(body),
+    signal
+  });
+
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data.error) message = data.error;
+    } catch {
+      // ignore json parse failure
+    }
+    throw new ApiError(res.status, message);
+  }
+
+  if (!res.body) {
+    throw new Error('响应流为空');
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+
+    let sepIdx: number;
+    while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
+      const frame = buffer.slice(0, sepIdx);
+      buffer = buffer.slice(sepIdx + 2);
+      if (!frame.trim()) continue;
+
+      let eventName = 'message';
+      const dataLines: string[] = [];
+      for (const line of frame.split('\n')) {
+        if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trimStart());
+        }
+      }
+      if (dataLines.length === 0) continue;
+      const rawData = dataLines.join('\n');
+      let parsed: unknown = rawData;
+      try {
+        parsed = JSON.parse(rawData);
+      } catch {
+        // keep raw string
+      }
+      onEvent(eventName, parsed);
+    }
+  }
+}
 
 export function formatRelativeTime(ts: number): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));

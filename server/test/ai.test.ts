@@ -1,0 +1,343 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { loadConfig } from '../src/config.js';
+import { openDatabase } from '../src/db.js';
+import { FeedScheduler } from '../src/scheduler.js';
+import { createApp } from '../src/app.js';
+import {
+  isAlreadyTargetLang,
+  parseModelChain,
+  stripThinkTags,
+  ThinkStreamFilter
+} from '../src/ai.js';
+
+function createTestHarness() {
+  const config = loadConfig({
+    dbPath: ':memory:',
+    appToken: 'secret-token',
+    hmacSecret: 'hmac-test-secret'
+  });
+  const db = openDatabase(':memory:');
+  const scheduler = new FeedScheduler(db, config);
+  const app = createApp(db, config, scheduler);
+  return { app, db, config };
+}
+
+function seedEntry(
+  db: ReturnType<typeof openDatabase>,
+  opts: { title: string; html: string; text: string }
+): number {
+  const now = Date.now();
+  const f = db
+    .prepare(
+      "INSERT INTO feeds (url, site_url, title, group_name, next_fetch_at, created_at) VALUES ('https://en.example/rss', 'https://en.example/', 'English Blog', 'Tech', 0, ?)"
+    )
+    .run(now);
+  const feedId = Number(f.lastInsertRowid);
+  const e = db
+    .prepare(
+      "INSERT INTO entries (feed_id, guid, url, title, snippet, published_at, fetched_at, updated_at, content_hash) VALUES (?, 'g1', 'https://en.example/p/1', ?, ?, ?, ?, ?, 'h1')"
+    )
+    .run(feedId, opts.title, opts.text.slice(0, 100), now, now, now);
+  const entryId = Number(e.lastInsertRowid);
+  db.prepare(
+    'INSERT INTO contents (entry_id, feed_html, plain_text, updated_at) VALUES (?, ?, ?, ?)'
+  ).run(entryId, opts.html, opts.text, now);
+  return entryId;
+}
+
+function parseSseEvents(raw: string): Array<{ event: string; data: unknown }> {
+  const out: Array<{ event: string; data: unknown }> = [];
+  for (const frame of raw.replace(/\r\n/g, '\n').split('\n\n')) {
+    if (!frame.trim()) continue;
+    let event = 'message';
+    const dataLines: string[] = [];
+    for (const line of frame.split('\n')) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+    }
+    if (dataLines.length === 0) continue;
+    const joined = dataLines.join('\n');
+    try {
+      out.push({ event, data: JSON.parse(joined) });
+    } catch {
+      out.push({ event, data: joined });
+    }
+  }
+  return out;
+}
+
+function makeSseResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const c of chunks) {
+        controller.enqueue(encoder.encode(c));
+      }
+      controller.close();
+    }
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream; charset=utf-8' }
+  });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('M3 AI helpers', () => {
+  it('strips <think> tags both statically and across split stream chunks', () => {
+    expect(stripThinkTags('<think>internal reasoning</think>\n\n最终译文')).toBe('最终译文');
+    expect(stripThinkTags('前文<think>unclosed tail')).toBe('前文');
+
+    const filter = new ThinkStreamFilter();
+    const parts = [
+      filter.push('开始<thi'),
+      filter.push('nk>秘密推理'),
+      filter.push('</thi'),
+      filter.push('nk>结束'),
+      filter.flush()
+    ];
+    expect(parts.join('')).toBe('开始结束');
+  });
+
+  it('parses model fallback chain cleanly', () => {
+    expect(parseModelChain(' deepseek-chat , gpt-4o-mini\ndeepseek-chat ,  ')).toEqual([
+      'deepseek-chat',
+      'gpt-4o-mini'
+    ]);
+  });
+
+  it('detects target language accurately including CJK scripts', () => {
+    expect(isAlreadyTargetLang('这是一篇关于阅读器架构设计的中文文章。', 'zh-CN')).toBe(true);
+    expect(isAlreadyTargetLang('This lightweight RSS reader supports streaming summaries.', 'zh-CN')).toBe(false);
+    expect(isAlreadyTargetLang('使用 React 和 SQLite 构建极简个人应用', 'zh-CN')).toBe(true);
+    expect(isAlreadyTargetLang('これは日本語の記事のテストです。', 'zh-CN')).toBe(false);
+    expect(isAlreadyTargetLang('이것은 한국어 테스트 문장입니다.', 'zh-CN')).toBe(false);
+    expect(isAlreadyTargetLang('Hello world this is already written in English.', 'en')).toBe(true);
+    expect(isAlreadyTargetLang('你好世界这是中文内容', 'en')).toBe(false);
+  });
+});
+
+describe('M3 AI settings & SSE routes', () => {
+  const headers = { Authorization: 'Bearer secret-token', 'Content-Type': 'application/json' };
+
+  it('persists AI settings, masks API keys, preserves key on partial update, and clears when requested', async () => {
+    const { app } = createTestHarness();
+
+    const init = (await (await app.request('/api/ai/settings', { headers })).json()) as {
+      translateProvider: string;
+      translateModel: string;
+      summaryHasApiKey: boolean;
+    };
+    expect(init.translateProvider).toBe('bilibili');
+    expect(init.translateModel).toBe('Index-Translate-9B');
+    expect(init.summaryHasApiKey).toBe(false);
+
+    const saved = (await (
+      await app.request('/api/ai/settings', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          summaryBaseUrl: 'https://api.deepseek.com/v1/',
+          summaryApiKey: 'sk-1234567890abcdef',
+          summaryModels: 'model-a,model-b'
+        })
+      })
+    ).json()) as {
+      summaryBaseUrl: string;
+      summaryHasApiKey: boolean;
+      summaryApiKeyPreview: string;
+      summaryModels: string;
+    };
+    expect(saved.summaryBaseUrl).toBe('https://api.deepseek.com/v1');
+    expect(saved.summaryHasApiKey).toBe(true);
+    expect(saved.summaryApiKeyPreview).toBe('sk-1***cdef');
+    expect(JSON.stringify(saved)).not.toContain('sk-1234567890abcdef');
+
+    // Partial update without summaryApiKey preserves existing key
+    const partial = (await (
+      await app.request('/api/ai/settings', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ targetLang: 'zh-TW' })
+      })
+    ).json()) as { summaryHasApiKey: boolean; targetLang: string };
+    expect(partial.summaryHasApiKey).toBe(true);
+    expect(partial.targetLang).toBe('zh-TW');
+
+    // Explicit clear removes key
+    const cleared = (await (
+      await app.request('/api/ai/settings', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ clearSummaryApiKey: true })
+      })
+    ).json()) as { summaryHasApiKey: boolean; summaryApiKeyPreview: string };
+    expect(cleared.summaryHasApiKey).toBe(false);
+    expect(cleared.summaryApiKeyPreview).toBe('');
+  });
+
+  it('streams AI summary with model fallback, caches in ai_results, and supports force regeneration', async () => {
+    const { app, db } = createTestHarness();
+    const entryId = seedEntry(db, {
+      title: 'Building a Local RSS Reader',
+      html: '<p>We built a single-container RSS reader with SQLite FTS5 and PWA support.</p>',
+      text: 'We built a single-container RSS reader with SQLite FTS5 and PWA support.'
+    });
+
+    await app.request('/api/ai/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        summaryBaseUrl: 'https://llm.example/v1',
+        summaryApiKey: 'sk-test-key',
+        summaryModels: 'failing-model,working-model'
+      })
+    });
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body || '{}')) as { model?: string };
+      if (body.model === 'failing-model') {
+        return new Response(JSON.stringify({ error: { message: 'model unavailable' } }), { status: 503 });
+      }
+      return makeSseResponse([
+        'data: {"choices":[{"delta":{"content":"<think>思考</think>**一句话结论**："}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"单容器轻量 RSS 阅读器。"}}]}\n\n',
+        'data: [DONE]\n\n'
+      ]);
+    });
+
+    const r1 = await app.request(`/api/entries/${entryId}/ai/summary`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sourceMode: 'feed' })
+    });
+    expect(r1.status).toBe(200);
+    const events1 = parseSseEvents(await r1.text());
+    const deltas = events1
+      .filter((e) => e.event === 'delta')
+      .map((e) => (e.data as { text: string }).text)
+      .join('');
+    expect(deltas).toBe('**一句话结论**：单容器轻量 RSS 阅读器。');
+    expect(deltas).not.toContain('思考');
+
+    const done1 = events1.find((e) => e.event === 'done')?.data as {
+      markdown: string;
+      model: string;
+      cached: boolean;
+    };
+    expect(done1.model).toBe('working-model');
+    expect(done1.cached).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2); // failed model + fallback model
+
+    // Second request hits SQLite cache with zero extra fetch calls
+    const r2 = await app.request(`/api/entries/${entryId}/ai/summary`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sourceMode: 'feed' })
+    });
+    const events2 = parseSseEvents(await r2.text());
+    const done2 = events2.find((e) => e.event === 'done')?.data as { cached: boolean; markdown: string };
+    expect(done2.cached).toBe(true);
+    expect(done2.markdown).toBe(done1.markdown);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Force regeneration calls upstream again
+    const r3 = await app.request(`/api/entries/${entryId}/ai/summary`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sourceMode: 'feed', force: true })
+    });
+    const events3 = parseSseEvents(await r3.text());
+    const done3 = events3.find((e) => e.event === 'done')?.data as { cached: boolean };
+    expect(done3.cached).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('translates English blocks concurrently, skips Chinese blocks, sends enable_thinking=false for Bilibili, and caches results', async () => {
+    const { app, db } = createTestHarness();
+    const entryId = seedEntry(db, {
+      title: 'Hello Reader',
+      html: '<p>First English paragraph.</p><p>这是一段已经是中文的说明。</p>',
+      text: 'First English paragraph. 这是一段已经是中文的说明。'
+    });
+
+    const payloads: Array<{ model?: string; chat_template_kwargs?: { enable_thinking?: boolean }; messages?: Array<{ content: string }> }> = [];
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body || '{}')) as typeof payloads[number];
+      payloads.push(body);
+      const userContent = body.messages?.[0]?.content || '';
+      const out = userContent.includes('Hello Reader') ? '你好阅读器' : '第一段英文内容。';
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: out } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    const r1 = await app.request(`/api/entries/${entryId}/ai/translate`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        sourceMode: 'feed',
+        title: 'Hello Reader',
+        blocks: [
+          { id: 'b0', text: 'First English paragraph.' },
+          { id: 'b1', text: '这是一段已经是中文的说明。' }
+        ]
+      })
+    });
+    expect(r1.status).toBe(200);
+    const events1 = parseSseEvents(await r1.text());
+    const done1 = events1.find((e) => e.event === 'done')?.data as {
+      title: string;
+      blocks: Record<string, string>;
+      cached: boolean;
+      provider: string;
+    };
+    expect(done1.title).toBe('你好阅读器');
+    expect(done1.blocks).toEqual({ b0: '第一段英文内容。' }); // b1 skipped
+    expect(done1.cached).toBe(false);
+    expect(done1.provider).toBe('Index-Translate');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(payloads[0].chat_template_kwargs?.enable_thinking).toBe(false);
+
+    // Second call returns cached translation with zero upstream calls
+    const r2 = await app.request(`/api/entries/${entryId}/ai/translate`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        sourceMode: 'feed',
+        title: 'Hello Reader',
+        blocks: [
+          { id: 'b0', text: 'First English paragraph.' },
+          { id: 'b1', text: '这是一段已经是中文的说明。' }
+        ]
+      })
+    });
+    const done2 = parseSseEvents(await r2.text()).find((e) => e.event === 'done')?.data as {
+      cached: boolean;
+      title: string;
+    };
+    expect(done2.cached).toBe(true);
+    expect(done2.title).toBe('你好阅读器');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Pure Chinese article skips upstream entirely
+    const rZh = await app.request(`/api/entries/${entryId}/ai/translate`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        sourceMode: 'feed',
+        title: '中文标题不需要翻译',
+        blocks: [{ id: 'b0', text: '这是一篇完全使用简体中文撰写的文章段落。' }]
+      })
+    });
+    const doneZh = parseSseEvents(await rZh.text()).find((e) => e.event === 'done')?.data as {
+      skippedSameLang?: boolean;
+    };
+    expect(doneZh.skippedSameLang).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

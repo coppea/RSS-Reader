@@ -1,19 +1,95 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { EntryDetail } from '@rss-reader/shared';
-import { api, formatRelativeTime } from '../api';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type {
+  AiSummaryPayload,
+  AiTranslateDisplay,
+  AiTranslateMode,
+  AiTranslationPayload,
+  EntryDetail
+} from '@rss-reader/shared';
+import { api, formatRelativeTime, streamPostSse } from '../api';
+import { annotateTranslatableHtml, applyTranslationsToContainer } from '../translate';
 import { transformArticleVideos, type DetectedVideo } from '../video';
 
 interface ArticleSheetProps {
   entryId: number | null;
   open: boolean;
+  defaultTranslateDisplay?: AiTranslateDisplay;
   onBack: () => void;
+  onOpenAiSettings?: () => void;
   onStateChange: (id: number, patch: { read?: boolean; starred?: boolean }) => void;
   onToast: (msg: string) => void;
 }
 
 type ReaderViewMode = 'feed' | 'extracted' | 'iframe';
 
-export function ArticleSheet({ entryId, open, onBack, onStateChange, onToast }: ArticleSheetProps) {
+function renderInlineBold(text: string): ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function SummaryMarkdown({ text }: { text: string }) {
+  const lines = text.split(/\r?\n/);
+  const nodes: ReactNode[] = [];
+  let bullets: string[] = [];
+
+  function flushBullets(keyBase: string) {
+    if (bullets.length === 0) return;
+    nodes.push(
+      <ul key={keyBase} className="ai-summary-list">
+        {bullets.map((b, i) => (
+          <li key={i}>{renderInlineBold(b)}</li>
+        ))}
+      </ul>
+    );
+    bullets = [];
+  }
+
+  lines.forEach((rawLine, idx) => {
+    const line = rawLine.trim();
+    if (!line) {
+      flushBullets(`b-${idx}`);
+      return;
+    }
+    const bulletMatch = line.match(/^[-*•]\s+(.+)/);
+    if (bulletMatch) {
+      bullets.push(bulletMatch[1]);
+      return;
+    }
+    flushBullets(`b-${idx}`);
+    if (line.startsWith('#')) {
+      const headingText = line.replace(/^#{1,6}\s*/, '');
+      nodes.push(
+        <p key={`h-${idx}`} className="ai-summary-heading">
+          {renderInlineBold(headingText)}
+        </p>
+      );
+    } else {
+      nodes.push(
+        <p key={`p-${idx}`} className="ai-summary-para">
+          {renderInlineBold(line)}
+        </p>
+      );
+    }
+  });
+  flushBullets('b-end');
+
+  return <div className="ai-summary-body">{nodes}</div>;
+}
+
+export function ArticleSheet({
+  entryId,
+  open,
+  defaultTranslateDisplay = 'bilingual',
+  onBack,
+  onOpenAiSettings,
+  onStateChange,
+  onToast
+}: ArticleSheetProps) {
   const [detail, setDetail] = useState<EntryDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [extracting, setExtracting] = useState(false);
@@ -23,11 +99,62 @@ export function ArticleSheet({ entryId, open, onBack, onStateChange, onToast }: 
   const [headerHidden, setHeaderHidden] = useState(false);
   const [atTop, setAtTop] = useState(true);
   const [readProgress, setReadProgress] = useState(0);
+
+  // M3: AI Summary state
+  const [summary, setSummary] = useState<AiSummaryPayload | null>(null);
+  const [summaryStreaming, setSummaryStreaming] = useState(false);
+  const [summaryText, setSummaryText] = useState('');
+  const [summaryCollapsed, setSummaryCollapsed] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const summaryAbortRef = useRef<AbortController | null>(null);
+
+  // M3: Bilingual Translation state
+  const [trMode, setTrMode] = useState<AiTranslateMode>('original');
+  const [trTitle, setTrTitle] = useState<string | null>(null);
+  const [trBlocks, setTrBlocks] = useState<Record<string, string>>({});
+  const [trMeta, setTrMeta] = useState<{ provider: string; model: string; cached: boolean } | null>(null);
+  const [trLoading, setTrLoading] = useState(false);
+  const [trProgress, setTrProgress] = useState<{ done: number; total: number } | null>(null);
+  const trAbortRef = useRef<AbortController | null>(null);
+  const autoTriggeredRef = useRef<string>('');
+
   const contentRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastScrollTopRef = useRef(0);
   const deltaAccumRef = useRef(0);
   const reportedHostsRef = useRef<Set<string>>(new Set());
+
+  const abortAiRequests = useCallback(() => {
+    if (summaryAbortRef.current) {
+      summaryAbortRef.current.abort();
+      summaryAbortRef.current = null;
+    }
+    if (trAbortRef.current) {
+      trAbortRef.current.abort();
+      trAbortRef.current = null;
+    }
+    setSummaryStreaming(false);
+    setTrLoading(false);
+    setTrProgress(null);
+  }, []);
+
+  // Reset AI state when entry or view mode changes or sheet closes
+  useEffect(() => {
+    abortAiRequests();
+    setSummary(null);
+    setSummaryText('');
+    setSummaryCollapsed(false);
+    setSummaryError(null);
+    setTrMode('original');
+    setTrTitle(null);
+    setTrBlocks({});
+    setTrMeta(null);
+    autoTriggeredRef.current = '';
+  }, [entryId, open, viewMode, abortAiRequests]);
+
+  useEffect(() => {
+    return () => abortAiRequests();
+  }, [abortAiRequests]);
 
   // Reset scroll/header state when switching entries, opening/closing, or changing view mode
   useEffect(() => {
@@ -154,6 +281,212 @@ export function ArticleSheet({ entryId, open, onBack, onStateChange, onToast }: 
     return () => container.removeEventListener('error', handleImgError, true);
   }, [detail, viewMode]);
 
+  const activeHtml = detail
+    ? viewMode === 'extracted' && detail.extracted_html
+      ? detail.extracted_html
+      : detail.feed_html
+    : '';
+
+  const { html: videoHtml, videos } = useMemo(
+    () => (viewMode === 'iframe' ? { html: '', videos: [] } : transformArticleVideos(activeHtml)),
+    [activeHtml, viewMode]
+  );
+
+  const { html: renderedHtml, blocks: translatableBlocks } = useMemo(
+    () => (viewMode === 'iframe' ? { html: '', blocks: [] } : annotateTranslatableHtml(videoHtml)),
+    [videoHtml, viewMode]
+  );
+
+  const sourceMode: 'feed' | 'extracted' = viewMode === 'extracted' && detail?.extracted_html ? 'extracted' : 'feed';
+
+  const runSummary = useCallback(
+    async (force: boolean) => {
+      if (!detail || viewMode === 'iframe') return;
+      if (summaryAbortRef.current) summaryAbortRef.current.abort();
+      const ctrl = new AbortController();
+      summaryAbortRef.current = ctrl;
+
+      setSummaryCollapsed(false);
+      setSummaryError(null);
+      setSummaryStreaming(true);
+      if (force) setSummaryText('');
+
+      let acc = '';
+      try {
+        await streamPostSse(
+          `/api/entries/${detail.id}/ai/summary`,
+          { sourceMode, force },
+          (event, raw) => {
+            if (ctrl.signal.aborted) return;
+            if (event === 'delta') {
+              const d = raw as { text?: string };
+              if (d?.text) {
+                acc += d.text;
+                setSummaryText(acc);
+              }
+            } else if (event === 'done') {
+              const payload = raw as AiSummaryPayload;
+              setSummary(payload);
+              setSummaryText(payload.markdown);
+            } else if (event === 'error') {
+              const errData = raw as { error?: string };
+              setSummaryError(errData?.error || 'AI 摘要生成失败');
+            }
+          },
+          ctrl.signal
+        );
+      } catch (err) {
+        if (!ctrl.signal.aborted) {
+          setSummaryError(err instanceof Error ? err.message : 'AI 摘要请求失败');
+        }
+      } finally {
+        if (summaryAbortRef.current === ctrl) {
+          summaryAbortRef.current = null;
+          setSummaryStreaming(false);
+        }
+      }
+    },
+    [detail, viewMode, sourceMode]
+  );
+
+  const runTranslate = useCallback(
+    async (force: boolean) => {
+      if (!detail || viewMode === 'iframe') return;
+      if (translatableBlocks.length === 0 && !detail.title.trim()) {
+        onToast('没有可翻译的文本段落');
+        return;
+      }
+
+      if (trAbortRef.current) trAbortRef.current.abort();
+      const ctrl = new AbortController();
+      trAbortRef.current = ctrl;
+
+      setTrLoading(true);
+      setTrProgress(null);
+      if (force) {
+        setTrTitle(null);
+        setTrBlocks({});
+      }
+      setTrMode(defaultTranslateDisplay);
+
+      let localBlocks: Record<string, string> = force ? {} : { ...trBlocks };
+      try {
+        await streamPostSse(
+          `/api/entries/${detail.id}/ai/translate`,
+          {
+            sourceMode,
+            force,
+            title: detail.title,
+            blocks: translatableBlocks
+          },
+          (event, raw) => {
+            if (ctrl.signal.aborted) return;
+            if (event === 'start') {
+              const s = raw as { total: number; provider?: string; model?: string };
+              setTrProgress({ done: 0, total: s.total });
+              if (s.provider && s.model) {
+                setTrMeta({ provider: s.provider, model: s.model, cached: false });
+              }
+            } else if (event === 'title') {
+              const t = raw as { text: string; done: number; total: number };
+              setTrTitle(t.text);
+              setTrProgress({ done: t.done, total: t.total });
+            } else if (event === 'block') {
+              const b = raw as { id: string; text: string; done: number; total: number };
+              localBlocks = { ...localBlocks, [b.id]: b.text };
+              setTrBlocks(localBlocks);
+              setTrProgress({ done: b.done, total: b.total });
+            } else if (event === 'block_error') {
+              const b = raw as { done: number; total: number };
+              setTrProgress({ done: b.done, total: b.total });
+            } else if (event === 'done') {
+              const payload = raw as AiTranslationPayload;
+              if (payload.skippedSameLang) {
+                setTrMode('original');
+                onToast('检测到已是目标语言，已跳过（如需重译请点↻）');
+              } else {
+                setTrTitle(payload.title);
+                setTrBlocks(payload.blocks);
+                setTrMeta({
+                  provider: payload.provider,
+                  model: payload.model,
+                  cached: payload.cached
+                });
+                if (payload.cached) onToast('已加载缓存译文');
+              }
+            } else if (event === 'error') {
+              const errData = raw as { error?: string };
+              onToast(`翻译失败：${errData?.error || '未知错误'}`);
+              if (Object.keys(localBlocks).length === 0) setTrMode('original');
+            }
+          },
+          ctrl.signal
+        );
+      } catch (err) {
+        if (!ctrl.signal.aborted) {
+          onToast(err instanceof Error ? err.message : '翻译请求失败');
+          if (Object.keys(localBlocks).length === 0) setTrMode('original');
+        }
+      } finally {
+        if (trAbortRef.current === ctrl) {
+          trAbortRef.current = null;
+          setTrLoading(false);
+          setTrProgress(null);
+        }
+      }
+    },
+    [detail, viewMode, sourceMode, translatableBlocks, defaultTranslateDisplay, onToast, trBlocks]
+  );
+
+  // Load cached AI summary & translation when opening an article (and lazy-run rule actions)
+  useEffect(() => {
+    if (!open || !detail || loading || viewMode === 'iframe') return;
+    const key = `${detail.id}:${sourceMode}`;
+    if (autoTriggeredRef.current === key) return;
+    autoTriggeredRef.current = key;
+
+    let cancelled = false;
+    api.getEntryAiCache(detail.id, sourceMode)
+      .then((cache) => {
+        if (cancelled) return;
+        if (cache.summary) {
+          setSummary(cache.summary);
+          setSummaryText(cache.summary.markdown);
+        }
+        if (cache.translation) {
+          setTrTitle(cache.translation.title);
+          setTrBlocks(cache.translation.blocks);
+          setTrMeta({
+            provider: cache.translation.provider,
+            model: cache.translation.model,
+            cached: true
+          });
+          if (detail.auto_translate && !detail.skip_ai) {
+            setTrMode(defaultTranslateDisplay);
+          }
+        }
+        if (!detail.skip_ai) {
+          if (detail.auto_summary && !cache.summary) {
+            void runSummary(false);
+          }
+          if (detail.auto_translate && !cache.translation) {
+            void runTranslate(false);
+          }
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, detail, loading, viewMode, sourceMode, defaultTranslateDisplay, runSummary, runTranslate]);
+
+  // Apply bilingual / translated DOM overlay whenever HTML, translation blocks, or mode changes
+  useEffect(() => {
+    if (viewMode === 'iframe') return;
+    applyTranslationsToContainer(contentRef.current, trBlocks, trMode);
+  }, [renderedHtml, trBlocks, trMode, viewMode]);
+
   async function handleSelectExtracted() {
     if (!detail || extracting) return;
     if (detail.extracted_html) {
@@ -234,17 +567,6 @@ export function ArticleSheet({ entryId, open, onBack, onStateChange, onToast }: 
     }
   }
 
-  const activeHtml = detail
-    ? viewMode === 'extracted' && detail.extracted_html
-      ? detail.extracted_html
-      : detail.feed_html
-    : '';
-
-  const { html: renderedHtml, videos } = useMemo(
-    () => (viewMode === 'iframe' ? { html: '', videos: [] } : transformArticleVideos(activeHtml)),
-    [activeHtml, viewMode]
-  );
-
   // Delegated click handler for video facade cards (inline play or modal popup)
   useEffect(() => {
     const container = contentRef.current;
@@ -305,7 +627,9 @@ export function ArticleSheet({ entryId, open, onBack, onStateChange, onToast }: 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [modalVideo]);
 
+  const hasTranslation = Boolean(trTitle) || Object.keys(trBlocks).length > 0;
   const isFloatingHeader = viewMode !== 'iframe';
+  const showSummaryCard = summaryStreaming || Boolean(summaryText) || Boolean(summaryError);
 
   return (
     <aside className={`sheet ${open ? 'open' : ''}`} aria-hidden={!open} role="dialog" aria-label="文章详情">
@@ -406,7 +730,163 @@ export function ArticleSheet({ entryId, open, onBack, onStateChange, onToast }: 
                 ))}
               </div>
 
-              <h2 className="article-title">{detail.title}</h2>
+              {!(trTitle && trMode === 'translated') && (
+                <h2 className="article-title">{detail.title}</h2>
+              )}
+              {trTitle && trMode !== 'original' && (
+                <h2 className={`article-title-tr ${trMode === 'translated' ? 'is-primary' : ''}`}>
+                  {trTitle}
+                </h2>
+              )}
+
+              <div className="article-ai-bar">
+                <button
+                  type="button"
+                  className={`ai-bar-btn ${showSummaryCard && !summaryCollapsed ? 'active' : ''}`}
+                  disabled={summaryStreaming}
+                  onClick={() => {
+                    if (summaryText && !summaryError) {
+                      setSummaryCollapsed((v) => !v);
+                    } else {
+                      void runSummary(false);
+                    }
+                  }}
+                >
+                  {summaryStreaming ? '✨ 总结中…' : summaryText ? '✨ 摘要' : '✨ AI 摘要'}
+                </button>
+
+                {trLoading ? (
+                  <div className="ai-bar-group">
+                    <span className="ai-progress-pill">
+                      译 {trProgress ? `${trProgress.done}/${trProgress.total}` : '准备中…'}
+                    </span>
+                    <button
+                      type="button"
+                      className="ai-bar-btn"
+                      onClick={() => {
+                        trAbortRef.current?.abort();
+                        trAbortRef.current = null;
+                        setTrLoading(false);
+                        setTrProgress(null);
+                      }}
+                    >
+                      停止
+                    </button>
+                  </div>
+                ) : hasTranslation ? (
+                  <div className="ai-bar-group">
+                    <div className="tr-switch" role="group" aria-label="译文显示模式">
+                      {(['original', 'bilingual', 'translated'] as AiTranslateMode[]).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          className={`tr-switch-btn ${trMode === m ? 'active' : ''}`}
+                          onClick={() => setTrMode(m)}
+                        >
+                          {m === 'original' ? '原文' : m === 'bilingual' ? '双语' : '译文'}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="ai-bar-icon"
+                      title="强制重新翻译"
+                      onClick={() => void runTranslate(true)}
+                    >
+                      ↻
+                    </button>
+                  </div>
+                ) : (
+                  <div className="ai-bar-group">
+                    <button
+                      type="button"
+                      className="ai-bar-btn"
+                      onClick={() => void runTranslate(false)}
+                    >
+                      译 双语翻译
+                    </button>
+                  </div>
+                )}
+
+                {trMeta && trMode !== 'original' && !trLoading && (
+                  <span className="ai-meta-chip">
+                    {trMeta.provider}{trMeta.cached ? ' · 缓存' : ''}
+                  </span>
+                )}
+              </div>
+
+              {showSummaryCard && (
+                <section className="ai-summary-card" aria-label="AI 摘要">
+                  <div className="ai-summary-head">
+                    <span className="ai-summary-title">
+                      ✨ AI 摘要
+                      {summary?.model && (
+                        <span className="ai-summary-badge">
+                          {summary.model}{summary.cached ? ' · 缓存' : ''}
+                        </span>
+                      )}
+                      {summaryStreaming && <span className="ai-summary-badge">生成中…</span>}
+                    </span>
+                    <div className="ai-summary-actions">
+                      {summaryText && !summaryStreaming && (
+                        <button
+                          type="button"
+                          className="ai-mini-btn"
+                          onClick={async () => {
+                            if (navigator.clipboard) {
+                              await navigator.clipboard.writeText(summaryText);
+                              onToast('已复制摘要');
+                            }
+                          }}
+                        >
+                          复制
+                        </button>
+                      )}
+                      {!summaryStreaming && (
+                        <button
+                          type="button"
+                          className="ai-mini-btn"
+                          title="重新生成"
+                          onClick={() => void runSummary(true)}
+                        >
+                          ↻
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ai-mini-btn"
+                        onClick={() => setSummaryCollapsed((v) => !v)}
+                      >
+                        {summaryCollapsed ? '展开' : '收起'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {!summaryCollapsed && (
+                    <>
+                      {summaryError && (
+                        <div className="ai-summary-error">
+                          <span>{summaryError}</span>
+                          {onOpenAiSettings && summaryError.includes('尚未配置') && (
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-accent"
+                              onClick={onOpenAiSettings}
+                            >
+                              去配置 AI
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {summaryText && <SummaryMarkdown text={summaryText} />}
+                      {summaryStreaming && !summaryText && (
+                        <div className="meta-muted">正在流式生成…</div>
+                      )}
+                      {summaryStreaming && summaryText && <span className="ai-cursor" aria-hidden="true" />}
+                    </>
+                  )}
+                </section>
+              )}
 
               {detail.rule_hits.length > 0 && (
                 <div className="rule-hit-note">
