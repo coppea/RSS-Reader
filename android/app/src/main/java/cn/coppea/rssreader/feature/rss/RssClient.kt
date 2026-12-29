@@ -451,7 +451,7 @@ class RssClient(
                                 }
                             }
                         }
-                        if (streamError != null) error(streamError!!)
+                        streamError?.let { error(it) }
                         finalPayload ?: error("AI 总结流意外结束")
                     }
                 } finally {
@@ -542,7 +542,7 @@ class RssClient(
                                 }
                             }
                         }
-                        if (streamError != null) error(streamError!!)
+                        streamError?.let { error(it) }
                         finalPayload ?: error("翻译流意外结束")
                     }
                 } finally {

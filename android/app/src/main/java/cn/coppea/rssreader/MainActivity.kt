@@ -25,22 +25,33 @@ class MainActivity : ComponentActivity() {
         handleShareIntent(intent)
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val handler = container.volumeScrollHandler
         val enabled = container.rssStore.state.value.prefs.volumeKeyScroll
         if (enabled && handler != null) {
-            when (event.keyCode) {
+            when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) handler(true)
+                    handler(true)
                     return true
                 }
                 KeyEvent.KEYCODE_VOLUME_UP -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) handler(false)
+                    handler(false)
                     return true
                 }
             }
         }
-        return super.dispatchKeyEvent(event)
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        val handler = container.volumeScrollHandler
+        val enabled = container.rssStore.state.value.prefs.volumeKeyScroll
+        if (enabled && handler != null &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)
+        ) {
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun handleShareIntent(intent: Intent?) {
