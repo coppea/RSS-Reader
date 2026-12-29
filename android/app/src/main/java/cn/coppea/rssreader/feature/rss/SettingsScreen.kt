@@ -109,8 +109,8 @@ fun SettingsScreen(
             )
             MochiListButton(
                 text = if (testing) "正在测试连接…" else "测试连接",
-                enabled = !testing,
                 onClick = {
+                    if (testing) return@MochiListButton
                     testing = true
                     errorText = null
                     scope.launch {
