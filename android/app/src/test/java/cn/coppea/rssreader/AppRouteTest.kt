@@ -12,10 +12,14 @@ class AppRouteTest {
     @Test
     fun roundTripsAllRoutesThroughSerialization() {
         val routes: List<AppRoute> = listOf(
-            AppRoute.Timeline,
-            AppRoute.Feeds,
+            AppRoute.Home,
+            AppRoute.ScopedTimeline(feedId = 7L, group = "科技", filterWire = "unread", title = "某源"),
+            AppRoute.ScopedTimeline(group = "资讯", title = "资讯"),
+            AppRoute.ScopedTimeline(filterWire = "hidden", title = "规则隐藏"),
             AppRoute.Article(42L),
-            AppRoute.Settings,
+            AppRoute.ServerSettings,
+            AppRoute.ReadingSettings,
+            AppRoute.DataSettings,
             AppRoute.AiSettings,
             AppRoute.Rules,
         )

@@ -6,20 +6,33 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface AppRoute {
     @Serializable
-    @SerialName("timeline")
-    data object Timeline : AppRoute
+    @SerialName("home")
+    data object Home : AppRoute
 
     @Serializable
-    @SerialName("feeds")
-    data object Feeds : AppRoute
+    @SerialName("scoped_timeline")
+    data class ScopedTimeline(
+        val feedId: Long? = null,
+        val group: String? = null,
+        val filterWire: String? = null,
+        val title: String = "文章",
+    ) : AppRoute
 
     @Serializable
     @SerialName("article")
     data class Article(val entryId: Long) : AppRoute
 
     @Serializable
-    @SerialName("settings")
-    data object Settings : AppRoute
+    @SerialName("server_settings")
+    data object ServerSettings : AppRoute
+
+    @Serializable
+    @SerialName("reading_settings")
+    data object ReadingSettings : AppRoute
+
+    @Serializable
+    @SerialName("data_settings")
+    data object DataSettings : AppRoute
 
     @Serializable
     @SerialName("ai_settings")

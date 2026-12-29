@@ -91,6 +91,7 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListButton
+import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
@@ -340,7 +341,7 @@ fun ArticleScreen(
         }
     }
 
-    val navIds = state.navigableIds
+    val navIds = state.articleNavIds.ifEmpty { state.navigableIds }
     val activeIdx = navIds.indexOf(activeEntryId)
     val prevId = if (activeIdx > 0) navIds[activeIdx - 1] else null
     val nextId = if (activeIdx >= 0 && activeIdx < navIds.lastIndex) navIds[activeIdx + 1] else null
@@ -964,7 +965,7 @@ fun ArticleScreen(
             },
         )
         MochiSheetContent {
-            val fontLabels = remember { ReaderPrefs.FONT_SIZES.map { "$it" }.toImmutableList() }
+            val fontLabels = remember { ReaderPrefs.FONT_SIZES.map { "$it pt" }.toImmutableList() }
             val fontIdx = ReaderPrefs.FONT_SIZES.indexOf(state.prefs.fontSizeSp).coerceAtLeast(0)
             val lhLabels = remember { ReaderPrefs.LINE_HEIGHT_LABELS.toImmutableList() }
             val lhIdx = ReaderPrefs.LINE_HEIGHTS.indices
@@ -976,32 +977,22 @@ fun ArticleScreen(
                 modifier = Modifier.padding(bottom = 16.dp),
             ) {
                 MochiListSection(header = "阅读排版") {
-                    MochiListRow(
-                        title = "字号",
-                        trailing = {
-                            MochiSegmentedControl(
-                                selectedIndex = fontIdx,
-                                onSelect = { idx ->
-                                    val sp = ReaderPrefs.FONT_SIZES.getOrElse(idx) { 16 }
-                                    store.updatePrefs { it.copy(fontSizeSp = sp) }
-                                },
-                                items = fontLabels,
-                                behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
-                            )
+                    MochiListPickerRow(
+                        title = "正文字号",
+                        options = fontLabels,
+                        selectedIndex = fontIdx,
+                        onSelect = { idx ->
+                            val sp = ReaderPrefs.FONT_SIZES.getOrElse(idx) { 16 }
+                            store.updatePrefs { it.copy(fontSizeSp = sp) }
                         },
                     )
-                    MochiListRow(
-                        title = "行距",
-                        trailing = {
-                            MochiSegmentedControl(
-                                selectedIndex = lhIdx,
-                                onSelect = { idx ->
-                                    val lh = ReaderPrefs.LINE_HEIGHTS.getOrElse(idx) { 1.75f }
-                                    store.updatePrefs { it.copy(lineHeight = lh) }
-                                },
-                                items = lhLabels,
-                                behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
-                            )
+                    MochiListPickerRow(
+                        title = "正文行距",
+                        options = lhLabels,
+                        selectedIndex = lhIdx,
+                        onSelect = { idx ->
+                            val lh = ReaderPrefs.LINE_HEIGHTS.getOrElse(idx) { 1.75f }
+                            store.updatePrefs { it.copy(lineHeight = lh) }
                         },
                     )
                 }

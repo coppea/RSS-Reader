@@ -113,6 +113,29 @@ export function saveEntryViewMode(entryId: number, mode: EntryViewMode): void {
   }
 }
 
+export type DefaultTimelineFilter = 'unread' | 'all';
+
+const DEFAULT_FILTER_KEY = 'rss_reader_default_filter_v1';
+
+export function loadDefaultFilter(): DefaultTimelineFilter {
+  if (typeof localStorage === 'undefined') return 'unread';
+  try {
+    const raw = localStorage.getItem(DEFAULT_FILTER_KEY);
+    return raw === 'all' ? 'all' : 'unread';
+  } catch {
+    return 'unread';
+  }
+}
+
+export function saveDefaultFilter(filter: DefaultTimelineFilter): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(DEFAULT_FILTER_KEY, filter);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function resolveInitialViewMode(opts: {
   preferIframe: boolean;
   hasUrl: boolean;

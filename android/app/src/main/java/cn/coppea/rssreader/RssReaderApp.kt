@@ -13,41 +13,101 @@ import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.RssTheme
 import cn.coppea.rssreader.feature.rss.AiSettingsScreen
 import cn.coppea.rssreader.feature.rss.ArticleScreen
+import cn.coppea.rssreader.feature.rss.DataSettingsScreen
 import cn.coppea.rssreader.feature.rss.FeedEditorSheet
 import cn.coppea.rssreader.feature.rss.FeedsScreen
+import cn.coppea.rssreader.feature.rss.ReadingSettingsScreen
 import cn.coppea.rssreader.feature.rss.RulesScreen
+import cn.coppea.rssreader.feature.rss.ScopedTimelineScreen
+import cn.coppea.rssreader.feature.rss.ServerSettingsScreen
 import cn.coppea.rssreader.feature.rss.SettingsScreen
 import cn.coppea.rssreader.feature.rss.TimelineScreen
+import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiCompactTitleScaffold
+import ui.feice.mochi.navigation.MochiTabScaffold
+import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 import ui.feice.mochi.navigation.typed.MochiTypedNavHost
 import ui.feice.mochi.navigation.typed.rememberMochiTypedNavigator
 
 @Composable
 fun RssReaderApp(container: AppContainer) {
     RssTheme {
-        val nav = rememberMochiTypedNavigator(AppRoute.Timeline)
+        val nav = rememberMochiTypedNavigator(AppRoute.Home)
+        val tabState = rememberMochiTabScaffoldState()
         val toast = rememberMochiToastState()
         val rssState by container.rssStore.state.collectAsState()
         val shareSheet = rememberSaveableMochiSheetState()
         var sharedUrl by remember { mutableStateOf("") }
 
         val backTitle: (String) -> String = { route ->
-            when (nav.decodeRoute(route)) {
-                is AppRoute.Timeline -> "阅读"
-                is AppRoute.Feeds -> "订阅源"
+            when (val decoded = nav.decodeRoute(route)) {
+                is AppRoute.Home -> when (tabState.selectedIndex) {
+                    1 -> "订阅"
+                    2 -> "设置"
+                    else -> "阅读"
+                }
+                is AppRoute.ScopedTimeline -> decoded.title
                 is AppRoute.Article -> "正文"
-                is AppRoute.Settings -> "设置"
-                is AppRoute.AiSettings -> "AI 配置"
+                is AppRoute.ServerSettings -> "服务器与连接"
+                is AppRoute.ReadingSettings -> "阅读与外观"
+                is AppRoute.DataSettings -> "数据与存储"
+                is AppRoute.AiSettings -> "AI 总结与翻译"
                 is AppRoute.Rules -> "内容规则"
                 else -> "返回"
             }
+        }
+
+        val unreadBadge = remember(rssState.config.isReady, rssState.unreadTotal) {
+            when {
+                !rssState.config.isReady || rssState.unreadTotal <= 0 -> null
+                rssState.unreadTotal > 99 -> "99+"
+                else -> "${rssState.unreadTotal}"
+            }
+        }
+
+        val hasFeedError = remember(rssState.feeds) {
+            rssState.feeds.any { !it.lastError.isNullOrBlank() }
+        }
+
+        val tabs = remember(unreadBadge, hasFeedError) {
+            persistentListOf(
+                MochiTabItem(
+                    label = "阅读",
+                    selectedIcon = { tint ->
+                        MochiLucideIcon("newspaper", tint = tint, style = MochiIconStyle.Filled)
+                    },
+                    badge = unreadBadge,
+                ) { tint ->
+                    MochiLucideIcon("newspaper", tint = tint)
+                },
+                MochiTabItem(
+                    label = "订阅",
+                    selectedIcon = { tint ->
+                        MochiLucideIcon("rss", tint = tint, style = MochiIconStyle.Filled)
+                    },
+                    badge = if (hasFeedError) "" else null,
+                ) { tint ->
+                    MochiLucideIcon("rss", tint = tint)
+                },
+                MochiTabItem(
+                    label = "设置",
+                    selectedIcon = { tint ->
+                        MochiLucideIcon("settings", tint = tint, style = MochiIconStyle.Filled)
+                    },
+                ) { tint ->
+                    MochiLucideIcon("settings", tint = tint)
+                },
+            )
         }
 
         LaunchedEffect(container) {
@@ -56,7 +116,7 @@ fun RssReaderApp(container: AppContainer) {
                 container.consumeSharedText(event.id)
                 if (!rssState.config.isReady) {
                     toast.show("请先配置服务器与 Token")
-                    nav.push(AppRoute.Settings)
+                    nav.push(AppRoute.ServerSettings)
                     return@collect
                 }
                 sharedUrl = event.url
@@ -79,23 +139,57 @@ fun RssReaderApp(container: AppContainer) {
                     }
                 },
             ) {
-                entry<AppRoute.Timeline> {
-                    TimelineScreen(
+                entry<AppRoute.Home> {
+                    MochiTabScaffold(
+                        items = tabs,
+                        state = tabState,
+                    ) { index ->
+                        when (index) {
+                            0 -> TimelineScreen(
+                                store = container.rssStore,
+                                imageLoader = container.imageLoader,
+                                toast = toast,
+                                onOpenArticle = { id -> nav.push(AppRoute.Article(id)) },
+                                onOpenHidden = {
+                                    nav.push(
+                                        AppRoute.ScopedTimeline(
+                                            filterWire = "hidden",
+                                            title = "规则隐藏",
+                                        ),
+                                    )
+                                },
+                                onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
+                            )
+
+                            1 -> FeedsScreen(
+                                store = container.rssStore,
+                                toast = toast,
+                                onOpenScopedTimeline = { route -> nav.push(route) },
+                                onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
+                            )
+
+                            else -> SettingsScreen(
+                                store = container.rssStore,
+                                updater = container.appUpdater,
+                                toast = toast,
+                                onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
+                                onOpenReadingSettings = { nav.push(AppRoute.ReadingSettings) },
+                                onOpenAiSettings = { nav.push(AppRoute.AiSettings) },
+                                onOpenRules = { nav.push(AppRoute.Rules) },
+                                onOpenDataSettings = { nav.push(AppRoute.DataSettings) },
+                            )
+                        }
+                    }
+                }
+
+                entry<AppRoute.ScopedTimeline> { route ->
+                    ScopedTimelineScreen(
+                        route = route,
                         store = container.rssStore,
                         imageLoader = container.imageLoader,
                         toast = toast,
-                        onOpenFeeds = { nav.push(AppRoute.Feeds) },
-                        onOpenArticle = { id -> nav.push(AppRoute.Article(id)) },
-                        onOpenSettings = { nav.push(AppRoute.Settings) },
-                    )
-                }
-
-                entry<AppRoute.Feeds> {
-                    FeedsScreen(
-                        store = container.rssStore,
-                        toast = toast,
                         backTitle = backTitle,
-                        onSelectDone = { nav.pop() },
+                        onOpenArticle = { id -> nav.push(AppRoute.Article(id)) },
                     )
                 }
 
@@ -113,15 +207,27 @@ fun RssReaderApp(container: AppContainer) {
                     )
                 }
 
-                entry<AppRoute.Settings> {
-                    SettingsScreen(
+                entry<AppRoute.ServerSettings> {
+                    ServerSettingsScreen(
                         store = container.rssStore,
-                        updater = container.appUpdater,
                         toast = toast,
                         backTitle = backTitle,
-                        onOpenAiSettings = { nav.push(AppRoute.AiSettings) },
-                        onOpenRules = { nav.push(AppRoute.Rules) },
                         onSaved = { nav.pop() },
+                    )
+                }
+
+                entry<AppRoute.ReadingSettings> {
+                    ReadingSettingsScreen(
+                        store = container.rssStore,
+                        backTitle = backTitle,
+                    )
+                }
+
+                entry<AppRoute.DataSettings> {
+                    DataSettingsScreen(
+                        store = container.rssStore,
+                        toast = toast,
+                        backTitle = backTitle,
                     )
                 }
 

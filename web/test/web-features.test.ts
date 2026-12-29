@@ -4,9 +4,11 @@ import { parseVideoUrl, transformArticleVideos } from '../src/video.js';
 import { annotateTranslatableHtml, applyTranslationsToContainer } from '../src/translate.js';
 import {
   applyReaderPrefs,
+  loadDefaultFilter,
   loadEntryViewMode,
   loadReaderPrefs,
   resolveInitialViewMode,
+  saveDefaultFilter,
   saveEntryViewMode,
   saveReaderPrefs
 } from '../src/prefs.js';
@@ -225,5 +227,15 @@ describe('web reader prefs', () => {
         savedMode: 'iframe'
       })
     ).toBe('feed');
+  });
+
+  it('defaults timeline filter to unread and persists user selection', () => {
+    const { storage } = installDomShim();
+
+    expect(loadDefaultFilter()).toBe('unread');
+    saveDefaultFilter('all');
+    expect(loadDefaultFilter()).toBe('all');
+    storage.set('rss_reader_default_filter_v1', 'invalid');
+    expect(loadDefaultFilter()).toBe('unread');
   });
 });

@@ -17,11 +17,10 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiListTextFieldRow
-import ui.feice.mochi.basic.MochiSegmentedControl
-import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListButton
+import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
@@ -30,7 +29,9 @@ import ui.feice.mochi.theme.MochiTheme
 private val TRANSLATE_PROVIDERS = listOf("bilibili", "shared", "custom")
 private val TRANSLATE_PROVIDER_LABELS = persistentListOf("B站免费", "复用总结", "自定义")
 private val TARGET_LANGS = listOf("zh-CN", "en", "ja")
-private val TARGET_LANG_LABELS = persistentListOf("中文", "EN", "日本語")
+private val TARGET_LANG_LABELS = persistentListOf("简体中文", "English", "日本語")
+private val DISPLAY_MODES = listOf("bilingual", "translated")
+private val DISPLAY_MODE_LABELS = persistentListOf("双语对照", "仅译文")
 
 @Composable
 fun AiSettingsScreen(
@@ -87,45 +88,49 @@ fun AiSettingsScreen(
         loading = false
     }
 
-    fun save() {
-        if (saving) return
+    suspend fun saveCurrent(showToastAndPop: Boolean): Boolean {
+        if (saving) return false
         saving = true
         errorText = null
-        scope.launch {
-            val input = UpdateAiSettingsInput(
-                summaryBaseUrl = summaryBaseUrl.trim(),
-                summaryApiKey = summaryApiKey.trim().takeIf { it.isNotEmpty() },
-                clearSummaryApiKey = clearSummaryKey,
-                summaryModels = summaryModels.trim(),
-                summaryPromptExtra = summaryPromptExtra.trim(),
-                translateProvider = translateProvider,
-                translateBaseUrl = translateBaseUrl.trim(),
-                translateApiKey = translateApiKey.trim().takeIf { it.isNotEmpty() },
-                clearTranslateApiKey = clearTranslateKey,
-                translateModel = translateModel.trim(),
-                targetLang = targetLang,
-                defaultTranslateDisplay = defaultDisplay,
-            )
-            store.saveAiSettings(input)
-                .onSuccess {
-                    applyLoaded(it)
+        val input = UpdateAiSettingsInput(
+            summaryBaseUrl = summaryBaseUrl.trim(),
+            summaryApiKey = summaryApiKey.trim().takeIf { it.isNotEmpty() },
+            clearSummaryApiKey = clearSummaryKey,
+            summaryModels = summaryModels.trim(),
+            summaryPromptExtra = summaryPromptExtra.trim(),
+            translateProvider = translateProvider,
+            translateBaseUrl = translateBaseUrl.trim(),
+            translateApiKey = translateApiKey.trim().takeIf { it.isNotEmpty() },
+            clearTranslateApiKey = clearTranslateKey,
+            translateModel = translateModel.trim(),
+            targetLang = targetLang,
+            defaultTranslateDisplay = defaultDisplay,
+        )
+        val result = store.saveAiSettings(input)
+        saving = false
+        return result.fold(
+            onSuccess = {
+                applyLoaded(it)
+                if (showToastAndPop) {
                     toast.show("已保存 AI 配置")
                     onSaved()
                 }
-                .onFailure { err ->
-                    errorText = err.message ?: "保存失败"
-                }
-            saving = false
-        }
+                true
+            },
+            onFailure = { err ->
+                errorText = err.message ?: "保存失败"
+                false
+            },
+        )
     }
 
     FeatureSettingsScaffold(
-        title = "AI 配置",
+        title = "AI 总结与翻译",
         navigationIcon = { MochiBackButton(history = backTitle) },
         actions = {
             MochiBarButton(
                 text = if (saving) "保存中" else "保存",
-                onClick = ::save,
+                onClick = { scope.launch { saveCurrent(showToastAndPop = true) } },
                 enabled = !saving && !loading,
                 navId = "ai.settings.save",
             )
@@ -179,21 +184,25 @@ fun AiSettingsScreen(
                 placeholder = "可选附加总结要求",
             )
             MochiListButton(
-                text = if (testingSummary) "正在测试总结通道…" else "测试总结通道",
+                text = if (testingSummary) "正在测试总结通道…" else "保存并测试总结通道",
                 onClick = {
-                    if (testingSummary) return@MochiListButton
+                    if (testingSummary || saving) return@MochiListButton
                     testingSummary = true
                     scope.launch {
-                        store.testAiChannel("summary")
-                            .onSuccess { res ->
-                                if (res.ok) {
-                                    toast.show("总结通道正常", subtitle = "${res.model.orEmpty()} ${res.latencyMs}ms")
-                                } else {
-                                    toast.show("总结通道失败", subtitle = res.error)
+                        try {
+                            if (!saveCurrent(showToastAndPop = false)) return@launch
+                            store.testAiChannel("summary")
+                                .onSuccess { res ->
+                                    if (res.ok) {
+                                        toast.show("总结通道正常", subtitle = "${res.model.orEmpty()} ${res.latencyMs}ms")
+                                    } else {
+                                        toast.show("总结通道失败", subtitle = res.error)
+                                    }
                                 }
-                            }
-                            .onFailure { toast.show("测试失败", subtitle = it.message) }
-                        testingSummary = false
+                                .onFailure { toast.show("测试失败", subtitle = it.message) }
+                        } finally {
+                            testingSummary = false
+                        }
                     }
                 },
             )
@@ -203,16 +212,11 @@ fun AiSettingsScreen(
             header = "翻译通道",
             footer = "默认使用 B 站免费 Index-Translate-9B 接口，无需 API Key。",
         ) {
-            MochiListRow(
+            MochiListPickerRow(
                 title = "服务来源",
-                trailing = {
-                    MochiSegmentedControl(
-                        selectedIndex = TRANSLATE_PROVIDERS.indexOf(translateProvider).coerceAtLeast(0),
-                        onSelect = { idx -> translateProvider = TRANSLATE_PROVIDERS.getOrElse(idx) { "bilibili" } },
-                        items = TRANSLATE_PROVIDER_LABELS,
-                        behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
-                    )
-                },
+                options = TRANSLATE_PROVIDER_LABELS,
+                selectedIndex = TRANSLATE_PROVIDERS.indexOf(translateProvider).coerceAtLeast(0),
+                onSelect = { idx -> translateProvider = TRANSLATE_PROVIDERS.getOrElse(idx) { "bilibili" } },
             )
             if (translateProvider == "custom") {
                 MochiListTextFieldRow(
@@ -246,44 +250,38 @@ fun AiSettingsScreen(
                     placeholder = "Index-Translate-9B",
                 )
             }
-            MochiListRow(
+            MochiListPickerRow(
                 title = "目标语言",
-                trailing = {
-                    MochiSegmentedControl(
-                        selectedIndex = TARGET_LANGS.indexOf(targetLang).coerceAtLeast(0),
-                        onSelect = { idx -> targetLang = TARGET_LANGS.getOrElse(idx) { "zh-CN" } },
-                        items = TARGET_LANG_LABELS,
-                        behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
-                    )
-                },
+                options = TARGET_LANG_LABELS,
+                selectedIndex = TARGET_LANGS.indexOf(targetLang).coerceAtLeast(0),
+                onSelect = { idx -> targetLang = TARGET_LANGS.getOrElse(idx) { "zh-CN" } },
             )
-            MochiListRow(
+            MochiListPickerRow(
                 title = "默认样式",
-                trailing = {
-                    MochiSegmentedControl(
-                        selectedIndex = if (defaultDisplay == "translated") 1 else 0,
-                        onSelect = { idx -> defaultDisplay = if (idx == 1) "translated" else "bilingual" },
-                        items = persistentListOf("双语", "译文"),
-                        behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
-                    )
-                },
+                options = DISPLAY_MODE_LABELS,
+                selectedIndex = DISPLAY_MODES.indexOf(defaultDisplay).coerceAtLeast(0),
+                onSelect = { idx -> defaultDisplay = DISPLAY_MODES.getOrElse(idx) { "bilingual" } },
             )
             MochiListButton(
-                text = if (testingTranslate) "正在测试翻译通道…" else "测试翻译通道",
+                text = if (testingTranslate) "正在测试翻译通道…" else "保存并测试翻译通道",
                 onClick = {
-                    if (testingTranslate) return@MochiListButton
+                    if (testingTranslate || saving) return@MochiListButton
                     testingTranslate = true
                     scope.launch {
-                        store.testAiChannel("translate")
-                            .onSuccess { res ->
-                                if (res.ok) {
-                                    toast.show("翻译通道正常", subtitle = "${res.model.orEmpty()} ${res.latencyMs}ms")
-                                } else {
-                                    toast.show("翻译通道失败", subtitle = res.error)
+                        try {
+                            if (!saveCurrent(showToastAndPop = false)) return@launch
+                            store.testAiChannel("translate")
+                                .onSuccess { res ->
+                                    if (res.ok) {
+                                        toast.show("翻译通道正常", subtitle = "${res.model.orEmpty()} ${res.latencyMs}ms")
+                                    } else {
+                                        toast.show("翻译通道失败", subtitle = res.error)
+                                    }
                                 }
-                            }
-                            .onFailure { toast.show("测试失败", subtitle = it.message) }
-                        testingTranslate = false
+                                .onFailure { toast.show("测试失败", subtitle = it.message) }
+                        } finally {
+                            testingTranslate = false
+                        }
                     }
                 },
             )

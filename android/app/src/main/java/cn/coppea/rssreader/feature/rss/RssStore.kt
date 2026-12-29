@@ -33,6 +33,11 @@ data class RssUiState(
     val refreshing: Boolean = false,
     val error: String? = null,
     val entryCache: Map<Long, EntryDetailDto> = emptyMap(),
+    val articleNavIds: List<Long> = emptyList(),
+    val entryStateOverrides: Map<Long, Pair<Boolean, Boolean>> = emptyMap(),
+    val retentionSummary: RetentionStatusDto? = null,
+    val aiSettingsSummary: AiSettingsPublicDto? = null,
+    val enabledRulesCount: Int? = null,
 ) {
     val groups: List<String>
         get() = feeds.map { it.groupName.trim() }
@@ -185,9 +190,18 @@ class RssStore(
                 selectedFeedId = null,
                 selectedGroup = null,
                 entryCache = emptyMap(),
+                articleNavIds = emptyList(),
+                entryStateOverrides = emptyMap(),
+                retentionSummary = null,
+                aiSettingsSummary = null,
+                enabledRulesCount = null,
                 error = null,
             )
         }
+    }
+
+    fun setArticleNavIds(ids: List<Long>) {
+        _state.update { it.copy(articleNavIds = ids) }
     }
 
     fun updatePrefs(transform: (ReaderPrefs) -> ReaderPrefs) {
@@ -301,6 +315,48 @@ class RssStore(
         }
     }
 
+    suspend fun fetchTimelinePage(
+        filter: EntryFilter,
+        feedId: Long? = null,
+        group: String? = null,
+        query: String = "",
+        cursor: String? = null,
+        limit: Int = 30,
+    ): Result<TimelineResponseDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.getTimeline(
+            base = cfg.normalizedBase,
+            token = cfg.apiToken,
+            filter = filter,
+            feedId = feedId,
+            group = group,
+            query = query,
+            cursor = cursor,
+            limit = limit,
+        )
+    }
+
+    suspend fun refreshScope(feedId: Long?): Result<Int> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        _state.update { it.copy(refreshing = true) }
+        return try {
+            val added = if (feedId != null) {
+                api.refreshFeed(cfg.normalizedBase, cfg.apiToken, feedId).getOrThrow().added
+            } else {
+                api.refreshAllFeeds(cfg.normalizedBase, cfg.apiToken).getOrThrow().results.sumOf { it.added }
+            }
+            reloadFeeds()
+            reloadTimeline(showSpinner = false)
+            Result.success(added)
+        } catch (err: Throwable) {
+            Result.failure(err)
+        } finally {
+            _state.update { it.copy(refreshing = false) }
+        }
+    }
+
     suspend fun pullRefresh(): Result<Int> {
         val st = _state.value
         val cfg = st.config
@@ -394,12 +450,14 @@ class RssStore(
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.getRetention(cfg.normalizedBase, cfg.apiToken)
+            .onSuccess { status -> _state.update { it.copy(retentionSummary = status) } }
     }
 
     suspend fun saveRetentionDays(days: Int): Result<RetentionStatusDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.saveRetentionDays(cfg.normalizedBase, cfg.apiToken, days)
+            .onSuccess { status -> _state.update { it.copy(retentionSummary = status) } }
     }
 
     suspend fun purgeExpired(days: Int? = null): Result<PurgeResultDto> {
@@ -409,6 +467,7 @@ class RssStore(
             .onSuccess {
                 reloadFeeds()
                 reloadTimeline(showSpinner = false)
+                loadRetention()
             }
     }
 
@@ -416,20 +475,27 @@ class RssStore(
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.getRules(cfg.normalizedBase, cfg.apiToken)
+            .onSuccess { list -> _state.update { it.copy(enabledRulesCount = list.count { r -> r.enabled }) } }
     }
 
     suspend fun toggleRuleEnabled(ruleId: Long, enabled: Boolean): Result<RuleMutateResponseDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.setRuleEnabled(cfg.normalizedBase, cfg.apiToken, ruleId, enabled, replayAfter = true)
-            .onSuccess { reloadTimeline(showSpinner = false) }
+            .onSuccess {
+                reloadTimeline(showSpinner = false)
+                loadRules()
+            }
     }
 
     suspend fun deleteRule(ruleId: Long): Result<RuleMutateResponseDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.deleteRule(cfg.normalizedBase, cfg.apiToken, ruleId, replay = true)
-            .onSuccess { reloadTimeline(showSpinner = false) }
+            .onSuccess {
+                reloadTimeline(showSpinner = false)
+                loadRules()
+            }
     }
 
     suspend fun replayRules(): Result<RuleReplayResultDto> {
@@ -443,12 +509,22 @@ class RssStore(
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.getAiSettings(cfg.normalizedBase, cfg.apiToken)
+            .onSuccess { s -> _state.update { it.copy(aiSettingsSummary = s) } }
     }
 
     suspend fun saveAiSettings(input: UpdateAiSettingsInput): Result<AiSettingsPublicDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.saveAiSettings(cfg.normalizedBase, cfg.apiToken, input)
+            .onSuccess { s -> _state.update { it.copy(aiSettingsSummary = s) } }
+    }
+
+    suspend fun refreshSettingsSummaries() {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return
+        loadRetention()
+        loadAiSettings()
+        loadRules()
     }
 
     suspend fun testAiChannel(channel: String): Result<AiTestResultDto> {
@@ -604,9 +680,13 @@ class RssStore(
         val prevUnread = _state.value.unreadTotal
         val prevDetail = _state.value.entryCache[entryId]
         val prevItem = prevEntries.firstOrNull { it.id == entryId }
+        val prevOverride = _state.value.entryStateOverrides[entryId]
+        val prevFeeds = _state.value.feeds
 
-        val targetRead = read ?: prevItem?.read ?: prevDetail?.read ?: false
-        val wasRead = prevItem?.read ?: prevDetail?.read ?: targetRead
+        val wasRead = prevOverride?.first ?: prevItem?.read ?: prevDetail?.read ?: false
+        val wasStarred = prevOverride?.second ?: prevItem?.starred ?: prevDetail?.starred ?: false
+        val targetRead = read ?: wasRead
+        val targetStarred = starred ?: wasStarred
         val unreadDelta = when {
             !wasRead && targetRead -> -1
             wasRead && !targetRead -> 1
@@ -618,8 +698,8 @@ class RssStore(
             val nextEntries = cur.entries.map { item ->
                 if (item.id == entryId) {
                     item.copy(
-                        read = read ?: item.read,
-                        starred = starred ?: item.starred,
+                        read = targetRead,
+                        starred = targetStarred,
                     )
                 } else {
                     item
@@ -629,8 +709,8 @@ class RssStore(
                 val d = cur.entryCache.getValue(entryId)
                 cur.entryCache + (
                     entryId to d.copy(
-                        read = read ?: d.read,
-                        starred = starred ?: d.starred,
+                        read = targetRead,
+                        starred = targetStarred,
                     )
                 )
             } else {
@@ -649,6 +729,7 @@ class RssStore(
                 entryCache = nextCache,
                 feeds = nextFeeds,
                 unreadTotal = (cur.unreadTotal + unreadDelta).coerceAtLeast(0),
+                entryStateOverrides = cur.entryStateOverrides + (entryId to (targetRead to targetStarred)),
             )
         }
 
@@ -657,7 +738,18 @@ class RssStore(
                 // Roll back on failure
                 _state.update { cur ->
                     val restoredCache = if (prevDetail != null) cur.entryCache + (entryId to prevDetail) else cur.entryCache
-                    cur.copy(entries = prevEntries, unreadTotal = prevUnread, entryCache = restoredCache)
+                    val restoredOverrides = if (prevOverride != null) {
+                        cur.entryStateOverrides + (entryId to prevOverride)
+                    } else {
+                        cur.entryStateOverrides - entryId
+                    }
+                    cur.copy(
+                        entries = prevEntries,
+                        feeds = prevFeeds,
+                        unreadTotal = prevUnread,
+                        entryCache = restoredCache,
+                        entryStateOverrides = restoredOverrides,
+                    )
                 }
             }
     }

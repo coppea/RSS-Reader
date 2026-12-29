@@ -1,21 +1,52 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { EntryFilter, EntrySummary, Feed, Rule } from '@rss-reader/shared';
+import { useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
+import type { AiTranslateProvider, EntryFilter, EntrySummary, Feed, Rule } from '@rss-reader/shared';
 import { api, ApiError, formatRelativeTime } from './api';
-import { applyReaderPrefs, loadReaderPrefs, saveReaderPrefs, type ReaderPrefs } from './prefs';
+import {
+  applyReaderPrefs,
+  loadDefaultFilter,
+  loadReaderPrefs,
+  saveDefaultFilter,
+  saveReaderPrefs,
+  type DefaultTimelineFilter,
+  type ReaderPrefs
+} from './prefs';
 import { LoginView } from './components/LoginView';
 import { ArticleSheet } from './components/ArticleSheet';
-import { FeedsSheet } from './components/FeedsSheet';
+import { SubscriptionsTab, type ScopedViewTarget } from './components/SubscriptionsTab';
+import { SettingsTab } from './components/SettingsTab';
+import { ReadingSettingsSheet } from './components/ReadingSettingsSheet';
+import { DataSettingsSheet } from './components/DataSettingsSheet';
 import { RulesSheet } from './components/RulesSheet';
 import { AiSettingsSheet } from './components/AiSettingsSheet';
+import {
+  IconBack,
+  IconCheckCheck,
+  IconEyeOff,
+  IconMore,
+  IconNewspaper,
+  IconRefresh,
+  IconRss,
+  IconSearch,
+  IconSettings
+} from './components/Icons';
+
+type MainTab = 'timeline' | 'feeds' | 'settings';
+type SheetKind = 'reading' | 'data' | 'rules' | 'ai' | null;
+
+const PRIMARY_FILTERS: Array<{ value: EntryFilter; label: string }> = [
+  { value: 'unread', label: '未读' },
+  { value: 'all', label: '全部' },
+  { value: 'starred', label: '星标' }
+];
 
 export default function App() {
   const [auth, setAuth] = useState<'checking' | 'in' | 'out'>('checking');
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
   const [items, setItems] = useState<EntrySummary[]>([]);
-  const [filter, setFilter] = useState<EntryFilter>('all');
-  const [selectedFeedId, setSelectedFeedId] = useState<number | null>(null);
-  const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
+  const [defaultFilter, setDefaultFilter] = useState<DefaultTimelineFilter>(() => loadDefaultFilter());
+  const [filter, setFilter] = useState<EntryFilter>(() => loadDefaultFilter());
+  const [scopedView, setScopedView] = useState<ScopedViewTarget | null>(null);
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -25,23 +56,47 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [ptrPull, setPtrPull] = useState(0);
+
+  const [activeTab, setActiveTab] = useState<MainTab>('timeline');
+  const [activeSheet, setActiveSheet] = useState<SheetKind>(null);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
   const [prefs, setPrefs] = useState<ReaderPrefs>(() => loadReaderPrefs());
   const [openArticleId, setOpenArticleId] = useState<number | null>(null);
-  const [feedsOpen, setFeedsOpen] = useState(false);
-  const [rulesOpen, setRulesOpen] = useState(false);
-  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [defaultTranslateDisplay, setDefaultTranslateDisplay] = useState<'bilingual' | 'translated'>('bilingual');
+  const [translateProvider, setTranslateProvider] = useState<AiTranslateProvider | null>(null);
+  const [retentionDays, setRetentionDays] = useState<number | null>(null);
   const [expandedCollapsedIds, setExpandedCollapsedIds] = useState<Set<number>>(new Set());
+
   const savedScrollYRef = useRef(0);
   const lastSyncAtRef = useRef(0);
   const reportedThumbHostsRef = useRef<Set<string>>(new Set());
+  const ptrStartYRef = useRef<number | null>(null);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  const isTimelineView = scopedView !== null || activeTab === 'timeline';
+  const effectiveFeedId = scopedView?.feedId ?? null;
+  const effectiveGroup = scopedView && !scopedView.feedId ? scopedView.group : null;
+  const isHiddenLocked = scopedView?.filter === 'hidden';
+  const effectiveFilter: EntryFilter = isHiddenLocked ? 'hidden' : filter;
 
   useEffect(() => {
     applyReaderPrefs(prefs);
   }, [prefs]);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [moreMenuOpen]);
 
   const handleChangePrefs = useCallback((patch: Partial<ReaderPrefs>) => {
     setPrefs((prev) => {
@@ -49,6 +104,11 @@ export default function App() {
       saveReaderPrefs(next);
       return next;
     });
+  }, []);
+
+  const handleChangeDefaultFilter = useCallback((next: DefaultTimelineFilter) => {
+    setDefaultFilter(next);
+    saveDefaultFilter(next);
   }, []);
 
   const showToast = useCallback((msg: string) => {
@@ -90,10 +150,10 @@ export default function App() {
 
       try {
         const res = await api.getTimeline({
-          feedId: selectedFeedId,
-          group: selectedFeedId ? null : selectedGroup,
+          feedId: effectiveFeedId,
+          group: effectiveGroup,
           label: selectedLabel,
-          filter,
+          filter: effectiveFilter,
           q: searchQuery,
           cursor: opts.reset ? null : opts.cursor
         });
@@ -115,7 +175,7 @@ export default function App() {
         }
       }
     },
-    [selectedFeedId, selectedGroup, selectedLabel, filter, searchQuery, showToast]
+    [effectiveFeedId, effectiveGroup, selectedLabel, effectiveFilter, searchQuery, showToast]
   );
 
   useEffect(() => {
@@ -123,28 +183,37 @@ export default function App() {
     void loadFeeds();
     void loadRules();
     void api.getAiSettings()
-      .then((s) => setDefaultTranslateDisplay(s.defaultTranslateDisplay))
+      .then((s) => {
+        setDefaultTranslateDisplay(s.defaultTranslateDisplay);
+        setTranslateProvider(s.translateProvider);
+      })
+      .catch(() => undefined);
+    void api.getRetentionStatus()
+      .then((r) => setRetentionDays(r.retentionDays))
       .catch(() => undefined);
   }, [auth, loadFeeds, loadRules]);
 
   useEffect(() => {
     if (auth !== 'in') return;
+    if (!isTimelineView) return;
     void loadTimeline({ reset: true });
-  }, [auth, loadTimeline]);
+  }, [auth, isTimelineView, loadTimeline]);
 
   // Silent foreground refresh when returning to PWA after 3+ minutes away
   useEffect(() => {
     if (auth !== 'in') return;
     function onVisibilityChange() {
       if (document.visibilityState !== 'visible') return;
-      if (openArticleId !== null || feedsOpen || rulesOpen || aiSettingsOpen) return;
+      if (openArticleId !== null || activeSheet !== null) return;
       if (Date.now() - lastSyncAtRef.current < 3 * 60 * 1000) return;
       void loadFeeds();
-      void loadTimeline({ reset: true, silent: true });
+      if (isTimelineView) {
+        void loadTimeline({ reset: true, silent: true });
+      }
     }
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, [auth, openArticleId, feedsOpen, rulesOpen, aiSettingsOpen, loadFeeds, loadTimeline]);
+  }, [auth, openArticleId, activeSheet, isTimelineView, loadFeeds, loadTimeline]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setSearchQuery(searchInput.trim()), 280);
@@ -152,38 +221,47 @@ export default function App() {
   }, [searchInput]);
 
   useEffect(() => {
-    const anyOpen = openArticleId !== null || feedsOpen || rulesOpen || aiSettingsOpen;
+    const anyOpen = openArticleId !== null || activeSheet !== null;
     document.body.classList.toggle('sheet-open', anyOpen);
-  }, [openArticleId, feedsOpen, rulesOpen, aiSettingsOpen]);
+  }, [openArticleId, activeSheet]);
 
   useEffect(() => {
     function onPopState(e: PopStateEvent) {
-      const state = e.state as { view?: string; id?: number } | null;
+      const state = e.state as {
+        view?: string;
+        id?: number;
+        scoped?: ScopedViewTarget;
+      } | null;
       if (state?.view === 'article' && state.id) {
-        setFeedsOpen(false);
-        setRulesOpen(false);
-        setAiSettingsOpen(false);
+        setActiveSheet(null);
         setOpenArticleId(state.id);
-      } else if (state?.view === 'feeds') {
+      } else if (state?.view === 'reading') {
         setOpenArticleId(null);
-        setRulesOpen(false);
-        setAiSettingsOpen(false);
-        setFeedsOpen(true);
+        setActiveSheet('reading');
+      } else if (state?.view === 'data') {
+        setOpenArticleId(null);
+        setActiveSheet('data');
       } else if (state?.view === 'rules') {
         setOpenArticleId(null);
-        setFeedsOpen(false);
-        setAiSettingsOpen(false);
-        setRulesOpen(true);
+        setActiveSheet('rules');
       } else if (state?.view === 'ai') {
         setOpenArticleId(null);
-        setFeedsOpen(false);
-        setRulesOpen(false);
-        setAiSettingsOpen(true);
+        setActiveSheet('ai');
+      } else if (state?.view === 'scoped' && state.scoped) {
+        setOpenArticleId(null);
+        setActiveSheet(null);
+        setScopedView(state.scoped);
+        setSelectedLabel(null);
+        setSearchInput('');
+        setSearchQuery('');
+        if (state.scoped.filter && state.scoped.filter !== 'hidden') {
+          setFilter(state.scoped.filter);
+        }
       } else {
         setOpenArticleId(null);
-        setFeedsOpen(false);
-        setRulesOpen(false);
-        setAiSettingsOpen(false);
+        setActiveSheet(null);
+        setScopedView(null);
+        setSelectedLabel(null);
         requestAnimationFrame(() => {
           window.scrollTo(0, savedScrollYRef.current);
         });
@@ -194,16 +272,14 @@ export default function App() {
   }, []);
 
   function snapshotScroll() {
-    if (openArticleId === null && !feedsOpen && !rulesOpen && !aiSettingsOpen) {
+    if (openArticleId === null && activeSheet === null) {
       savedScrollYRef.current = window.scrollY;
     }
   }
 
   function handleOpenArticle(id: number) {
     snapshotScroll();
-    setFeedsOpen(false);
-    setRulesOpen(false);
-    setAiSettingsOpen(false);
+    setActiveSheet(null);
     setOpenArticleId(id);
     history.pushState({ view: 'article', id }, '', `#entry-${id}`);
   }
@@ -213,50 +289,68 @@ export default function App() {
     history.replaceState({ view: 'article', id }, '', `#entry-${id}`);
   }
 
-  function handleOpenFeeds() {
+  function handleOpenSheet(kind: Exclude<SheetKind, null>) {
     snapshotScroll();
     setOpenArticleId(null);
-    setRulesOpen(false);
-    setAiSettingsOpen(false);
-    setFeedsOpen(true);
-    history.pushState({ view: 'feeds' }, '', '#feeds');
+    setActiveSheet(kind);
+    if (kind === 'rules') void loadRules();
+    history.pushState({ view: kind }, '', `#${kind}`);
   }
 
-  function handleOpenRules() {
+  function handleOpenScoped(target: ScopedViewTarget) {
     snapshotScroll();
     setOpenArticleId(null);
-    setFeedsOpen(false);
-    setAiSettingsOpen(false);
-    setRulesOpen(true);
-    void loadRules();
-    history.pushState({ view: 'rules' }, '', '#rules');
+    setActiveSheet(null);
+    setMoreMenuOpen(false);
+    setSelectedLabel(null);
+    setSearchInput('');
+    setSearchQuery('');
+    setExpandedCollapsedIds(new Set());
+    if (target.filter && target.filter !== 'hidden') {
+      setFilter(target.filter);
+    } else if (!target.filter) {
+      setFilter(defaultFilter);
+    }
+    setScopedView(target);
+    history.pushState({ view: 'scoped', scoped: target }, '', '#list');
+    window.scrollTo(0, 0);
   }
 
-  function handleOpenAiSettings() {
-    snapshotScroll();
-    setOpenArticleId(null);
-    setFeedsOpen(false);
-    setRulesOpen(false);
-    setAiSettingsOpen(true);
-    history.pushState({ view: 'ai' }, '', '#ai');
-  }
-
-  function handleCloseSheet() {
+  function handleCloseOverlay() {
     const state = history.state as { view?: string } | null;
     if (
       state?.view === 'article' ||
-      state?.view === 'feeds' ||
+      state?.view === 'reading' ||
+      state?.view === 'data' ||
       state?.view === 'rules' ||
-      state?.view === 'ai'
+      state?.view === 'ai' ||
+      state?.view === 'scoped'
     ) {
       history.back();
     } else {
       setOpenArticleId(null);
-      setFeedsOpen(false);
-      setRulesOpen(false);
-      setAiSettingsOpen(false);
+      setActiveSheet(null);
+      setScopedView(null);
+      setSelectedLabel(null);
       requestAnimationFrame(() => window.scrollTo(0, savedScrollYRef.current));
     }
+  }
+
+  function handleSelectTab(tab: MainTab) {
+    setMoreMenuOpen(false);
+    if (scopedView) {
+      setScopedView(null);
+      setSelectedLabel(null);
+    }
+    if (activeTab === tab) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setActiveTab(tab);
+    setSearchInput('');
+    setSearchQuery('');
+    setSelectedLabel(null);
+    window.scrollTo(0, 0);
   }
 
   function handleEntryStateChange(id: number, patch: { read?: boolean; starred?: boolean }) {
@@ -275,10 +369,17 @@ export default function App() {
   }
 
   async function handleRefresh() {
+    if (refreshing) return;
     setRefreshing(true);
     try {
-      const res = await api.refreshAllFeeds();
-      const added = res.results.reduce((s, r) => s + r.added, 0);
+      let added = 0;
+      if (effectiveFeedId) {
+        const res = await api.refreshFeed(effectiveFeedId);
+        added = res.added;
+      } else {
+        const res = await api.refreshAllFeeds();
+        added = res.results.reduce((s, r) => s + r.added, 0);
+      }
       await loadFeeds();
       await loadTimeline({ reset: true });
       showToast(added > 0 ? `刷新完成，新增 ${added} 条` : '已是最新');
@@ -286,14 +387,15 @@ export default function App() {
       showToast(err instanceof Error ? err.message : '刷新失败');
     } finally {
       setRefreshing(false);
+      setPtrPull(0);
     }
   }
 
   async function handleMarkAllRead() {
     try {
       const res = await api.markAllRead({
-        feedId: selectedFeedId,
-        group: selectedFeedId ? null : selectedGroup
+        feedId: effectiveFeedId,
+        group: effectiveGroup
       });
       await loadFeeds();
       await loadTimeline({ reset: true });
@@ -305,21 +407,52 @@ export default function App() {
 
   async function handleLogout() {
     await api.logout();
-    setFeedsOpen(false);
-    setRulesOpen(false);
-    setAiSettingsOpen(false);
+    setActiveSheet(null);
     setOpenArticleId(null);
+    setScopedView(null);
     setAuth('out');
   }
 
-  const groupsSummary = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const f of feeds) {
-      const g = f.group_name || '默认';
-      map.set(g, (map.get(g) ?? 0) + f.unread_count);
+  // Lightweight touch pull-to-refresh on timeline
+  function onTouchStart(e: TouchEvent<HTMLElement>) {
+    if (refreshing || window.scrollY > 2) return;
+    ptrStartYRef.current = e.touches[0]?.clientY ?? null;
+  }
+
+  function onTouchMove(e: TouchEvent<HTMLElement>) {
+    if (ptrStartYRef.current === null || refreshing) return;
+    if (window.scrollY > 2) {
+      ptrStartYRef.current = null;
+      setPtrPull(0);
+      return;
     }
-    return Array.from(map.entries()).map(([name, unread]) => ({ name, unread }));
-  }, [feeds]);
+    const delta = (e.touches[0]?.clientY ?? 0) - ptrStartYRef.current;
+    if (delta > 0) {
+      setPtrPull(Math.min(72, delta * 0.45));
+    } else {
+      setPtrPull(0);
+    }
+  }
+
+  function onTouchEnd() {
+    if (ptrStartYRef.current === null) return;
+    ptrStartYRef.current = null;
+    if (ptrPull >= 52 && !refreshing) {
+      void handleRefresh();
+    } else {
+      setPtrPull(0);
+    }
+  }
+
+  const hasFeedError = useMemo(
+    () => feeds.some((f) => f.consecutive_failures > 0 && f.last_error),
+    [feeds]
+  );
+
+  const enabledRulesCount = useMemo(
+    () => rules.filter((r) => r.enabled).length,
+    [rules]
+  );
 
   const navigableItems = useMemo(
     () => items.filter((it) => it.rule_state !== 'hidden'),
@@ -334,7 +467,6 @@ export default function App() {
     return <LoginView onSuccess={() => setAuth('in')} />;
   }
 
-  const selectedFeed = feeds.find((f) => f.id === selectedFeedId) || null;
   const currentIdx = openArticleId !== null ? navigableItems.findIndex((i) => i.id === openArticleId) : -1;
   const prevEntry =
     currentIdx > 0 ? { id: navigableItems[currentIdx - 1].id, title: navigableItems[currentIdx - 1].title } : null;
@@ -343,241 +475,362 @@ export default function App() {
       ? { id: navigableItems[currentIdx + 1].id, title: navigableItems[currentIdx + 1].title }
       : null;
 
+  const showBottomTabs = openArticleId === null && activeSheet === null && scopedView === null;
+  const headerTitle = scopedView ? scopedView.title : '阅读';
+
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <div className="header-inner">
-          <div className="brand">
-            <img src="/icon-192.png" alt="RSS" className="brand-icon" width={26} height={26} />
-            <h1>{selectedFeed ? selectedFeed.title : selectedGroup ? selectedGroup : '全部订阅'}</h1>
-            <span className="unread-pill">{unreadTotal}</span>
-          </div>
-          <div className="header-actions">
-            <button type="button" className="icon-btn" onClick={handleRefresh} disabled={refreshing}>
-              {refreshing ? '…' : '刷新'}
-            </button>
-            <button type="button" className="icon-btn" onClick={handleOpenAiSettings}>
-              AI
-            </button>
-            <button type="button" className="icon-btn" onClick={handleOpenRules}>
-              规则
-            </button>
-            <button type="button" className="icon-btn icon-btn-primary" onClick={handleOpenFeeds}>
-              源
-            </button>
-          </div>
-        </div>
-
-        <div className="toolbar">
-          <div className="filter-tabs">
-            {(['all', 'unread', 'starred', 'hidden'] as EntryFilter[]).map((f) => (
-              <button
-                key={f}
-                type="button"
-                className={`tab-chip ${filter === f ? 'active' : ''}`}
-                onClick={() => setFilter(f)}
-              >
-                {f === 'all' ? '全部' : f === 'unread' ? '未读' : f === 'starred' ? '星标' : '隐藏'}
-              </button>
-            ))}
-          </div>
-          <input
-            type="search"
-            className="search-input"
-            placeholder="搜索…"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-          />
-        </div>
-
-        {groupsSummary.length > 1 && (
-          <div className="group-bar" role="tablist" aria-label="分组筛选">
-            <button
-              type="button"
-              className={`group-chip ${!selectedGroup && !selectedFeedId ? 'active' : ''}`}
-              onClick={() => {
-                setSelectedFeedId(null);
-                setSelectedGroup(null);
-              }}
-            >
-              全部分组
-            </button>
-            {groupsSummary.map((g) => (
-              <button
-                key={g.name}
-                type="button"
-                className={`group-chip ${selectedGroup === g.name && !selectedFeedId ? 'active' : ''}`}
-                onClick={() => {
-                  setSelectedFeedId(null);
-                  setSelectedGroup(g.name);
-                }}
-              >
-                {g.name}
-                {g.unread > 0 && <span className="group-chip-count">{g.unread}</span>}
-              </button>
-            ))}
-          </div>
-        )}
-      </header>
-
-      <main className="timeline-view">
-        {(selectedFeed || selectedGroup || selectedLabel) && (
-          <div className="active-filter-bar">
-            <span>
-              当前筛选：
-              {[
-                selectedFeed ? `源「${selectedFeed.title}」` : null,
-                !selectedFeed && selectedGroup ? `分组「${selectedGroup}」` : null,
-                selectedLabel ? `标签「${selectedLabel}」` : null
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-            <button
-              type="button"
-              className="btn btn-xs btn-outline"
-              onClick={() => {
-                setSelectedFeedId(null);
-                setSelectedGroup(null);
-                setSelectedLabel(null);
-              }}
-            >
-              清除
-            </button>
-          </div>
-        )}
-
-        {loading ? (
-          <div className="state-box">加载中…</div>
-        ) : items.length === 0 ? (
-          <div className="state-box">
-            <p>{feeds.length === 0 ? '还没有任何订阅源' : '当前筛选下没有文章'}</p>
-            {feeds.length === 0 && (
-              <button type="button" className="btn btn-accent" onClick={handleOpenFeeds}>
-                去添加 / 导入示例源
-              </button>
-            )}
-          </div>
-        ) : (
-          <>
-            <ul className="feed-list">
-              {items.map((item) => {
-                const isCollapsed = item.rule_state === 'collapsed' && !expandedCollapsedIds.has(item.id);
-                if (isCollapsed) {
-                  return (
-                    <li
-                      key={item.id}
-                      className="feed-item feed-item-collapsed"
-                      onClick={() => {
-                        setExpandedCollapsedIds((prev) => {
-                          const next = new Set(prev);
-                          next.add(item.id);
-                          return next;
-                        });
-                      }}
-                    >
-                      <span className="collapsed-badge">折叠</span>
-                      <span className="collapsed-title">{item.title}</span>
-                      <span className="meta-muted">
-                        {item.rule_hits[0]?.ruleName || '规则命中'} · 展开
-                      </span>
-                    </li>
-                  );
-                }
-
-                return (
-                  <li
-                    key={item.id}
-                    className={`feed-item ${item.read ? 'is-read' : ''}`}
-                    onClick={() => handleOpenArticle(item.id)}
+      {isTimelineView && (
+        <div
+          className="tab-page"
+          onTouchStart={onTouchStart}
+          onTouchMove={onTouchMove}
+          onTouchEnd={onTouchEnd}
+        >
+          <header className="app-header">
+            <div className="header-inner">
+              <div className="brand">
+                {scopedView ? (
+                  <button
+                    type="button"
+                    className="icon-btn header-back-btn"
+                    onClick={handleCloseOverlay}
                   >
-                    <div className="feed-item-top">
-                      <div className="item-left-meta">
-                        <span className="source-tag">{item.feed_title}</span>
-                        {item.has_video && <span className="video-badge" title="含视频">▶ 视频</span>}
-                        {item.prefer_iframe && <span className="view-pill">原页</span>}
-                        {item.labels.slice(0, 2).map((lbl) => (
-                          <button
-                            key={lbl}
-                            type="button"
-                            className="label-pill label-pill-btn"
-                            title={`按标签「${lbl}」筛选`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedLabel(selectedLabel === lbl ? null : lbl);
-                            }}
-                          >
-                            {lbl}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="item-right-meta">
-                        {item.starred && <span className="star-mark">★</span>}
-                        <span className="time-text">{formatRelativeTime(item.published_at)}</span>
-                      </div>
-                    </div>
-                    <div className="feed-item-main">
-                      <div className="feed-item-text">
-                        <h3 className="feed-item-title">{item.title}</h3>
-                        {item.snippet && <p className="feed-item-summary">{item.snippet}</p>}
-                      </div>
-                      {prefs.showThumbnails && item.thumbnail_url && (
-                        <img
-                          src={item.thumbnail_url}
-                          alt=""
-                          loading="lazy"
-                          decoding="async"
-                          className="feed-thumb"
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            const img = e.currentTarget;
-                            if (img.dataset.retriedProxy !== '1' && item.thumbnail_proxy_url) {
-                              img.dataset.retriedProxy = '1';
-                              img.src = item.thumbnail_proxy_url;
-                              const h = item.thumbnail_host;
-                              if (h && !reportedThumbHostsRef.current.has(h)) {
-                                reportedThumbHostsRef.current.add(h);
-                                void api.reportImgHost(h);
-                              }
-                            } else {
-                              img.style.display = 'none';
-                            }
+                    <IconBack size={16} />
+                    <span>{activeTab === 'feeds' ? '订阅' : '阅读'}</span>
+                  </button>
+                ) : (
+                  <img src="/icon-192.png" alt="RSS" className="brand-icon" width={24} height={24} />
+                )}
+                <h1>{headerTitle}</h1>
+              </div>
+
+              <div className="header-actions" ref={moreMenuRef}>
+                <div className="more-menu-wrap">
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-round"
+                    aria-label="更多操作"
+                    aria-expanded={moreMenuOpen}
+                    onClick={() => setMoreMenuOpen((v) => !v)}
+                  >
+                    <IconMore size={18} />
+                  </button>
+                  {moreMenuOpen && (
+                    <div className="more-menu-panel" role="menu">
+                      {!isHiddenLocked && (
+                        <button
+                          type="button"
+                          className="more-menu-item"
+                          role="menuitem"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            void handleMarkAllRead();
                           }}
-                        />
+                        >
+                          <IconCheckCheck size={16} />
+                          <span>全部标为已读</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="more-menu-item"
+                        role="menuitem"
+                        disabled={refreshing}
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          void handleRefresh();
+                        }}
+                      >
+                        <IconRefresh size={16} />
+                        <span>{refreshing ? '刷新中…' : effectiveFeedId ? '刷新当前源' : '刷新全部订阅'}</span>
+                      </button>
+                      {!isHiddenLocked && (
+                        <button
+                          type="button"
+                          className="more-menu-item has-divider"
+                          role="menuitem"
+                          onClick={() => {
+                            handleOpenScoped({
+                              feedId: null,
+                              group: null,
+                              filter: 'hidden',
+                              title: '规则隐藏'
+                            });
+                          }}
+                        >
+                          <IconEyeOff size={16} />
+                          <span>查看规则隐藏</span>
+                        </button>
                       )}
                     </div>
-                    {filter === 'hidden' && item.rule_hits.length > 0 && (
-                      <div className="hidden-reason">
-                        命中规则：{item.rule_hits.map((h) => h.ruleName).join('、')}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+                  )}
+                </div>
+              </div>
+            </div>
 
-            <div className="timeline-footer">
-              {hasMore ? (
+            <div className="toolbar toolbar-stacked">
+              {!isHiddenLocked && (
+                <div className="segmented-control" role="tablist" aria-label="文章筛选">
+                  {PRIMARY_FILTERS.map((f) => (
+                    <button
+                      key={f.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={effectiveFilter === f.value}
+                      className={`segmented-btn ${effectiveFilter === f.value ? 'active' : ''}`}
+                      onClick={() => setFilter(f.value)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="search-wrap">
+                <IconSearch size={15} className="search-icon" />
+                <input
+                  type="search"
+                  className="search-input has-icon"
+                  placeholder={scopedView ? '搜索当前列表…' : '搜索标题或正文…'}
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                />
+              </div>
+            </div>
+          </header>
+
+          {(ptrPull > 8 || refreshing) && (
+            <div
+              className="ptr-indicator"
+              style={{ height: refreshing ? 36 : Math.max(0, ptrPull * 0.65) }}
+            >
+              {refreshing ? '正在刷新…' : ptrPull >= 52 ? '松开立即刷新' : '下拉刷新'}
+            </div>
+          )}
+
+          <main className={`timeline-view ${showBottomTabs ? 'has-bottom-tabs' : ''}`}>
+            {selectedLabel && (
+              <div className="active-filter-bar">
+                <span>标签筛选：「{selectedLabel}」</span>
                 <button
                   type="button"
-                  className="btn btn-outline"
-                  disabled={loadingMore}
-                  onClick={() => void loadTimeline({ reset: false, cursor: nextCursor })}
+                  className="btn btn-xs btn-outline"
+                  onClick={() => setSelectedLabel(null)}
                 >
-                  {loadingMore ? '加载中…' : '加载更多'}
+                  清除
                 </button>
-              ) : (
-                <span className="meta-muted">已显示全部匹配条目</span>
+              </div>
+            )}
+
+            {loading ? (
+              <div className="state-box">加载中…</div>
+            ) : items.length === 0 ? (
+              <div className="state-box">
+                <p>
+                  {feeds.length === 0
+                    ? '还没有任何订阅源'
+                    : isHiddenLocked
+                      ? '当前没有被规则隐藏的文章'
+                      : '当前筛选下没有文章'}
+                </p>
+                {feeds.length === 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-accent"
+                    onClick={() => handleSelectTab('feeds')}
+                  >
+                    前往「订阅」添加源
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <ul className="feed-list">
+                  {items.map((item) => {
+                    const isCollapsed = item.rule_state === 'collapsed' && !expandedCollapsedIds.has(item.id);
+                    if (isCollapsed) {
+                      return (
+                        <li
+                          key={item.id}
+                          className="feed-item feed-item-collapsed"
+                          onClick={() => {
+                            setExpandedCollapsedIds((prev) => {
+                              const next = new Set(prev);
+                              next.add(item.id);
+                              return next;
+                            });
+                          }}
+                        >
+                          <span className="collapsed-badge">折叠</span>
+                          <span className="collapsed-title">{item.title}</span>
+                          <span className="meta-muted">
+                            {item.rule_hits[0]?.ruleName || '规则命中'} / 展开
+                          </span>
+                        </li>
+                      );
+                    }
+
+                    return (
+                      <li
+                        key={item.id}
+                        className={`feed-item ${item.read ? 'is-read' : ''}`}
+                        onClick={() => handleOpenArticle(item.id)}
+                      >
+                        <div className="feed-item-top">
+                          <div className="item-left-meta">
+                            <span className="source-tag">{item.feed_title}</span>
+                            {item.has_video && <span className="video-badge" title="含视频">▶ 视频</span>}
+                            {item.prefer_iframe && <span className="view-pill">原页</span>}
+                            {item.labels.slice(0, 2).map((lbl) => (
+                              <button
+                                key={lbl}
+                                type="button"
+                                className="label-pill label-pill-btn"
+                                title={`按标签「${lbl}」筛选`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedLabel(selectedLabel === lbl ? null : lbl);
+                                }}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="item-right-meta">
+                            {item.starred && <span className="star-mark">★</span>}
+                            <span className="time-text">{formatRelativeTime(item.published_at)}</span>
+                          </div>
+                        </div>
+                        <div className="feed-item-main">
+                          <div className="feed-item-text">
+                            <h3 className="feed-item-title">{item.title}</h3>
+                            {item.snippet && <p className="feed-item-summary">{item.snippet}</p>}
+                          </div>
+                          {prefs.showThumbnails && item.thumbnail_url && (
+                            <img
+                              src={item.thumbnail_url}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="feed-thumb"
+                              referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (img.dataset.retriedProxy !== '1' && item.thumbnail_proxy_url) {
+                                  img.dataset.retriedProxy = '1';
+                                  img.src = item.thumbnail_proxy_url;
+                                  const h = item.thumbnail_host;
+                                  if (h && !reportedThumbHostsRef.current.has(h)) {
+                                    reportedThumbHostsRef.current.add(h);
+                                    void api.reportImgHost(h);
+                                  }
+                                } else {
+                                  img.style.display = 'none';
+                                }
+                              }}
+                            />
+                          )}
+                        </div>
+                        {isHiddenLocked && item.rule_hits.length > 0 && (
+                          <div className="hidden-reason">
+                            命中规则：{item.rule_hits.map((h) => h.ruleName).join('、')}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                <div className="timeline-footer">
+                  {hasMore ? (
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      disabled={loadingMore}
+                      onClick={() => void loadTimeline({ reset: false, cursor: nextCursor })}
+                    >
+                      {loadingMore ? '加载中…' : '加载更多'}
+                    </button>
+                  ) : (
+                    <span className="meta-muted">已显示全部匹配条目</span>
+                  )}
+                </div>
+              </>
+            )}
+          </main>
+        </div>
+      )}
+
+      {!scopedView && activeTab === 'feeds' && (
+        <SubscriptionsTab
+          feeds={feeds}
+          unreadTotal={unreadTotal}
+          onOpenScoped={handleOpenScoped}
+          onFeedsChanged={async () => {
+            await loadFeeds();
+            await loadTimeline({ reset: true, silent: true });
+          }}
+          onFeedDeleted={() => {
+            setScopedView(null);
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {!scopedView && activeTab === 'settings' && (
+        <SettingsTab
+          feedsCount={feeds.length}
+          unreadTotal={unreadTotal}
+          prefs={prefs}
+          enabledRulesCount={enabledRulesCount}
+          translateProvider={translateProvider}
+          retentionDays={retentionDays}
+          onOpenReadingSettings={() => handleOpenSheet('reading')}
+          onOpenAiSettings={() => handleOpenSheet('ai')}
+          onOpenRules={() => handleOpenSheet('rules')}
+          onOpenDataSettings={() => handleOpenSheet('data')}
+          onLogout={handleLogout}
+        />
+      )}
+
+      {showBottomTabs && (
+        <nav className="bottom-tab-bar" aria-label="主导航">
+          <button
+            type="button"
+            className={`bottom-tab-item ${activeTab === 'timeline' ? 'active' : ''}`}
+            onClick={() => handleSelectTab('timeline')}
+          >
+            <span className="bottom-tab-icon">
+              <IconNewspaper size={20} />
+              {unreadTotal > 0 && (
+                <span className="tab-badge">{unreadTotal > 99 ? '99+' : unreadTotal}</span>
               )}
-              {filter !== 'hidden' && items.some((i) => !i.read) && (
-                <button type="button" className="btn btn-xs btn-outline" onClick={handleMarkAllRead}>
-                  全部标已读
-                </button>
-              )}
-            </div>
-          </>
-        )}
-      </main>
+            </span>
+            <span className="bottom-tab-label">阅读</span>
+          </button>
+          <button
+            type="button"
+            className={`bottom-tab-item ${activeTab === 'feeds' ? 'active' : ''}`}
+            onClick={() => handleSelectTab('feeds')}
+          >
+            <span className="bottom-tab-icon">
+              <IconRss size={20} />
+              {hasFeedError && <span className="tab-dot" aria-label="存在异常订阅源" />}
+            </span>
+            <span className="bottom-tab-label">订阅</span>
+          </button>
+          <button
+            type="button"
+            className={`bottom-tab-item ${activeTab === 'settings' ? 'active' : ''}`}
+            onClick={() => handleSelectTab('settings')}
+          >
+            <span className="bottom-tab-icon">
+              <IconSettings size={20} />
+            </span>
+            <span className="bottom-tab-label">设置</span>
+          </button>
+        </nav>
+      )}
 
       <ArticleSheet
         entryId={openArticleId}
@@ -589,53 +842,54 @@ export default function App() {
         prevEntry={prevEntry}
         nextEntry={nextEntry}
         onNavigateEntry={handleNavigateArticle}
-        onBack={handleCloseSheet}
-        onOpenAiSettings={handleOpenAiSettings}
+        onBack={handleCloseOverlay}
+        onOpenAiSettings={() => handleOpenSheet('ai')}
         onStateChange={handleEntryStateChange}
         onToast={showToast}
       />
 
-      <FeedsSheet
-        open={feedsOpen}
-        feeds={feeds}
-        selectedFeedId={selectedFeedId}
-        selectedGroup={selectedGroup}
+      <ReadingSettingsSheet
+        open={activeSheet === 'reading'}
         prefs={prefs}
+        defaultFilter={defaultFilter}
         onChangePrefs={handleChangePrefs}
-        onBack={handleCloseSheet}
-        onSelectFeed={(id) => {
-          setSelectedGroup(null);
-          setSelectedFeedId(id);
-        }}
-        onSelectGroup={(g) => {
-          setSelectedFeedId(null);
-          setSelectedGroup(g);
-        }}
-        onFeedsChanged={async () => {
+        onChangeDefaultFilter={handleChangeDefaultFilter}
+        onBack={handleCloseOverlay}
+      />
+
+      <DataSettingsSheet
+        open={activeSheet === 'data'}
+        onBack={handleCloseOverlay}
+        onRetentionUpdated={(status) => setRetentionDays(status.retentionDays)}
+        onDataChanged={async () => {
           await loadFeeds();
-          await loadTimeline({ reset: true });
+          await loadTimeline({ reset: true, silent: true });
         }}
-        onLogout={handleLogout}
         onToast={showToast}
       />
 
       <RulesSheet
-        open={rulesOpen}
+        open={activeSheet === 'rules'}
         rules={rules}
         feeds={feeds}
-        onBack={handleCloseSheet}
+        onBack={handleCloseOverlay}
         onRulesChanged={async () => {
           await loadRules();
           await loadFeeds();
-          await loadTimeline({ reset: true });
+          if (isTimelineView) {
+            await loadTimeline({ reset: true });
+          }
         }}
         onToast={showToast}
       />
 
       <AiSettingsSheet
-        open={aiSettingsOpen}
-        onBack={handleCloseSheet}
-        onSaved={(s) => setDefaultTranslateDisplay(s.defaultTranslateDisplay)}
+        open={activeSheet === 'ai'}
+        onBack={handleCloseOverlay}
+        onSaved={(s) => {
+          setDefaultTranslateDisplay(s.defaultTranslateDisplay);
+          setTranslateProvider(s.translateProvider);
+        }}
         onToast={showToast}
       />
 
