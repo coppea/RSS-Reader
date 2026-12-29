@@ -129,6 +129,10 @@ private class RssWebBridge(
     }
 }
 
+private fun attachRssBridge(webView: WebView, bridge: RssWebBridge) {
+    webView.addJavascriptInterface(bridge, "RssBridge")
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun ArticleScreen(
@@ -221,7 +225,7 @@ fun ArticleScreen(
     // Single remembered WebView instance for smooth prev/next switching
     val bgInt = if (isDark) AndroidColor.BLACK else AndroidColor.WHITE
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
-    val bridge = remember(store) {
+    val bridge: RssWebBridge = remember(store) {
         RssWebBridge(
             onImageClickCb = { urlsJson, idx ->
                 val list = runCatching {
@@ -349,7 +353,7 @@ fun ArticleScreen(
                     settings.builtInZoomControls = false
                     settings.displayZoomControls = false
                     settings.setSupportZoom(false)
-                    addJavascriptInterface(bridge, "RssBridge")
+                    attachRssBridge(this, bridge)
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
