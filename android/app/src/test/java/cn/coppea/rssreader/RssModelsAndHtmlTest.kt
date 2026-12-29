@@ -4,6 +4,7 @@ import cn.coppea.rssreader.feature.rss.AiEntryCacheResponseDto
 import cn.coppea.rssreader.feature.rss.AiSettingsPublicDto
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
 import cn.coppea.rssreader.feature.rss.EntryDetailDto
+import cn.coppea.rssreader.feature.rss.EntryFilter
 import cn.coppea.rssreader.feature.rss.FeedDto
 import cn.coppea.rssreader.feature.rss.OpmlImportResultDto
 import cn.coppea.rssreader.feature.rss.RetentionStatusDto
