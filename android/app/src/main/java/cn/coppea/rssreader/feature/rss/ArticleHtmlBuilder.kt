@@ -872,8 +872,12 @@ $pullOpenFooterHtml
         try { bridge.onPullOpenOriginal(); } catch (e) {}
       }
     }
+    function cancelPull() {
+      pullEligible = false;
+      resetPullFooter();
+    }
     document.addEventListener('touchend', finishPull, { passive: true });
-    document.addEventListener('touchcancel', finishPull, { passive: true });
+    document.addEventListener('touchcancel', cancelPull, { passive: true });
   }
 
   // Horizontal swipe navigation between articles, ignoring edges and scrollable blocks.

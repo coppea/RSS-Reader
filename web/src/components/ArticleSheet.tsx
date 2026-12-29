@@ -8,6 +8,7 @@ import type {
   Feed
 } from '@rss-reader/shared';
 import { api, formatRelativeTime, streamPostSse } from '../api';
+import { copyText, openExternalUrl, shareOrCopy } from '../clipboard';
 import {
   loadEntryViewMode,
   loadFeedViewMode,
@@ -665,8 +666,10 @@ export function ArticleSheet({
 
   const handleOpenOriginal = useCallback(() => {
     if (!detail?.url) return;
-    window.open(detail.url, '_blank', 'noopener,noreferrer');
-  }, [detail?.url]);
+    if (!openExternalUrl(detail.url)) {
+      onToast('浏览器拦截了新窗口，请点右上角复制链接');
+    }
+  }, [detail?.url, onToast]);
 
   // Inoreader-style bottom pull-up touch gesture (direct DOM updates, zero React re-renders)
   useEffect(() => {
@@ -742,28 +745,27 @@ export function ArticleSheet({
       }
     };
 
+    const cancelPull = () => {
+      eligible = false;
+      resetFooter();
+    };
+
     scroller.addEventListener('touchstart', onTouchStart, { passive: true });
     scroller.addEventListener('touchmove', onTouchMove, { passive: true });
     scroller.addEventListener('touchend', finishPull, { passive: true });
-    scroller.addEventListener('touchcancel', finishPull, { passive: true });
+    scroller.addEventListener('touchcancel', cancelPull, { passive: true });
     return () => {
       scroller.removeEventListener('touchstart', onTouchStart);
       scroller.removeEventListener('touchmove', onTouchMove);
       scroller.removeEventListener('touchend', finishPull);
-      scroller.removeEventListener('touchcancel', finishPull);
+      scroller.removeEventListener('touchcancel', cancelPull);
     };
   }, [open, viewMode, detail?.url, handleOpenOriginal]);
 
   async function handleCopyUrl() {
     if (!detail?.url) return;
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(detail.url);
-        onToast('已复制原文链接');
-      }
-    } catch {
-      onToast('复制失败');
-    }
+    const ok = await copyText(detail.url);
+    onToast(ok ? '已复制原文链接' : '复制失败，请手动长按复制');
   }
 
   async function handleToggleStar() {
@@ -798,16 +800,9 @@ export function ArticleSheet({
 
   async function handleShare() {
     if (!detail) return;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: detail.title, url: detail.url });
-      } catch {
-        // cancelled
-      }
-    } else if (navigator.clipboard) {
-      await navigator.clipboard.writeText(detail.url);
-      onToast('已复制文章链接');
-    }
+    const result = await shareOrCopy({ title: detail.title, url: detail.url });
+    if (result === 'copied') onToast('已复制文章链接');
+    else if (result === 'failed') onToast('分享不可用，且复制失败');
   }
 
   // Delegated click handler for fullscreen image lightbox
@@ -1302,10 +1297,8 @@ export function ArticleSheet({
                               aria-label="复制总结"
                               title="复制总结"
                               onClick={async () => {
-                                if (navigator.clipboard) {
-                                  await navigator.clipboard.writeText(summaryText);
-                                  onToast('已复制总结');
-                                }
+                                const ok = await copyText(summaryText);
+                                onToast(ok ? '已复制总结' : '复制失败，请手动长按复制');
                               }}
                             >
                               <IconCopy size={13} />

@@ -58,6 +58,9 @@ export default function App() {
   const [unreadTotal, setUnreadTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [feedsError, setFeedsError] = useState<string | null>(null);
+  const [rulesError, setRulesError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [ptrPull, setPtrPull] = useState(0);
 
@@ -132,8 +135,13 @@ export default function App() {
     try {
       const list = await api.listFeeds();
       setFeeds(list);
+      setFeedsError(null);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) setAuth('out');
+      if (err instanceof ApiError && err.status === 401) {
+        setAuth('out');
+      } else {
+        setFeedsError(err instanceof Error ? err.message : '加载订阅源失败');
+      }
     }
   }, []);
 
@@ -141,8 +149,13 @@ export default function App() {
     try {
       const list = await api.listRules();
       setRules(list);
+      setRulesError(null);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) setAuth('out');
+      if (err instanceof ApiError && err.status === 401) {
+        setAuth('out');
+      } else {
+        setRulesError(err instanceof Error ? err.message : '加载规则失败');
+      }
     }
   }, []);
 
@@ -152,6 +165,7 @@ export default function App() {
         if (opts.reset) setLoading(true);
         else setLoadingMore(true);
       }
+      setLoadMoreError(null);
 
       try {
         const res = await api.getTimeline({
@@ -167,11 +181,14 @@ export default function App() {
         setNextCursor(res.nextCursor);
         setHasMore(res.hasMore);
         setUnreadTotal(res.unreadTotal);
+        setLoadMoreError(null);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           setAuth('out');
-        } else if (!opts.silent) {
-          showToast(err instanceof Error ? err.message : '加载时间线失败');
+        } else {
+          const msg = err instanceof Error ? err.message : opts.reset ? '加载时间线失败' : '加载更多失败';
+          if (!opts.reset) setLoadMoreError(msg);
+          if (!opts.silent) showToast(msg);
         }
       } finally {
         if (!opts.silent) {
@@ -416,11 +433,19 @@ export default function App() {
   }
 
   async function handleLogout() {
-    await api.logout();
-    setActiveSheet(null);
-    setOpenArticleId(null);
-    setScopedView(null);
-    setAuth('out');
+    try {
+      await api.logout();
+    } catch {
+      // Ignore network/server errors so user can always exit local session.
+    } finally {
+      setActiveSheet(null);
+      setOpenArticleId(null);
+      setScopedView(null);
+      setFeedsError(null);
+      setRulesError(null);
+      setLoadMoreError(null);
+      setAuth('out');
+    }
   }
 
   // Lightweight touch pull-to-refresh on timeline
@@ -457,7 +482,7 @@ export default function App() {
   // Auto-load next timeline page when scrolling near bottom
   useEffect(() => {
     if (!isTimelineView || openArticleId !== null || activeSheet !== null) return;
-    if (!hasMore || loadingMore || loading) return;
+    if (!hasMore || loadingMore || loading || loadMoreError) return;
     const node = loadMoreRef.current;
     if (!node || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
@@ -470,7 +495,7 @@ export default function App() {
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [isTimelineView, openArticleId, activeSheet, hasMore, loadingMore, loading, nextCursor, loadTimeline]);
+  }, [isTimelineView, openArticleId, activeSheet, hasMore, loadingMore, loading, loadMoreError, nextCursor, loadTimeline]);
 
   const regularFeeds = useMemo(
     () => feeds.filter((f) => f.url !== READ_LATER_FEED_URL),
@@ -782,14 +807,30 @@ export default function App() {
 
                 <div ref={loadMoreRef} className="timeline-footer">
                   {hasMore ? (
-                    <button
-                      type="button"
-                      className="btn btn-outline"
-                      disabled={loadingMore}
-                      onClick={() => void loadTimeline({ reset: false, cursor: nextCursor })}
-                    >
-                      {loadingMore ? '加载更多…' : '加载更多'}
-                    </button>
+                    loadMoreError ? (
+                      <>
+                        <span className="ios-timeline-footer-hint" style={{ color: 'var(--danger)' }}>
+                          加载失败：{loadMoreError}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          disabled={loadingMore}
+                          onClick={() => void loadTimeline({ reset: false, cursor: nextCursor })}
+                        >
+                          重试
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        disabled={loadingMore}
+                        onClick={() => void loadTimeline({ reset: false, cursor: nextCursor })}
+                      >
+                        {loadingMore ? '加载更多…' : '加载更多'}
+                      </button>
+                    )
                   ) : (
                     <span className="ios-timeline-footer-hint">下拉同步最新文章</span>
                   )}
@@ -804,6 +845,8 @@ export default function App() {
         <SubscriptionsTab
           feeds={feeds}
           unreadTotal={unreadTotal}
+          feedsError={feedsError}
+          onRetryLoad={() => void loadFeeds()}
           onOpenScoped={handleOpenScoped}
           onFeedsChanged={async () => {
             await loadFeeds();
@@ -909,6 +952,8 @@ export default function App() {
         open={activeSheet === 'rules'}
         rules={rules}
         feeds={feeds}
+        rulesError={rulesError}
+        onRetryLoad={() => void loadRules()}
         onBack={handleCloseOverlay}
         onRulesChanged={async () => {
           await loadRules();

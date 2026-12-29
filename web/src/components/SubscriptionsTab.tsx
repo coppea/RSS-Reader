@@ -32,6 +32,8 @@ export interface ScopedViewTarget {
 interface SubscriptionsTabProps {
   feeds: Feed[];
   unreadTotal: number;
+  feedsError?: string | null;
+  onRetryLoad?: () => void;
   onOpenScoped: (target: ScopedViewTarget) => void;
   onFeedsChanged: () => Promise<void>;
   onFeedDeleted?: (feedId: number) => void;
@@ -41,6 +43,8 @@ interface SubscriptionsTabProps {
 export function SubscriptionsTab({
   feeds,
   unreadTotal,
+  feedsError,
+  onRetryLoad,
   onOpenScoped,
   onFeedsChanged,
   onFeedDeleted,
@@ -293,6 +297,24 @@ export function SubscriptionsTab({
       </header>
 
       <main className="hub-container">
+        {feedsError && regularFeeds.length > 0 && (
+          <section className="ios-section">
+            <div className="ios-group-card">
+              <div className="ios-row is-static">
+                <div className="ios-row-main">
+                  <div className="ios-row-title">订阅列表刷新失败</div>
+                  <div className="ios-row-sub is-danger">{feedsError}</div>
+                </div>
+                {onRetryLoad && (
+                  <button type="button" className="btn btn-outline" onClick={onRetryLoad}>
+                    重试
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
         {!query && (
           <>
             <section className="ios-section">
@@ -407,24 +429,37 @@ export function SubscriptionsTab({
           <div className="ios-section-header">分组与订阅源（{regularFeeds.length}）</div>
 
           {regularFeeds.length === 0 ? (
-            <div className="state-box">
-              <p>还没有任何订阅源</p>
-              <div className="row-actions" style={{ justifyContent: 'center', marginTop: 12 }}>
-                <button
-                  type="button"
-                  className="btn btn-accent"
-                  onClick={() => {
-                    setEditingFeed(null);
-                    setEditorOpen(true);
-                  }}
-                >
-                  添加订阅源
-                </button>
-                <button type="button" className="btn btn-outline" onClick={() => void handleSeedDefaults()}>
-                  导入示例源
-                </button>
+            feedsError ? (
+              <div className="state-box error">
+                <p>加载订阅源失败：{feedsError}</p>
+                {onRetryLoad && (
+                  <div className="row-actions" style={{ justifyContent: 'center', marginTop: 12 }}>
+                    <button type="button" className="btn btn-outline" onClick={onRetryLoad}>
+                      重试
+                    </button>
+                  </div>
+                )}
               </div>
-            </div>
+            ) : (
+              <div className="state-box">
+                <p>还没有任何订阅源</p>
+                <div className="row-actions" style={{ justifyContent: 'center', marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="btn btn-accent"
+                    onClick={() => {
+                      setEditingFeed(null);
+                      setEditorOpen(true);
+                    }}
+                  >
+                    添加订阅源
+                  </button>
+                  <button type="button" className="btn btn-outline" onClick={() => void handleSeedDefaults()}>
+                    导入示例源
+                  </button>
+                </div>
+              </div>
+            )
           ) : filteredGroups.length === 0 ? (
             <div className="state-box">未找到匹配的订阅源或分组</div>
           ) : (

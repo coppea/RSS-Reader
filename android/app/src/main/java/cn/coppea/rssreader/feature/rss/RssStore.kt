@@ -1,6 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
 import android.content.Context
+import android.content.SharedPreferences
 import cn.coppea.rssreader.core.network.BaseUrl
 import cn.coppea.rssreader.core.security.SecretStore
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +19,52 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
 
+interface RssPrefsEditor {
+    fun putString(key: String, value: String)
+    fun putInt(key: String, value: Int)
+    fun putFloat(key: String, value: Float)
+    fun putBoolean(key: String, value: Boolean)
+    fun remove(key: String)
+}
+
+interface RssPrefsStore {
+    fun getString(key: String, default: String? = null): String?
+    fun getInt(key: String, default: Int): Int
+    fun getFloat(key: String, default: Float): Float
+    fun getBoolean(key: String, default: Boolean): Boolean
+    fun edit(block: RssPrefsEditor.() -> Unit)
+}
+
+class AndroidSharedPrefsStore(
+    private val prefs: SharedPreferences,
+) : RssPrefsStore {
+    override fun getString(key: String, default: String?): String? = prefs.getString(key, default)
+    override fun getInt(key: String, default: Int): Int = prefs.getInt(key, default)
+    override fun getFloat(key: String, default: Float): Float = prefs.getFloat(key, default)
+    override fun getBoolean(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
+    override fun edit(block: RssPrefsEditor.() -> Unit) {
+        val editor = prefs.edit()
+        object : RssPrefsEditor {
+            override fun putString(key: String, value: String) {
+                editor.putString(key, value)
+            }
+            override fun putInt(key: String, value: Int) {
+                editor.putInt(key, value)
+            }
+            override fun putFloat(key: String, value: Float) {
+                editor.putFloat(key, value)
+            }
+            override fun putBoolean(key: String, value: Boolean) {
+                editor.putBoolean(key, value)
+            }
+            override fun remove(key: String) {
+                editor.remove(key)
+            }
+        }.block()
+        editor.apply()
+    }
+}
+
 data class RssUiState(
     val config: RssServerConfig = RssServerConfig(),
     val configError: String? = null,
@@ -34,11 +81,13 @@ data class RssUiState(
     val searchQuery: String = "",
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
+    val loadMoreError: String? = null,
     val refreshing: Boolean = false,
     val isOffline: Boolean = false,
     val pendingSyncCount: Int = 0,
     val localCacheStats: LocalCacheStats = LocalCacheStats(),
     val error: String? = null,
+    val settingsSummaryError: String? = null,
     val entryCache: Map<Long, EntryDetailDto> = emptyMap(),
     val articleNavIds: List<Long> = emptyList(),
     val entryStateOverrides: Map<Long, Pair<Boolean, Boolean>> = emptyMap(),
@@ -72,16 +121,31 @@ data class RssUiState(
 }
 
 class RssStore(
-    context: Context,
+    private val prefsStore: RssPrefsStore,
     private val secretStore: SecretStore,
     private val api: RssClient,
-    private val storage: LocalRssStorage = SqliteLocalRssStorage(context.applicationContext),
+    private val storage: LocalRssStorage,
+    private val legacyCacheFile: File? = null,
     private val onScheduleBackgroundSync: ((intervalHours: Int, wifiOnly: Boolean) -> Unit)? = null,
 ) {
-    private val appContext = context.applicationContext
+    constructor(
+        context: Context,
+        secretStore: SecretStore,
+        api: RssClient,
+        storage: LocalRssStorage = SqliteLocalRssStorage(context.applicationContext),
+        onScheduleBackgroundSync: ((intervalHours: Int, wifiOnly: Boolean) -> Unit)? = null,
+    ) : this(
+        prefsStore = AndroidSharedPrefsStore(
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+        ),
+        secretStore = secretStore,
+        api = api,
+        storage = storage,
+        legacyCacheFile = File(context.applicationContext.filesDir, LEGACY_CACHE_FILE_NAME),
+        onScheduleBackgroundSync = onScheduleBackgroundSync,
+    )
+
     private val secrets = secretStore.scoped(SECRET_SCOPE)
-    private val prefsStore = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val legacyCacheFile = File(appContext.filesDir, LEGACY_CACHE_FILE_NAME)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val flushMutex = Mutex()
     private val json = Json {
@@ -135,9 +199,9 @@ class RssStore(
             }
             entryViewModes.entries.associate { (k, v) -> k.toString() to v }
         }
-        prefsStore.edit()
-            .putString(KEY_ENTRY_VIEW_MODES, json.encodeToString(snapshot))
-            .apply()
+        prefsStore.edit {
+            putString(KEY_ENTRY_VIEW_MODES, json.encodeToString(snapshot))
+        }
     }
 
     fun getFeedViewMode(feedId: Long): Int? = synchronized(feedViewModes) {
@@ -154,9 +218,9 @@ class RssStore(
             }
             feedViewModes.entries.associate { (k, v) -> k.toString() to v }
         }
-        prefsStore.edit()
-            .putString(KEY_FEED_VIEW_MODES, json.encodeToString(snapshot))
-            .apply()
+        prefsStore.edit {
+            putString(KEY_FEED_VIEW_MODES, json.encodeToString(snapshot))
+        }
     }
 
     private val _state = MutableStateFlow(loadInitialState())
@@ -175,11 +239,11 @@ class RssStore(
             fontSizeSp = prefsStore.getInt(KEY_FONT_SIZE, 16).coerceIn(14, 20),
             lineHeight = prefsStore.getFloat(KEY_LINE_HEIGHT, 1.75f).coerceIn(1.4f, 2.2f),
             showThumbnails = prefsStore.getBoolean(KEY_SHOW_THUMBNAILS, true),
-            defaultFilter = EntryFilter.fromWire(prefsStore.getString(KEY_DEFAULT_FILTER, "unread")),
+            defaultFilter = EntryFilter.fromWire(prefsStore.getString(KEY_DEFAULT_FILTER, "unread") ?: "unread"),
             volumeKeyScroll = prefsStore.getBoolean(KEY_VOLUME_SCROLL, false),
             useCustomTabsForLinks = prefsStore.getBoolean(KEY_CUSTOM_TABS_LINKS, true),
             originalPageInCustomTabs = prefsStore.getBoolean(KEY_CUSTOM_TABS_ORIG, false),
-            rightSwipeAction = SwipeGestureAction.fromWire(prefsStore.getString(KEY_RIGHT_SWIPE, "toggle_read")),
+            rightSwipeAction = SwipeGestureAction.fromWire(prefsStore.getString(KEY_RIGHT_SWIPE, "toggle_read") ?: "toggle_read"),
             markReadOnScroll = prefsStore.getBoolean(KEY_MARK_READ_ON_SCROLL, false),
             swipeArticleNav = prefsStore.getBoolean(KEY_SWIPE_ARTICLE_NAV, true),
             bgSyncIntervalHours = prefsStore.getInt(KEY_BG_SYNC_HOURS, 2).coerceIn(0, 6),
@@ -189,7 +253,7 @@ class RssStore(
 
         // Remove deprecated single-JSON cache file after switching to native SQLite.
         runCatching {
-            if (legacyCacheFile.exists()) legacyCacheFile.delete()
+            legacyCacheFile?.let { if (it.exists()) it.delete() }
         }
 
         val cachedFeeds = runCatching { storage.getFeeds() }.getOrDefault(emptyList())
@@ -253,14 +317,14 @@ class RssStore(
 
     fun clearConfig(): Result<Unit> = runCatching {
         secrets.clear()
-        runCatching { legacyCacheFile.delete() }
+        runCatching { legacyCacheFile?.delete() }
         runCatching { storage.clearAll() }
         synchronized(entryViewModes) { entryViewModes.clear() }
         synchronized(feedViewModes) { feedViewModes.clear() }
-        prefsStore.edit()
-            .remove(KEY_ENTRY_VIEW_MODES)
-            .remove(KEY_FEED_VIEW_MODES)
-            .apply()
+        prefsStore.edit {
+            remove(KEY_ENTRY_VIEW_MODES)
+            remove(KEY_FEED_VIEW_MODES)
+        }
         _state.update {
             it.copy(
                 config = RssServerConfig(),
@@ -270,6 +334,7 @@ class RssStore(
                 unreadTotal = 0,
                 nextCursor = null,
                 hasMore = false,
+                loadMoreError = null,
                 selectedFeedId = null,
                 selectedGroup = null,
                 selectedLabel = null,
@@ -278,6 +343,7 @@ class RssStore(
                 entryStateOverrides = emptyMap(),
                 retentionSummary = null,
                 aiSettingsSummary = null,
+                settingsSummaryError = null,
                 rules = emptyList(),
                 enabledRulesCount = null,
                 isOffline = false,
@@ -295,21 +361,21 @@ class RssStore(
     fun updatePrefs(transform: (ReaderPrefs) -> ReaderPrefs) {
         val prev = _state.value.prefs
         val next = transform(prev)
-        prefsStore.edit()
-            .putInt(KEY_FONT_SIZE, next.fontSizeSp)
-            .putFloat(KEY_LINE_HEIGHT, next.lineHeight)
-            .putBoolean(KEY_SHOW_THUMBNAILS, next.showThumbnails)
-            .putString(KEY_DEFAULT_FILTER, next.defaultFilter.wire)
-            .putBoolean(KEY_VOLUME_SCROLL, next.volumeKeyScroll)
-            .putBoolean(KEY_CUSTOM_TABS_LINKS, next.useCustomTabsForLinks)
-            .putBoolean(KEY_CUSTOM_TABS_ORIG, next.originalPageInCustomTabs)
-            .putString(KEY_RIGHT_SWIPE, next.rightSwipeAction.wire)
-            .putBoolean(KEY_MARK_READ_ON_SCROLL, next.markReadOnScroll)
-            .putBoolean(KEY_SWIPE_ARTICLE_NAV, next.swipeArticleNav)
-            .putInt(KEY_BG_SYNC_HOURS, next.bgSyncIntervalHours)
-            .putBoolean(KEY_OFFLINE_WIFI_ONLY, next.offlineWifiOnly)
-            .putInt(KEY_OFFLINE_MAX_ARTICLES, next.offlineMaxArticles)
-            .apply()
+        prefsStore.edit {
+            putInt(KEY_FONT_SIZE, next.fontSizeSp)
+            putFloat(KEY_LINE_HEIGHT, next.lineHeight)
+            putBoolean(KEY_SHOW_THUMBNAILS, next.showThumbnails)
+            putString(KEY_DEFAULT_FILTER, next.defaultFilter.wire)
+            putBoolean(KEY_VOLUME_SCROLL, next.volumeKeyScroll)
+            putBoolean(KEY_CUSTOM_TABS_LINKS, next.useCustomTabsForLinks)
+            putBoolean(KEY_CUSTOM_TABS_ORIG, next.originalPageInCustomTabs)
+            putString(KEY_RIGHT_SWIPE, next.rightSwipeAction.wire)
+            putBoolean(KEY_MARK_READ_ON_SCROLL, next.markReadOnScroll)
+            putBoolean(KEY_SWIPE_ARTICLE_NAV, next.swipeArticleNav)
+            putInt(KEY_BG_SYNC_HOURS, next.bgSyncIntervalHours)
+            putBoolean(KEY_OFFLINE_WIFI_ONLY, next.offlineWifiOnly)
+            putInt(KEY_OFFLINE_MAX_ARTICLES, next.offlineMaxArticles)
+        }
         _state.update { it.copy(prefs = next) }
         if (prev.bgSyncIntervalHours != next.bgSyncIntervalHours || prev.offlineWifiOnly != next.offlineWifiOnly) {
             onScheduleBackgroundSync?.invoke(next.bgSyncIntervalHours, next.offlineWifiOnly)
@@ -408,7 +474,7 @@ class RssStore(
         val st = _state.value
         val cfg = st.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
-        _state.update { it.copy(loading = showSpinner, error = null) }
+        _state.update { it.copy(loading = showSpinner, error = null, loadMoreError = null) }
         val res = api.getTimeline(
             base = cfg.normalizedBase,
             token = cfg.apiToken,
@@ -466,7 +532,7 @@ class RssStore(
         val st = _state.value
         val cfg = st.config
         if (!cfg.isReady || !st.hasMore || st.loadingMore || st.nextCursor.isNullOrBlank()) return
-        _state.update { it.copy(loadingMore = true) }
+        _state.update { it.copy(loadingMore = true, loadMoreError = null) }
 
         if (st.isOffline) {
             val offset = st.nextCursor.toIntOrNull() ?: st.entries.size
@@ -483,7 +549,7 @@ class RssStore(
             }.getOrNull()
             _state.update { cur ->
                 if (cached == null) {
-                    cur.copy(loadingMore = false)
+                    cur.copy(loadingMore = false, loadMoreError = "离线缓存读取失败")
                 } else {
                     val seen = cur.entries.asSequence().map { it.id }.toHashSet()
                     cur.copy(
@@ -492,6 +558,7 @@ class RssStore(
                         nextCursor = cached.nextCursor,
                         hasMore = cached.hasMore,
                         loadingMore = false,
+                        loadMoreError = null,
                     )
                 }
             }
@@ -520,6 +587,7 @@ class RssStore(
                     nextCursor = res.nextCursor,
                     hasMore = res.hasMore,
                     loadingMore = false,
+                    loadMoreError = null,
                     isOffline = false,
                 )
             }
@@ -528,6 +596,7 @@ class RssStore(
                 it.copy(
                     loadingMore = false,
                     isOffline = it.isOffline || isOfflineError(err),
+                    loadMoreError = err.message ?: "加载更多失败",
                 )
             }
         }
@@ -854,13 +923,23 @@ class RssStore(
             .onSuccess { s -> _state.update { it.copy(aiSettingsSummary = s) } }
     }
 
-    suspend fun refreshSettingsSummaries() {
+    suspend fun refreshSettingsSummaries(): Result<Unit> {
         val cfg = _state.value.config
-        if (!cfg.isReady) return
-        loadRetention()
-        loadAiSettings()
-        loadRules()
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        _state.update { it.copy(settingsSummaryError = null) }
+        val firstErr = listOf(
+            loadRetention().exceptionOrNull(),
+            loadAiSettings().exceptionOrNull(),
+            loadRules().exceptionOrNull(),
+        ).firstOrNull { it != null }
         refreshCacheStats()
+        return if (firstErr != null) {
+            _state.update { it.copy(settingsSummaryError = firstErr.message ?: "读取服务器设置失败") }
+            Result.failure(firstErr)
+        } else {
+            _state.update { it.copy(settingsSummaryError = null) }
+            Result.success(Unit)
+        }
     }
 
     suspend fun testAiChannel(channel: String): Result<AiTestResultDto> {
@@ -940,7 +1019,7 @@ class RssStore(
 
     suspend fun selectFilter(filter: EntryFilter) {
         if (_state.value.filter == filter) return
-        _state.update { it.copy(filter = filter, nextCursor = null, hasMore = false) }
+        _state.update { it.copy(filter = filter, nextCursor = null, hasMore = false, loadMoreError = null) }
         reloadTimeline(showSpinner = true)
     }
 
@@ -953,6 +1032,7 @@ class RssStore(
                 selectedFeedId = null,
                 nextCursor = null,
                 hasMore = false,
+                loadMoreError = null,
             )
         }
         reloadTimeline(showSpinner = true)
@@ -966,6 +1046,7 @@ class RssStore(
                 selectedGroup = null,
                 nextCursor = null,
                 hasMore = false,
+                loadMoreError = null,
             )
         }
         reloadTimeline(showSpinner = true)
@@ -974,14 +1055,14 @@ class RssStore(
     suspend fun selectLabel(label: String?) {
         val clean = label?.trim()?.takeIf { it.isNotEmpty() }
         if (_state.value.selectedLabel == clean) return
-        _state.update { it.copy(selectedLabel = clean, nextCursor = null, hasMore = false) }
+        _state.update { it.copy(selectedLabel = clean, nextCursor = null, hasMore = false, loadMoreError = null) }
         reloadTimeline(showSpinner = true)
     }
 
     suspend fun applySearchQuery(query: String) {
         val clean = query.trim()
         if (_state.value.searchQuery == clean) return
-        _state.update { it.copy(searchQuery = clean, nextCursor = null, hasMore = false) }
+        _state.update { it.copy(searchQuery = clean, nextCursor = null, hasMore = false, loadMoreError = null) }
         reloadTimeline(showSpinner = false)
     }
 
@@ -1155,6 +1236,37 @@ class RssStore(
             }
     }
 
+    private data class OptimisticSnapshot(
+        val entries: List<EntrySummaryDto>,
+        val feeds: List<FeedDto>,
+        val unreadTotal: Int,
+        val entryCache: Map<Long, EntryDetailDto>,
+        val entryStateOverrides: Map<Long, Pair<Boolean, Boolean>>,
+    )
+
+    private fun captureSnapshot(): OptimisticSnapshot {
+        val st = _state.value
+        return OptimisticSnapshot(
+            entries = st.entries,
+            feeds = st.feeds,
+            unreadTotal = st.unreadTotal,
+            entryCache = st.entryCache,
+            entryStateOverrides = st.entryStateOverrides,
+        )
+    }
+
+    private fun restoreSnapshot(snap: OptimisticSnapshot) {
+        _state.update { cur ->
+            cur.copy(
+                entries = snap.entries,
+                feeds = snap.feeds,
+                unreadTotal = snap.unreadTotal,
+                entryCache = snap.entryCache,
+                entryStateOverrides = snap.entryStateOverrides,
+            )
+        }
+    }
+
     suspend fun batchSetEntryState(
         ids: List<Long>,
         read: Boolean? = null,
@@ -1165,11 +1277,12 @@ class RssStore(
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
 
+        val snapshot = captureSnapshot()
         val idSet = cleanIds.toHashSet()
-        val prevOverrides = HashMap<Long, Pair<Boolean, Boolean>>()
         val feedDeltas = HashMap<Long, Int>()
         var unreadDelta = 0
 
+        // Optimistically update memory only; persist to SQLite once confirmed or queued offline
         _state.update { cur ->
             val nextOverrides = LinkedHashMap(cur.entryStateOverrides)
             val nextEntries = cur.entries.map { item ->
@@ -1179,7 +1292,6 @@ class RssStore(
                     val prevOv = cur.entryStateOverrides[item.id]
                     val wasRead = prevOv?.first ?: item.read
                     val wasStarred = prevOv?.second ?: item.starred
-                    prevOverrides[item.id] = wasRead to wasStarred
                     val nextRead = read ?: wasRead
                     val nextStarred = starred ?: wasStarred
                     if (wasRead != nextRead) {
@@ -1218,12 +1330,16 @@ class RssStore(
                 entryStateOverrides = nextOverrides,
             )
         }
-        runCatching { storage.applyLocalBatchState(cleanIds, read = read, starred = starred) }
 
         return api.batchEntryState(cfg.normalizedBase, cfg.apiToken, cleanIds, read = read, starred = starred)
             .map { it.updated }
+            .onSuccess {
+                runCatching { storage.applyLocalBatchState(cleanIds, read = read, starred = starred) }
+                _state.update { it.copy(isOffline = false) }
+            }
             .recoverCatching { err ->
                 if (isOfflineError(err)) {
+                    runCatching { storage.applyLocalBatchState(cleanIds, read = read, starred = starred) }
                     val payload = BatchStateMutationPayload(ids = cleanIds, read = read, starred = starred)
                     storage.enqueueMutation(
                         kind = PendingMutationKind.BATCH_STATE,
@@ -1234,6 +1350,7 @@ class RssStore(
                     refreshCacheStats()
                     cleanIds.size
                 } else {
+                    restoreSnapshot(snapshot)
                     throw err
                 }
             }
@@ -1243,8 +1360,9 @@ class RssStore(
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
 
+        val snapshot = captureSnapshot()
         val cleanGroup = group?.trim()?.takeIf { it.isNotEmpty() }
-        val affectedFeedIds = _state.value.feeds
+        val affectedFeedIds = snapshot.feeds
             .filter { f ->
                 when {
                     feedId != null -> f.id == feedId
@@ -1255,13 +1373,10 @@ class RssStore(
             .map { it.id }
             .toHashSet()
 
-        val updatedFeeds = _state.value.feeds.map { f ->
+        val updatedFeeds = snapshot.feeds.map { f ->
             if (f.id in affectedFeedIds) f.copy(unreadCount = 0) else f
         }
-        runCatching {
-            storage.applyLocalMarkAllRead(feedId = feedId, group = cleanGroup)
-            storage.replaceFeeds(updatedFeeds)
-        }
+        // Optimistically update memory only; persist to SQLite once confirmed or queued offline
         _state.update { cur ->
             val nextOverrides = cur.entryStateOverrides.toMutableMap()
             val nextEntries = cur.entries.map { e ->
@@ -1292,11 +1407,22 @@ class RssStore(
         return api.markAllRead(cfg.normalizedBase, cfg.apiToken, feedId = feedId, group = cleanGroup)
             .map { it.updated }
             .onSuccess {
+                runCatching {
+                    storage.applyLocalMarkAllRead(feedId = feedId, group = cleanGroup)
+                    storage.replaceFeeds(updatedFeeds)
+                }
                 reloadFeeds()
                 reloadTimeline(showSpinner = false)
             }
             .recoverCatching { err ->
-                if (!isOfflineError(err)) throw err
+                if (!isOfflineError(err)) {
+                    restoreSnapshot(snapshot)
+                    throw err
+                }
+                runCatching {
+                    storage.applyLocalMarkAllRead(feedId = feedId, group = cleanGroup)
+                    storage.replaceFeeds(updatedFeeds)
+                }
                 val payload = MarkAllReadMutationPayload(feedId = feedId, group = cleanGroup)
                 storage.enqueueMutation(
                     kind = PendingMutationKind.MARK_ALL_READ,

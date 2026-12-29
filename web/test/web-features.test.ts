@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { READ_LATER_FEED_URL } from '@rss-reader/shared';
 import { parseHTML } from 'linkedom';
 import { api } from '../src/api.js';
+import { copyText, openExternalUrl, shareOrCopy } from '../src/clipboard.js';
 import { parseVideoUrl, transformArticleVideos } from '../src/video.js';
 import { annotateTranslatableHtml, applyTranslationsToContainer } from '../src/translate.js';
 import {
@@ -336,5 +337,132 @@ describe('web read-it-later & batch-state api client', () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+});
+
+describe('clipboard, share, and external url helpers', () => {
+  const originalNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+  function setNavigator(value: Record<string, unknown> | undefined) {
+    Object.defineProperty(globalThis, 'navigator', {
+      value,
+      configurable: true,
+      writable: true
+    });
+  }
+
+  beforeEach(() => {
+    installDomShim();
+    setNavigator({});
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {},
+      configurable: true,
+      writable: true
+    });
+  });
+
+  function restoreNavigator() {
+    if (originalNavigatorDesc) {
+      Object.defineProperty(globalThis, 'navigator', originalNavigatorDesc);
+    } else {
+      Reflect.deleteProperty(globalThis, 'navigator');
+    }
+  }
+
+  it('copyText uses navigator.clipboard.writeText when available', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    setNavigator({ clipboard: { writeText } });
+    try {
+      expect(await copyText('https://example.com')).toBe(true);
+      expect(writeText).toHaveBeenCalledWith('https://example.com');
+      expect(await copyText('')).toBe(false);
+    } finally {
+      restoreNavigator();
+    }
+  });
+
+  it('copyText falls back to execCommand when navigator.clipboard is missing and cleans up textarea', async () => {
+    const { document } = installDomShim();
+    const execCommand = vi.fn().mockReturnValue(true);
+    Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+    setNavigator({});
+    try {
+      expect(await copyText('http://192.168.1.10/post')).toBe(true);
+      expect(execCommand).toHaveBeenCalledWith('copy');
+      expect(document.body.querySelectorAll('textarea')).toHaveLength(0);
+    } finally {
+      restoreNavigator();
+    }
+  });
+
+  it('copyText returns false when clipboard rejects and execCommand also fails', async () => {
+    const { document } = installDomShim();
+    const writeText = vi.fn().mockRejectedValue(new Error('Permission denied'));
+    const execCommand = vi.fn().mockReturnValue(false);
+    Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+    setNavigator({ clipboard: { writeText } });
+    try {
+      expect(await copyText('https://example.com')).toBe(false);
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(execCommand).toHaveBeenCalledWith('copy');
+      expect(document.body.querySelectorAll('textarea')).toHaveLength(0);
+    } finally {
+      restoreNavigator();
+    }
+  });
+
+  it('shareOrCopy handles shared, cancelled, fallback copy, and total failure', async () => {
+    const { document } = installDomShim();
+    const execCommand = vi.fn().mockReturnValue(true);
+    Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    try {
+      // 1) shared
+      const shareOk = vi.fn().mockResolvedValue(undefined);
+      setNavigator({ share: shareOk, clipboard: { writeText } });
+      expect(await shareOrCopy({ title: 'T', url: 'https://a.example' })).toBe('shared');
+      expect(writeText).not.toHaveBeenCalled();
+
+      // 2) cancelled (AbortError) -> must NOT fall back to copy
+      const abortErr = Object.assign(new Error('cancelled'), { name: 'AbortError' });
+      const shareAbort = vi.fn().mockRejectedValue(abortErr);
+      setNavigator({ share: shareAbort, clipboard: { writeText } });
+      expect(await shareOrCopy({ title: 'T', url: 'https://a.example' })).toBe('cancelled');
+      expect(writeText).not.toHaveBeenCalled();
+
+      // 3) non-AbortError -> falls back to copy
+      const shareFail = vi.fn().mockRejectedValue(new TypeError('Not supported'));
+      setNavigator({ share: shareFail, clipboard: { writeText } });
+      expect(await shareOrCopy({ title: 'T', url: 'https://a.example' })).toBe('copied');
+      expect(writeText).toHaveBeenCalledWith('https://a.example');
+
+      // 4) no navigator.share -> copy fallback via execCommand
+      setNavigator({});
+      expect(await shareOrCopy({ title: 'T', url: 'https://a.example' })).toBe('copied');
+      expect(execCommand).toHaveBeenCalledWith('copy');
+
+      // 5) total failure
+      execCommand.mockReturnValue(false);
+      setNavigator({});
+      expect(await shareOrCopy({ title: 'T', url: 'https://a.example' })).toBe('failed');
+    } finally {
+      restoreNavigator();
+    }
+  });
+
+  it('openExternalUrl clears opener on success and returns false when blocked or empty', () => {
+    const fakeWin = { opener: {} as unknown };
+    const openSpy = vi.fn().mockReturnValue(fakeWin);
+    Object.defineProperty(globalThis.window, 'open', { value: openSpy, configurable: true });
+
+    expect(openExternalUrl('')).toBe(false);
+    expect(openSpy).not.toHaveBeenCalled();
+
+    expect(openExternalUrl('https://example.com/article')).toBe(true);
+    expect(openSpy).toHaveBeenCalledWith('https://example.com/article', '_blank');
+    expect(fakeWin.opener).toBeNull();
+
+    openSpy.mockReturnValue(null);
+    expect(openExternalUrl('https://example.com/blocked')).toBe(false);
   });
 });

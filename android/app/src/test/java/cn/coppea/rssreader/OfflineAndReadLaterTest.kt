@@ -41,7 +41,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
-private class InMemoryLocalRssStorage : LocalRssStorage {
+internal class InMemoryLocalRssStorage : LocalRssStorage {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val feeds = mutableListOf<FeedDto>()
     private val entries = LinkedHashMap<Long, EntrySummaryDto>()

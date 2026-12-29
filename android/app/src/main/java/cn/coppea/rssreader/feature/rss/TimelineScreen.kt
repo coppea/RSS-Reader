@@ -404,15 +404,19 @@ fun TimelineScreen(
 
                         if (state.hasMore) {
                             row(key = "load-more") {
-                                LaunchedEffect(state.entries.size, state.hasMore, state.loadingMore) {
-                                    if (!state.loadingMore) {
+                                LaunchedEffect(state.entries.size, state.hasMore, state.loadingMore, state.loadMoreError) {
+                                    if (!state.loadingMore && state.loadMoreError == null) {
                                         store.loadMore()
                                     }
                                 }
-                                if (state.loadingMore) {
-                                    MochiListRow(title = "加载更多…", loading = true)
-                                } else {
-                                    MochiListButton(
+                                when {
+                                    state.loadingMore -> MochiListRow(title = "加载更多…", loading = true)
+                                    !state.loadMoreError.isNullOrBlank() -> MochiListRow(
+                                        title = "加载更多失败，点此重试",
+                                        subtitle = state.loadMoreError,
+                                        onClick = { scope.launch { store.loadMore() } },
+                                    )
+                                    else -> MochiListButton(
                                         text = "加载更多",
                                         centered = true,
                                         onClick = { scope.launch { store.loadMore() } },

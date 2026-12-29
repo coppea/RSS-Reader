@@ -38,6 +38,7 @@ fun SettingsScreen(
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     var checkingUpdate by remember { mutableStateOf(false) }
+    var refreshingSummary by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.config.isReady) {
         if (state.config.isReady) {
@@ -113,6 +114,40 @@ fun SettingsScreen(
                 chevron = true,
                 onClick = onOpenServerSettings,
             )
+        }
+
+        if (state.config.isReady && !state.settingsSummaryError.isNullOrBlank()) {
+            MochiListSection {
+                MochiListRow(
+                    title = "部分设置摘要读取失败，点此重试",
+                    subtitle = state.settingsSummaryError,
+                    loading = refreshingSummary,
+                    leadingStyle = MochiListLeadingStyle.Tile,
+                    leading = {
+                        MochiListIconTile(containerColor = orange) {
+                            MochiLucideIcon("refresh-cw", size = 16.dp)
+                        }
+                    },
+                    onClick = if (!refreshingSummary) {
+                        {
+                            refreshingSummary = true
+                            scope.launch {
+                                try {
+                                    store.refreshSettingsSummaries()
+                                        .onSuccess { toast.show("设置摘要已更新") }
+                                        .onFailure { err ->
+                                            toast.show("读取失败", subtitle = err.message)
+                                        }
+                                } finally {
+                                    refreshingSummary = false
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                )
+            }
         }
 
         MochiListSection(header = "阅读与内容") {

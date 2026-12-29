@@ -19,6 +19,8 @@ interface RulesSheetProps {
   open: boolean;
   rules: Rule[];
   feeds: Feed[];
+  rulesError?: string | null;
+  onRetryLoad?: () => void;
   onBack: () => void;
   onRulesChanged: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -86,7 +88,16 @@ function emptyDraft(): {
   };
 }
 
-export function RulesSheet({ open, rules, feeds, onBack, onRulesChanged, onToast }: RulesSheetProps) {
+export function RulesSheet({
+  open,
+  rules,
+  feeds,
+  rulesError,
+  onRetryLoad,
+  onBack,
+  onRulesChanged,
+  onToast
+}: RulesSheetProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(() => emptyDraft());
   const [saving, setSaving] = useState(false);
@@ -625,17 +636,48 @@ export function RulesSheet({ open, rules, feeds, onBack, onRulesChanged, onToast
             </section>
           </div>
         ) : rules.length === 0 ? (
-          <div className="state-box">
-            <p>暂无规则</p>
-            <p className="meta-muted" style={{ whiteSpace: 'normal', marginBottom: 14 }}>
-              点击右上角加号新建规则，可按关键词、域名或单源自动隐藏、折叠、打标或内嵌原页。
-            </p>
-            <button type="button" className="btn btn-accent" onClick={startCreate}>
-              新建规则
-            </button>
-          </div>
+          rulesError ? (
+            <div className="state-box error">
+              <p>加载规则失败：{rulesError}</p>
+              {onRetryLoad && (
+                <div className="row-actions" style={{ justifyContent: 'center', marginTop: 12 }}>
+                  <button type="button" className="btn btn-outline" onClick={onRetryLoad}>
+                    重试
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="state-box">
+              <p>暂无规则</p>
+              <p className="meta-muted" style={{ whiteSpace: 'normal', marginBottom: 14 }}>
+                点击右上角加号新建规则，可按关键词、域名或单源自动隐藏、折叠、打标或内嵌原页。
+              </p>
+              <button type="button" className="btn btn-accent" onClick={startCreate}>
+                新建规则
+              </button>
+            </div>
+          )
         ) : (
-          <section className="ios-section">
+          <>
+            {rulesError && (
+              <section className="ios-section">
+                <div className="ios-group-card">
+                  <div className="ios-row is-static">
+                    <div className="ios-row-main">
+                      <div className="ios-row-title">规则列表刷新失败</div>
+                      <div className="ios-row-sub is-danger">{rulesError}</div>
+                    </div>
+                    {onRetryLoad && (
+                      <button type="button" className="btn btn-outline" onClick={onRetryLoad}>
+                        重试
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </section>
+            )}
+            <section className="ios-section">
             <div className="ios-section-header">已配置规则（{rules.length}）</div>
             <div className="ios-group-card">
               {rules.map((r) => {
@@ -697,6 +739,7 @@ export function RulesSheet({ open, rules, feeds, onBack, onRulesChanged, onToast
             </div>
             <div className="ios-section-footer">切换开关会自动回放规则；点击规则可编辑。</div>
           </section>
+          </>
         )}
       </div>
 

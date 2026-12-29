@@ -102,6 +102,7 @@ fun ScopedTimelineScreen(
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    var loadMoreError by remember { mutableStateOf<String?>(null) }
     var confirmMarkAll by remember { mutableStateOf(false) }
     var confirmDeleteFeed by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -131,9 +132,11 @@ fun ScopedTimelineScreen(
         if (reset) {
             loading = true
             errorText = null
+            loadMoreError = null
         } else {
             if (!hasMore || loadingMore || nextCursor.isNullOrBlank()) return
             loadingMore = true
+            loadMoreError = null
         }
         store.fetchTimelinePage(
             filter = activeFilter,
@@ -153,8 +156,13 @@ fun ScopedTimelineScreen(
             nextCursor = res.nextCursor
             hasMore = res.hasMore
             errorText = null
+            loadMoreError = null
         }.onFailure { err ->
-            if (reset) errorText = err.message ?: "加载失败"
+            if (reset) {
+                errorText = err.message ?: "加载失败"
+            } else {
+                loadMoreError = err.message ?: "加载更多失败"
+            }
         }
         if (reset) loading = false else loadingMore = false
     }
@@ -589,15 +597,19 @@ fun ScopedTimelineScreen(
 
                         if (hasMore) {
                             row(key = "load-more") {
-                                LaunchedEffect(entries.size, hasMore, loadingMore) {
-                                    if (!loadingMore) {
+                                LaunchedEffect(entries.size, hasMore, loadingMore, loadMoreError) {
+                                    if (!loadingMore && loadMoreError == null) {
                                         loadPage(reset = false)
                                     }
                                 }
-                                if (loadingMore) {
-                                    MochiListRow(title = "加载更多…", loading = true)
-                                } else {
-                                    MochiListButton(
+                                when {
+                                    loadingMore -> MochiListRow(title = "加载更多…", loading = true)
+                                    !loadMoreError.isNullOrBlank() -> MochiListRow(
+                                        title = "加载更多失败，点此重试",
+                                        subtitle = loadMoreError,
+                                        onClick = { scope.launch { loadPage(reset = false) } },
+                                    )
+                                    else -> MochiListButton(
                                         text = "加载更多",
                                         centered = true,
                                         onClick = { scope.launch { loadPage(reset = false) } },
