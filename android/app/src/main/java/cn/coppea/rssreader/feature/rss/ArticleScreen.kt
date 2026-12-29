@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -1142,25 +1143,22 @@ private fun SummaryMarkdownText(markdown: String) {
             if (line.isEmpty()) return@forEach
             when {
                 headingRegex.containsMatchIn(line) -> {
-                    Text(
+                    BasicText(
                         text = buildBoldAnnotated(line.replaceFirst(headingRegex, "")),
-                        style = headingStyle,
-                        color = cs.onSurface,
+                        style = headingStyle.copy(color = cs.onSurface),
                     )
                 }
                 bulletRegex.containsMatchIn(line) -> {
-                    Text(
+                    BasicText(
                         text = buildBoldAnnotated("• ${line.replaceFirst(bulletRegex, "")}"),
-                        style = bodyStyle,
-                        color = cs.onSurface,
+                        style = bodyStyle.copy(color = cs.onSurface),
                         modifier = Modifier.padding(start = 6.dp),
                     )
                 }
                 else -> {
-                    Text(
+                    BasicText(
                         text = buildBoldAnnotated(line),
-                        style = bodyStyle,
-                        color = cs.onSurface,
+                        style = bodyStyle.copy(color = cs.onSurface),
                     )
                 }
             }
