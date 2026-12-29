@@ -36,8 +36,29 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
-# WorkManager Worker
+# AGP 9 + R8 full mode: `-keep class X` no longer implicitly preserves `<init>()`.
+# WorkManager (2.10.x) initializes via androidx.startup + Room reflection before MainActivity.onCreate.
+-keep class * implements androidx.startup.Initializer {
+    public <init>();
+}
+-keep class androidx.work.WorkManagerInitializer {
+    public <init>();
+}
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+}
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.InputMerger {
+    public <init>();
+}
 -keep class cn.coppea.rssreader.feature.rss.BackgroundSyncWorker { *; }
+-keep class androidx.work.impl.background.systemjob.SystemJobService { *; }
+-keep class androidx.work.impl.background.systemalarm.** { *; }
+-keep class androidx.work.impl.diagnostics.DiagnosticsReceiver { *; }
+-keep class androidx.work.impl.utils.ForceStopRunnable$BroadcastReceiver { *; }
 
 # Coil & Mochi Compose
 -dontwarn coil.**
