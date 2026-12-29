@@ -514,17 +514,20 @@ fun ArticleScreen(
     val statusBarTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp().value }
     val navBarBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp().value }
     var measuredTopBarDp by remember { mutableFloatStateOf(0f) }
-    val topContentInsetDp = ((if (measuredTopBarDp > 0f) measuredTopBarDp else statusBarTopDp + 60f) + 14f)
-        .roundToInt()
-        .coerceAtLeast(88)
+    val topContentInsetDp = ArticleHtmlBuilder.resolveTopInsetDp(
+        statusBarTopDp = statusBarTopDp,
+        measuredTopBarDp = measuredTopBarDp,
+    )
+    val statusFadeDp = ArticleHtmlBuilder.resolveStatusFadeDp(statusBarTopDp)
     val bottomContentInsetDp = (navBarBottomDp + 96f).roundToInt().coerceAtLeast(96)
-    val styleUpdateJs = remember(isDark, state.prefs.fontSizeSp, state.prefs.lineHeight, topContentInsetDp, bottomContentInsetDp) {
+    val styleUpdateJs = remember(isDark, state.prefs.fontSizeSp, state.prefs.lineHeight, topContentInsetDp, bottomContentInsetDp, statusFadeDp) {
         ArticleHtmlBuilder.buildStyleUpdateJs(
             isDark = isDark,
             fontSizeSp = state.prefs.fontSizeSp,
             lineHeight = state.prefs.lineHeight,
             topInsetDp = topContentInsetDp,
             bottomInsetDp = bottomContentInsetDp,
+            statusFadeDp = statusFadeDp,
         )
     }
     val latestStyleJs = rememberUpdatedState(styleUpdateJs)
@@ -653,7 +656,7 @@ fun ArticleScreen(
             store.extractEntry(d.id)
                 .onSuccess { res ->
                     if (res.status != "ok" || res.extractedHtml.isNullOrBlank()) {
-                        toast.show("正文抽取失败", subtitle = res.error ?: "可点「原页」打开")
+                        toast.show("正文抽取失败", subtitle = res.error ?: "可上拉底部打开原文")
                         mode = 0
                     }
                 }
@@ -688,6 +691,7 @@ fun ArticleScreen(
                 lineHeight = state.prefs.lineHeight,
                 topInsetDp = topContentInsetDp,
                 bottomInsetDp = bottomContentInsetDp,
+                statusFadeDp = statusFadeDp,
             )
         }
         wv.loadDataWithBaseURL(
@@ -718,7 +722,7 @@ fun ArticleScreen(
 
     val isStarred = detail?.starred ?: state.entries.firstOrNull { it.id == activeEntryId }?.starred ?: false
     val isRead = detail?.read ?: state.entries.firstOrNull { it.id == activeEntryId }?.read ?: true
-    val headerBg = if (isDark) Color(0xE6000000) else Color(0xEBF7F7FA)
+    val floatingBtnBg = if (isDark) Color(0xD91C1C1E) else Color(0xEBF2F2F7)
 
     Box(
         modifier = Modifier
@@ -826,38 +830,51 @@ fun ArticleScreen(
             exit = slideOutVertically(animationSpec = tween(160)) { -it } + fadeOut(animationSpec = tween(140)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(headerBg)
-                    .statusBarsPadding()
                     .onSizeChanged { size ->
                         if (size.height > 0) {
                             measuredTopBarDp = with(density) { size.height.toDp().value }
                         }
-                    },
+                    }
+                    .statusBarsPadding(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MochiBackButton(history = backTitle)
-
-                    MochiBarIconButton(
-                        onClick = {
-                            if (summaryLoading) summaryExpanded = true
-                            readerHubSheet.show()
-                        },
-                        modifier = Modifier.semantics { contentDescription = "文章菜单" },
+                    Box(
+                        modifier = Modifier
+                            .clip(MochiCapsule)
+                            .background(floatingBtnBg),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        MochiLucideIcon(
-                            name = "ellipsis",
-                            size = 19.dp,
-                            tint = if (summaryLoading || translating) purple else cs.onSurface,
-                        )
+                        MochiBackButton(history = backTitle)
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(MochiCapsule)
+                            .background(floatingBtnBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MochiBarIconButton(
+                            onClick = {
+                                if (summaryLoading) summaryExpanded = true
+                                readerHubSheet.show()
+                            },
+                            modifier = Modifier.semantics { contentDescription = "文章菜单" },
+                        ) {
+                            MochiLucideIcon(
+                                name = "ellipsis",
+                                size = 19.dp,
+                                tint = if (summaryLoading || translating) purple else cs.onSurface,
+                            )
+                        }
                     }
                 }
             }
@@ -1037,7 +1054,7 @@ fun ArticleScreen(
                     )
                 }
 
-                // Row 2: Symmetric twin 3-option mode tiles (阅读模式 & 双语阅读)
+                // Row 2: Symmetric twin mode tiles (阅读模式 & 双语阅读)
                 val trActive = translating || translateMode != AiTranslateMode.ORIGINAL
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1101,24 +1118,14 @@ fun ArticleScreen(
                             }
 
                             MochiSegmentedControl(
-                                selectedIndex = mode,
+                                selectedIndex = mode.coerceIn(0, 1),
                                 onSelect = { idx ->
-                                    if (idx == 2) {
-                                        val origUrl = detail?.url.orEmpty()
-                                        readerHubSheet.hide()
-                                        if (origUrl.isNotBlank()) {
-                                            openWithBrowser(origUrl, state.prefs.useCustomTabsForLinks)
-                                        } else {
-                                            toast.show("该文章缺少原文链接")
-                                        }
-                                    } else {
-                                        mode = idx
-                                        if (rememberFeedDefault) {
-                                            detail?.let { store.setFeedViewMode(it.feedId, idx) }
-                                        }
+                                    mode = idx
+                                    if (rememberFeedDefault) {
+                                        detail?.let { store.setFeedViewMode(it.feedId, idx) }
                                     }
                                 },
-                                items = persistentListOf("Feed", "全文", "原页"),
+                                items = persistentListOf("Feed", "全文"),
                                 behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             )

@@ -1,5 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
+import kotlin.math.roundToInt
+
 /**
  * Builds self-contained HTML for the article WebView matching the app's OLED dark/light theme
  * and connecting images, videos, bilingual translation, volume scrolling, and scroll progress
@@ -31,6 +33,15 @@ object ArticleHtmlBuilder {
             .replace(REWRITE_API_RE, "$1=$2$cleanBase/api/")
     }
 
+    fun resolveTopInsetDp(statusBarTopDp: Float, measuredTopBarDp: Float): Int {
+        val minBarHeightDp = statusBarTopDp.coerceAtLeast(0f) + 56f
+        val effectiveBarDp = maxOf(measuredTopBarDp, minBarHeightDp)
+        return (effectiveBarDp + 12f).roundToInt().coerceAtLeast(88)
+    }
+
+    fun resolveStatusFadeDp(statusBarTopDp: Float): Int =
+        (statusBarTopDp.coerceAtLeast(24f) + 16f).roundToInt()
+
     fun buildDocument(
         entry: EntryDetailDto,
         bodyHtml: String,
@@ -40,6 +51,7 @@ object ArticleHtmlBuilder {
         lineHeight: Float,
         topInsetDp: Int = 112,
         bottomInsetDp: Int = 112,
+        statusFadeDp: Int = 56,
     ): String {
         val bg = if (isDark) "#000000" else "#FFFFFF"
         val fg = if (isDark) "#F2F2F7" else "#1C1C1E"
@@ -51,6 +63,9 @@ object ArticleHtmlBuilder {
         val codeBg = if (isDark) "#1C1C1E" else "#F5F5F7"
         val pullBg = if (isDark) "rgba(28,28,30,0.94)" else "rgba(255,255,255,0.96)"
         val pullArmedBg = if (isDark) "rgba(44,32,12,0.96)" else "rgba(255,247,237,0.98)"
+        val statusFadeStart = if (isDark) "rgba(0,0,0,0.88)" else "rgba(255,255,255,0.88)"
+        val statusFadeMid = if (isDark) "rgba(0,0,0,0.42)" else "rgba(255,255,255,0.42)"
+        val statusFadeEnd = if (isDark) "rgba(0,0,0,0)" else "rgba(255,255,255,0)"
 
         val safeTitle = escapeHtml(entry.title.ifBlank { "无标题" })
         val safeFeed = escapeHtml(RssFormatters.displayFeedName(entry.feedTitle, entry.feedSiteUrl))
@@ -77,7 +92,7 @@ object ArticleHtmlBuilder {
             }.orEmpty()
 
         val extractWarnHtml = if (entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank()) {
-            "<div class=\"warn-note\"><span>全文抽取失败：${escapeHtml(entry.extractionError)}（已回退为 Feed 原文，可点「原页」打开）</span><button type=\"button\" class=\"warn-retry-btn\" id=\"warn-retry-btn\">重试抽取</button></div>"
+            "<div class=\"warn-note\"><span>全文抽取失败：${escapeHtml(entry.extractionError)}（已回退为 Feed 原文，可上拉底部打开原文）</span><button type=\"button\" class=\"warn-retry-btn\" id=\"warn-retry-btn\">重试抽取</button></div>"
         } else {
             ""
         }
@@ -113,6 +128,10 @@ object ArticleHtmlBuilder {
   --code-bg: $codeBg;
   --pull-bg: $pullBg;
   --pull-armed-bg: $pullArmedBg;
+  --status-fade: ${statusFadeDp}px;
+  --status-fade-start: $statusFadeStart;
+  --status-fade-mid: $statusFadeMid;
+  --status-fade-end: $statusFadeEnd;
   --top-inset: ${topInsetDp}px;
   --bottom-inset: ${bottomInsetDp}px;
   --fs: ${fontSizeSp}px;
@@ -132,6 +151,16 @@ html, body {
 }
 body {
   padding: var(--top-inset) 18px var(--bottom-inset) 18px;
+}
+.status-bar-fade {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--status-fade);
+  background: linear-gradient(to bottom, var(--status-fade-start) 0%, var(--status-fade-mid) 58%, var(--status-fade-end) 100%);
+  pointer-events: none;
+  z-index: 30;
 }
 .article-meta {
   display: flex;
@@ -471,12 +500,13 @@ body[data-tr-mode="translated"] .tr-text {
 </style>
 </head>
 <body data-tr-mode="original">
+<div class="status-bar-fade" aria-hidden="true"></div>
 <div class="article-meta">$metaHtml</div>
 <h1 class="article-title" id="article-title">$safeTitle</h1>
 <div class="article-title-tr" id="title-tr"></div>
 $ruleHitHtml
 $extractWarnHtml
-<article class="article-body" id="content">${processedBody.ifBlank { "<p class=\"empty-hint\">当前内容为空，可切换「全文」或打开「原页」查看。</p>" }}</article>
+<article class="article-body" id="content">${processedBody.ifBlank { "<p class=\"empty-hint\">当前内容为空，可切换「全文」或上拉底部打开原文。</p>" }}</article>
 $pullOpenFooterHtml
 <script>
 (function() {
@@ -1082,6 +1112,7 @@ $pullOpenFooterHtml
         lineHeight: Float,
         topInsetDp: Int? = null,
         bottomInsetDp: Int? = null,
+        statusFadeDp: Int? = null,
     ): String {
         val bg = if (isDark) "#000000" else "#FFFFFF"
         val fg = if (isDark) "#F2F2F7" else "#1C1C1E"
@@ -1093,9 +1124,13 @@ $pullOpenFooterHtml
         val codeBg = if (isDark) "#1C1C1E" else "#F5F5F7"
         val pullBg = if (isDark) "rgba(28,28,30,0.94)" else "rgba(255,255,255,0.96)"
         val pullArmedBg = if (isDark) "rgba(44,32,12,0.96)" else "rgba(255,247,237,0.98)"
+        val statusFadeStart = if (isDark) "rgba(0,0,0,0.88)" else "rgba(255,255,255,0.88)"
+        val statusFadeMid = if (isDark) "rgba(0,0,0,0.42)" else "rgba(255,255,255,0.42)"
+        val statusFadeEnd = if (isDark) "rgba(0,0,0,0)" else "rgba(255,255,255,0)"
         val insetJs = buildString {
             if (topInsetDp != null) append("r.setProperty('--top-inset','${topInsetDp}px');")
             if (bottomInsetDp != null) append("r.setProperty('--bottom-inset','${bottomInsetDp}px');")
+            if (statusFadeDp != null) append("r.setProperty('--status-fade','${statusFadeDp}px');")
         }
         return "(function(){var r=document.documentElement.style;" +
             "r.setProperty('--bg','$bg');" +
@@ -1108,6 +1143,9 @@ $pullOpenFooterHtml
             "r.setProperty('--code-bg','$codeBg');" +
             "r.setProperty('--pull-bg','$pullBg');" +
             "r.setProperty('--pull-armed-bg','$pullArmedBg');" +
+            "r.setProperty('--status-fade-start','$statusFadeStart');" +
+            "r.setProperty('--status-fade-mid','$statusFadeMid');" +
+            "r.setProperty('--status-fade-end','$statusFadeEnd');" +
             insetJs +
             "r.setProperty('--fs','${fontSizeSp}px');" +
             "r.setProperty('--lh','$lineHeight');" +

@@ -140,6 +140,9 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("#content a[href]"))
         assertTrue(html.contains("--top-inset: 112px;"))
         assertTrue(html.contains("--bottom-inset: 112px;"))
+        assertTrue(html.contains("class=\"status-bar-fade\""))
+        assertTrue(html.contains("--status-fade: 56px;"))
+        assertTrue(html.contains("--status-fade-end: rgba(0,0,0,0);"))
         assertTrue(html.contains("padding: var(--top-inset) 18px var(--bottom-inset) 18px;"))
         assertTrue(html.contains("pull-open-footer"))
         assertTrue(html.contains("opacity: 0;"))
@@ -160,9 +163,12 @@ class RssModelsAndHtmlTest {
             lineHeight = 1.75f,
             topInsetDp = 128,
             bottomInsetDp = 132,
+            statusFadeDp = 64,
         )
         assertTrue(customInsetHtml.contains("--top-inset: 128px;"))
         assertTrue(customInsetHtml.contains("--bottom-inset: 132px;"))
+        assertTrue(customInsetHtml.contains("--status-fade: 64px;"))
+        assertTrue(customInsetHtml.contains("--status-fade-end: rgba(255,255,255,0);"))
 
         val styleJs = ArticleHtmlBuilder.buildStyleUpdateJs(
             isDark = false,
@@ -170,12 +176,23 @@ class RssModelsAndHtmlTest {
             lineHeight = 1.95f,
             topInsetDp = 124,
             bottomInsetDp = 128,
+            statusFadeDp = 64,
         )
         assertTrue(styleJs.contains("#FFFFFF"))
         assertTrue(styleJs.contains("20px"))
         assertTrue(styleJs.contains("1.95"))
         assertTrue(styleJs.contains("r.setProperty('--top-inset','124px');"))
         assertTrue(styleJs.contains("r.setProperty('--bottom-inset','128px');"))
+        assertTrue(styleJs.contains("r.setProperty('--status-fade','64px');"))
+        assertTrue(styleJs.contains("r.setProperty('--status-fade-start','rgba(255,255,255,0.88)');"))
+        assertTrue(styleJs.contains("r.setProperty('--status-fade-mid','rgba(255,255,255,0.42)');"))
+        assertTrue(styleJs.contains("r.setProperty('--status-fade-end','rgba(255,255,255,0)');"))
+
+        assertEquals(112, ArticleHtmlBuilder.resolveTopInsetDp(44f, 0f))
+        assertEquals(116, ArticleHtmlBuilder.resolveTopInsetDp(48f, 60f))
+        assertEquals(124, ArticleHtmlBuilder.resolveTopInsetDp(48f, 112f))
+        assertEquals(60, ArticleHtmlBuilder.resolveStatusFadeDp(44f))
+        assertEquals(40, ArticleHtmlBuilder.resolveStatusFadeDp(0f))
 
         assertEquals("渤海拾贝", RssFormatters.displayFeedName("渤海拾贝", "https://www.bohaishibei.com/"))
         assertEquals("www.bohaishibei.com", RssFormatters.displayFeedName("   ", "https://www.bohaishibei.com/"))

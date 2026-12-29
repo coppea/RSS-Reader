@@ -152,7 +152,7 @@ fun ReadingSettingsScreen(
         ) {
             MochiListRow(
                 title = "外链使用内置浏览器",
-                subtitle = "点击正文内链接或「原页」时通过 Custom Tabs 打开",
+                subtitle = "点击正文内链接或上拉底部打开原文时通过 Custom Tabs 打开",
                 trailing = {
                     MochiSwitch(
                         checked = state.prefs.useCustomTabsForLinks,

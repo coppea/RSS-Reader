@@ -939,7 +939,7 @@ export function ArticleSheet({
 
             {detail.extraction_status === 'failed' && detail.extraction_error && (
               <div className="warn-note">
-                <span>全文抽取失败：{detail.extraction_error}（已回退为 Feed 原文，可点「原页」打开）</span>
+                <span>全文抽取失败：{detail.extraction_error}（已回退为 Feed 原文，可上拉底部打开原文）</span>
                 <button
                   type="button"
                   className="warn-retry-btn"
@@ -955,7 +955,7 @@ export function ArticleSheet({
               ref={contentRef}
               className="article-content"
               dangerouslySetInnerHTML={{
-                __html: renderedHtml || '<p class="meta-muted">（该条没有正文，请点击右上角「•••」切「全文」或打开「原页」）</p>'
+                __html: renderedHtml || '<p class="meta-muted">（该条没有正文，请点击右上角「•••」切「全文」或上拉底部打开原文）</p>'
               }}
             />
 
@@ -1078,7 +1078,7 @@ export function ArticleSheet({
                 </button>
               </div>
 
-              {/* Row 2: Symmetric twin 3-option mode tiles */}
+              {/* Row 2: Symmetric twin mode tiles */}
               <div className="bento-modes-grid">
                 <div className="bento-mode-tile">
                   <div className="bento-tile-head">
@@ -1120,17 +1120,6 @@ export function ArticleSheet({
                       onClick={() => void handleSelectExtracted()}
                     >
                       {extracting ? '抽取中' : '全文'}
-                    </button>
-                    <button
-                      type="button"
-                      className="bento-seg-btn is-orange"
-                      disabled={!detail.url}
-                      onClick={() => {
-                        setHubSheetOpen(false);
-                        handleOpenOriginal();
-                      }}
-                    >
-                      原页
                     </button>
                   </div>
                 </div>
