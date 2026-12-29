@@ -115,6 +115,14 @@ fun FeedEditorSheet(
     MochiSheet(state = state) {
         MochiSheetHeader(
             title = if (isNew) "添加订阅源" else "编辑订阅源",
+            navigationIcon = {
+                MochiBarIconButton(
+                    onClick = { state.hide() },
+                    modifier = Modifier.semantics { contentDescription = "关闭" },
+                ) {
+                    MochiLucideIcon("x")
+                }
+            },
             actions = {
                 MochiBarButton(
                     text = if (saving) "保存中" else "保存",
@@ -122,12 +130,6 @@ fun FeedEditorSheet(
                     enabled = !saving,
                     navId = "feed.editor.save",
                 )
-                MochiBarIconButton(
-                    onClick = { state.hide() },
-                    modifier = Modifier.semantics { contentDescription = "关闭" },
-                ) {
-                    MochiLucideIcon("x")
-                }
             },
         )
         MochiSheetContent {

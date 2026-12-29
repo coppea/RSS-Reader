@@ -726,6 +726,7 @@ $pullOpenFooterHtml
 
   // Scroll direction, progress, and end-of-article reporting throttled via rAF
   var lastY = 0;
+  var accumDy = 0;
   var hidden = false;
   var ticking = false;
   var hasScrollEvent = false;
@@ -743,14 +744,23 @@ $pullOpenFooterHtml
     var atBottom = maxScroll <= 24 || (y + vh) >= (scrollH - 64);
     if (allowHide) {
       var dy = y - lastY;
-      if (y < 60) {
-        hidden = false;
-      } else if (dy > 14) {
-        hidden = true;
-      } else if (dy < -10) {
-        hidden = false;
-      }
       lastY = y;
+      if (y < 28) {
+        hidden = false;
+        accumDy = 0;
+      } else if (dy !== 0) {
+        if ((dy > 0 && accumDy < 0) || (dy < 0 && accumDy > 0)) {
+          accumDy = 0;
+        }
+        accumDy += dy;
+        if (accumDy >= 16) {
+          hidden = true;
+          accumDy = 0;
+        } else if (accumDy <= -20) {
+          hidden = false;
+          accumDy = 0;
+        }
+      }
     }
     if (bridge) {
       try { bridge.onScroll(progress, hidden, atBottom); } catch (e) {}

@@ -17,6 +17,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,6 +60,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -181,6 +182,7 @@ fun ArticleScreen(
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val cs = MochiTheme.colorScheme
     val isDark = cs.isDark
@@ -213,8 +215,8 @@ fun ArticleScreen(
         } ?: (saved ?: 0)
         mutableIntStateOf(initial)
     }
-    var readProgress by remember(activeEntryId) { mutableFloatStateOf(0f) }
-    var hideChrome by remember(activeEntryId) { mutableStateOf(false) }
+    var hideChrome by remember(activeEntryId, mode) { mutableStateOf(false) }
+    var scrollAccumDyDp by remember(activeEntryId, mode) { mutableFloatStateOf(0f) }
     var atBottom by remember(activeEntryId, mode) { mutableStateOf(false) }
     var rememberFeedDefault by remember(activeEntryId, detail?.feedId) {
         mutableStateOf(detail?.feedId?.let { store.getFeedViewMode(it) != null } ?: false)
@@ -499,11 +501,32 @@ fun ArticleScreen(
     val onImageFallbackState = rememberUpdatedState<(String) -> Unit> { host ->
         store.reportImgHost(host)
     }
-    val onScrollState = rememberUpdatedState<(Float, Boolean, Boolean) -> Unit> { progress, hidden, bottom ->
+    val onScrollState = rememberUpdatedState<(Float, Boolean, Boolean) -> Unit> { _, _, bottom ->
         if (!loadingEntry && !extracting) {
-            readProgress = progress
-            hideChrome = hidden
             atBottom = bottom
+        }
+    }
+    val onNativeScrollState = rememberUpdatedState<(Int, Int) -> Unit> { scrollY, oldScrollY ->
+        if (loadingEntry || extracting) return@rememberUpdatedState
+        val dyPx = scrollY - oldScrollY
+        if (dyPx == 0) return@rememberUpdatedState
+        val yDp = scrollY / density.density
+        val dyDp = dyPx / density.density
+        if (yDp < 28f) {
+            hideChrome = false
+            scrollAccumDyDp = 0f
+            return@rememberUpdatedState
+        }
+        if ((dyDp > 0f && scrollAccumDyDp < 0f) || (dyDp < 0f && scrollAccumDyDp > 0f)) {
+            scrollAccumDyDp = 0f
+        }
+        scrollAccumDyDp += dyDp
+        if (scrollAccumDyDp >= 16f) {
+            hideChrome = true
+            scrollAccumDyDp = 0f
+        } else if (scrollAccumDyDp <= -20f) {
+            hideChrome = false
+            scrollAccumDyDp = 0f
         }
     }
     val onBlocksReadyState = rememberUpdatedState<(String) -> Unit> { blocksJson ->
@@ -522,7 +545,7 @@ fun ArticleScreen(
             if (target != null) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 hideChrome = false
-                readProgress = 0f
+                scrollAccumDyDp = 0f
                 atBottom = false
                 activeEntryId = target
             } else {
@@ -533,7 +556,7 @@ fun ArticleScreen(
             if (target != null) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 hideChrome = false
-                readProgress = 0f
+                scrollAccumDyDp = 0f
                 atBottom = false
                 activeEntryId = target
             } else {
@@ -588,7 +611,7 @@ fun ArticleScreen(
     val currentModeRef = remember { mutableIntStateOf(mode) }
     currentModeRef.intValue = mode
 
-    LaunchedEffect(detail?.id, detail?.extractedHtml, mode, state.config.normalizedBase) {
+    LaunchedEffect(detail?.id, detail?.extractedHtml, mode, state.config.normalizedBase, webViewRef.value) {
         val d = detail ?: return@LaunchedEffect
         val wv = webViewRef.value ?: return@LaunchedEffect
         if (mode == 1 && d.extractedHtml.isNullOrBlank() && !extracting) {
@@ -617,8 +640,8 @@ fun ArticleScreen(
         }
         if (renderKey == lastLoadedKey) return@LaunchedEffect
         lastLoadedKey = renderKey
-        readProgress = 0f
         hideChrome = false
+        scrollAccumDyDp = 0f
         atBottom = false
         wv.scrollTo(0, 0)
 
@@ -698,6 +721,9 @@ fun ArticleScreen(
                     settings.displayZoomControls = false
                     settings.setSupportZoom(false)
                     attachRssBridge(this, bridge)
+                    setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                        onNativeScrollState.value(scrollY, oldScrollY)
+                    }
                     webChromeClient = object : WebChromeClient() {
                         override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                             if (view == null) {
@@ -773,11 +799,11 @@ fun ArticleScreen(
             }
         }
 
-        // Minimal auto-hiding top bar (Back + •••) + 2dp progress indicator
+        // Minimal auto-hiding top bar (Back + •••)
         AnimatedVisibility(
-            visible = !hideChrome || mode == 2,
-            enter = slideInVertically { -it } + fadeIn(),
-            exit = slideOutVertically { -it } + fadeOut(),
+            visible = !hideChrome,
+            enter = slideInVertically(animationSpec = tween(160)) { -it } + fadeIn(animationSpec = tween(140)),
+            exit = slideOutVertically(animationSpec = tween(160)) { -it } + fadeOut(animationSpec = tween(140)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Column(
@@ -809,20 +835,6 @@ fun ArticleScreen(
                         )
                     }
                 }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(if (isDark) Color(0x33FFFFFF) else Color(0x14000000)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(readProgress.coerceIn(0f, 1f))
-                            .background(orange),
-                    )
-                }
             }
         }
 
@@ -847,7 +859,7 @@ fun ArticleScreen(
                         contentColor = cs.onSurface,
                         onClick = {
                             hideChrome = false
-                            readProgress = 0f
+                            scrollAccumDyDp = 0f
                             atBottom = false
                             activeEntryId = prevId
                         },
@@ -869,7 +881,7 @@ fun ArticleScreen(
                         contentColor = cs.onSurface,
                         onClick = {
                             hideChrome = false
-                            readProgress = 0f
+                            scrollAccumDyDp = 0f
                             atBottom = false
                             activeEntryId = nextId
                         },

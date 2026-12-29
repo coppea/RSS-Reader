@@ -124,6 +124,7 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("window.__applyTranslation"))
         assertTrue(html.contains("window.__scrollByViewport"))
         assertTrue(html.contains("bridge.onScroll(progress, hidden, atBottom)"))
+        assertTrue(html.contains("var accumDy = 0;"))
         assertTrue(html.contains("scheduleReport(true)"))
         assertTrue(html.contains("data-tr-mode=\"original\""))
         assertTrue(html.contains("player.bilibili.com/player.html"))

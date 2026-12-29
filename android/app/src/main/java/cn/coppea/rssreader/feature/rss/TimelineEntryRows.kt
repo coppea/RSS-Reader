@@ -150,29 +150,52 @@ internal fun TimelineEntryRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            Text(
+                text = entry.title.ifBlank { "无标题" },
+                style = MochiTheme.textStyles.body.copy(
+                    fontWeight = if (entry.read) FontWeight.Normal else FontWeight.Bold,
+                ),
+                color = if (entry.read) cs.onSurfaceVariant else cs.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            if (entry.snippet.isNotBlank()) {
+                Text(
+                    text = entry.snippet,
+                    style = MochiTheme.textStyles.footnote,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 if (!entry.read) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(6.dp)
                             .clip(MochiCapsule)
                             .background(orange),
                     )
                 }
-                MochiPill(
+                Text(
                     text = feedLabel,
-                    tint = orange,
-                    maxWidth = 148.dp,
+                    style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.Medium),
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 148.dp),
                 )
                 if (relTime.isNotEmpty()) {
                     Text(
                         text = relTime,
                         style = MochiTheme.textStyles.footnote,
-                        color = cs.onSurfaceVariant,
+                        color = cs.onSurfaceVariant.copy(alpha = 0.72f),
                         maxLines = 1,
                     )
                 }
@@ -214,25 +237,6 @@ internal fun TimelineEntryRow(
                 }
             }
 
-            Text(
-                text = entry.title.ifBlank { "无标题" },
-                style = MochiTheme.textStyles.body.copy(
-                    fontWeight = if (entry.read) FontWeight.Normal else FontWeight.SemiBold,
-                ),
-                color = if (entry.read) cs.onSurfaceVariant else cs.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            if (entry.snippet.isNotBlank()) {
-                Text(
-                    text = entry.snippet,
-                    style = MochiTheme.textStyles.footnote,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
             if (showHiddenReason && entry.ruleHits.isNotEmpty()) {
                 val hitNames = entry.ruleHits
                     .mapNotNull { it.ruleName.takeIf(String::isNotBlank) }
@@ -263,7 +267,7 @@ internal fun TimelineEntryRow(
                     }
                 },
                 modifier = Modifier
-                    .padding(top = 4.dp)
+                    .padding(top = 2.dp)
                     .size(width = 76.dp, height = 58.dp)
                     .clip(thumbShape)
                     .background(surfaceVariantTint()),
