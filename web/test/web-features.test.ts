@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { READ_LATER_FEED_URL } from '@rss-reader/shared';
 import { parseHTML } from 'linkedom';
-import { api } from '../src/api.js';
+import { api, clearEntryCache, getCachedEntry, patchCachedEntry, setCachedEntry } from '../src/api.js';
 import { copyText, openExternalUrl, shareOrCopy } from '../src/clipboard.js';
 import { parseVideoUrl, transformArticleVideos } from '../src/video.js';
-import { annotateTranslatableHtml, applyTranslationsToContainer } from '../src/translate.js';
+import {
+  annotateTranslatableHtml,
+  applySingleTranslationToContainer,
+  applyTranslationsToContainer,
+  prepareArticleHtml
+} from '../src/translate.js';
 import {
   applyReaderPrefs,
   loadDefaultFilter,
@@ -492,5 +497,71 @@ describe('web api abort signal handling', () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+});
+
+describe('single-pass article html prep, incremental translation, and entry LRU cache', () => {
+  it('prepares videos, external links, lazy images, and translatable blocks in one pass', () => {
+    const { document } = installDomShim();
+    const raw =
+      '<p>Hello world article paragraph.</p>' +
+      '<p><a href="https://www.bilibili.com/video/BV1xx411c7mD">BV1xx411c7mD</a></p>' +
+      '<img src="https://img.example/1.jpg"><img src="https://img.example/2.jpg">';
+
+    const res = prepareArticleHtml(raw);
+    expect(res.html).toContain('player.bilibili.com');
+    expect(res.html).toContain('decoding="async"');
+    expect(res.html).toContain('loading="lazy"');
+    expect(res.blocks).toHaveLength(1);
+    expect(res.blocks[0].id).toBe('b0');
+
+    const container = document.createElement('div');
+    container.innerHTML = res.html;
+    applySingleTranslationToContainer(container, 'b0', '你好世界文章段落。', 'bilingual');
+    expect(container.dataset.trMode).toBe('bilingual');
+    expect(container.querySelector('[data-tr-id="b0"] .tr-text')?.textContent).toBe('你好世界文章段落。');
+  });
+
+  it('evicts oldest entry from LRU cache beyond 20 items and patches fields cleanly', () => {
+    clearEntryCache();
+    for (let i = 1; i <= 21; i++) {
+      setCachedEntry({
+        id: i,
+        feed_id: 1,
+        feed_title: 'Test',
+        feed_site_url: 'https://t.example/',
+        url: `https://t.example/${i}`,
+        title: `T${i}`,
+        author: null,
+        snippet: '',
+        published_at: i,
+        fetched_at: i,
+        updated_at: i,
+        read: false,
+        starred: false,
+        rule_state: 'normal',
+        labels: [],
+        rule_hits: [],
+        prefer_iframe: false,
+        skip_ai: false,
+        auto_summary: false,
+        auto_translate: false,
+        has_video: false,
+        thumbnail_url: null,
+        thumbnail_proxy_url: null,
+        thumbnail_host: null,
+        extraction_status: 'none',
+        feed_html: '<p>hi</p>',
+        extracted_html: null,
+        plain_text: 'hi',
+        extraction_error: null
+      });
+    }
+    expect(getCachedEntry(1)).toBeNull();
+    expect(getCachedEntry(2)?.title).toBe('T2');
+    patchCachedEntry(2, { read: true, starred: true });
+    expect(getCachedEntry(2)?.read).toBe(true);
+    expect(getCachedEntry(2)?.starred).toBe(true);
+    clearEntryCache();
   });
 });

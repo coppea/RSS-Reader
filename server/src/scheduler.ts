@@ -113,79 +113,128 @@ export async function fetchFeedById(
       VALUES (?, ?, ?, 'none', ?)
     `);
 
-    let added = 0;
-    let skipped = 0;
-    const autoExtractQueue: number[] = [];
-    const enabledRules = loadEnabledRules(db);
+    // 1. Deduplicate incoming batch by guid and skip entries already stored before spinning up worker sanitization
+    const seenBatchGuids = new Set<string>();
+    const uniqueItems = parsed.items.filter((item) => {
+      if (seenBatchGuids.has(item.guid)) return false;
+      seenBatchGuids.add(item.guid);
+      return true;
+    });
 
-    for (const item of parsed.items) {
-      const sanitized = await sanitizeFeedHtml(item.rawHtml, item.url || parsed.siteUrl || feed.url);
-      const snippet = makeSnippet(sanitized.plainText);
-      const media = computeEntryMediaMeta(sanitized.html, null);
-      const resInsert = insertEntry.run(
-        feed.id,
-        item.guid,
-        item.url,
-        item.title,
-        item.author,
-        snippet,
-        item.publishedAt,
-        now,
-        now,
-        item.contentHash,
-        media.hasVideo,
-        media.thumbnailRawUrl
-      );
-
-      if (Number(resInsert.changes) > 0) {
-        const entryId = Number(resInsert.lastInsertRowid);
-        insertContent.run(entryId, sanitized.html, sanitized.plainText, now);
-        syncEntryFts(db, entryId, item.title, sanitized.plainText);
-        const evalRes = applyRulesToEntry(db, entryId, enabledRules, { applySideEffects: true });
-        added += 1;
-        const shouldExtract =
-          (feed.fetch_fulltext_on_ingest === 1 || Boolean(evalRes?.actions.auto_extract)) &&
-          evalRes?.ruleState !== 'hidden';
-        if (shouldExtract) {
-          autoExtractQueue.push(entryId);
-        }
-      } else {
-        skipped += 1;
-      }
+    const existingGuids = new Set<string>();
+    const allGuids = uniqueItems.map((item) => item.guid);
+    for (let i = 0; i < allGuids.length; i += 400) {
+      const chunk = allGuids.slice(i, i + 400);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = db
+        .prepare(`SELECT guid FROM entries WHERE feed_id = ? AND guid IN (${placeholders})`)
+        .all(feed.id, ...chunk) as Array<{ guid: string }>;
+      for (const r of rows) existingGuids.add(r.guid);
     }
 
-    const shouldUpdateTitle = hasPlaceholderTitle && Boolean(parsed.title?.trim());
-    db.prepare(`
-      UPDATE feeds
-      SET title = ?,
-          site_url = ?,
-          icon_url = COALESCE(?, icon_url),
-          etag = ?,
-          last_modified = ?,
-          last_fetched_at = ?,
-          next_fetch_at = ?,
-          consecutive_failures = 0,
-          last_error = NULL
-      WHERE id = ?
-    `).run(
-      shouldUpdateTitle ? parsed.title : feed.title,
-      feed.site_url || parsed.siteUrl,
-      parsed.iconUrl,
-      etag,
-      lastModified,
-      now,
-      now + feed.poll_interval_sec * 1000,
-      feed.id
-    );
+    const newItems = uniqueItems.filter((item) => !existingGuids.has(item.guid));
+    let skipped = parsed.items.length - newItems.length;
 
-    if (autoExtractQueue.length > 0) {
-      for (const entryId of autoExtractQueue.slice(0, 5)) {
-        try {
-          await extractFullArticle(db, config, entryId);
-        } catch {
-          // Best-effort fulltext extraction on ingest
+    // 2. Sanitize ONLY genuinely new items using the reusable worker pool (bounded concurrency of 2)
+    const sanitizedResults: Array<{ html: string; plainText: string }> = new Array(newItems.length);
+    let sanIdx = 0;
+    const sanWorkers = Array.from({ length: Math.min(2, newItems.length) }, async () => {
+      while (sanIdx < newItems.length) {
+        const myIdx = sanIdx++;
+        const item = newItems[myIdx];
+        sanitizedResults[myIdx] = await sanitizeFeedHtml(item.rawHtml, item.url || parsed.siteUrl || feed.url);
+      }
+    });
+    await Promise.all(sanWorkers);
+
+    // 3. Persist new entries, contents, FTS, rules, and feed metadata in a single SQLite transaction
+    let added = 0;
+    const autoExtractQueue: number[] = [];
+    const enabledRules = loadEnabledRules(db);
+    const shouldUpdateTitle = hasPlaceholderTitle && Boolean(parsed.title?.trim());
+
+    db.exec('BEGIN');
+    try {
+      for (let i = 0; i < newItems.length; i++) {
+        const item = newItems[i];
+        const sanitized = sanitizedResults[i];
+        const snippet = makeSnippet(sanitized.plainText);
+        const media = computeEntryMediaMeta(sanitized.html, null);
+        const resInsert = insertEntry.run(
+          feed.id,
+          item.guid,
+          item.url,
+          item.title,
+          item.author,
+          snippet,
+          item.publishedAt,
+          now,
+          now,
+          item.contentHash,
+          media.hasVideo,
+          media.thumbnailRawUrl
+        );
+
+        if (Number(resInsert.changes) > 0) {
+          const entryId = Number(resInsert.lastInsertRowid);
+          insertContent.run(entryId, sanitized.html, sanitized.plainText, now);
+          syncEntryFts(db, entryId, item.title, sanitized.plainText);
+          const evalRes = applyRulesToEntry(db, entryId, enabledRules, { applySideEffects: true });
+          added += 1;
+          const shouldExtract =
+            (feed.fetch_fulltext_on_ingest === 1 || Boolean(evalRes?.actions.auto_extract)) &&
+            evalRes?.ruleState !== 'hidden';
+          if (shouldExtract) {
+            autoExtractQueue.push(entryId);
+          }
+        } else {
+          skipped += 1;
         }
       }
+
+      db.prepare(`
+        UPDATE feeds
+        SET title = ?,
+            site_url = ?,
+            icon_url = COALESCE(?, icon_url),
+            etag = ?,
+            last_modified = ?,
+            last_fetched_at = ?,
+            next_fetch_at = ?,
+            consecutive_failures = 0,
+            last_error = NULL
+        WHERE id = ?
+      `).run(
+        shouldUpdateTitle ? parsed.title : feed.title,
+        feed.site_url || parsed.siteUrl,
+        parsed.iconUrl,
+        etag,
+        lastModified,
+        now,
+        now + feed.poll_interval_sec * 1000,
+        feed.id
+      );
+
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    if (autoExtractQueue.length > 0) {
+      const toExtract = autoExtractQueue.slice(0, 5);
+      let exIdx = 0;
+      const exWorkers = Array.from({ length: Math.min(2, toExtract.length) }, async () => {
+        while (exIdx < toExtract.length) {
+          const entryId = toExtract[exIdx++];
+          try {
+            await extractFullArticle(db, config, entryId);
+          } catch {
+            // Best-effort fulltext extraction on ingest
+          }
+        }
+      });
+      await Promise.all(exWorkers);
     }
 
     return { feedId: feed.id, status: 'ok', added, skipped };

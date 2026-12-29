@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,48 +20,13 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.softTint
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.glow.mochiPressIndication
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.icons.rememberMochiLucideIcon
 import ui.feice.mochi.shape.MochiCapsule
-import ui.feice.mochi.shape.MochiSuperellipse
 import ui.feice.mochi.theme.LocalContentColor
 import ui.feice.mochi.theme.MochiTheme
-
-val MochiIconTileShape: Shape = MochiSuperellipse()
-
-@Composable
-fun MochiIconTile(
-    iconName: String,
-    tint: Color,
-    modifier: Modifier = Modifier,
-    fallbackIconName: String = "rss",
-    size: Dp = 38.dp,
-    iconSize: Dp = size * 0.5f,
-    containerColor: Color? = null,
-) {
-    val bg = containerColor ?: softTint(tint)
-    val resolvedVector = rememberMochiLucideIcon(iconName)
-    val safeName = if (resolvedVector != null) iconName else fallbackIconName
-
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(MochiIconTileShape)
-            .background(bg),
-        contentAlignment = Alignment.Center,
-    ) {
-        MochiLucideIcon(
-            name = safeName,
-            size = iconSize,
-            tint = tint,
-        )
-    }
-}
 
 @Composable
 fun MochiCompactSurface(

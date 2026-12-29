@@ -89,8 +89,10 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
@@ -270,6 +272,29 @@ fun ArticleScreen(
         )
     }
 
+    fun pushTranslationTitleToWebView(titleText: String?, targetMode: AiTranslateMode = translateMode) {
+        val wv = webViewRef.value ?: return
+        if (mode == 2) return
+        val titleArg = if (titleText != null) jsonCodec.encodeToString(titleText) else "null"
+        val modeArg = jsonCodec.encodeToString(targetMode.wire)
+        wv.evaluateJavascript(
+            "window.__applyTranslationTitle && window.__applyTranslationTitle($titleArg, $modeArg);",
+            null,
+        )
+    }
+
+    fun pushTranslationBlockToWebView(blockId: String, blockText: String, targetMode: AiTranslateMode = translateMode) {
+        val wv = webViewRef.value ?: return
+        if (mode == 2) return
+        val idArg = jsonCodec.encodeToString(blockId)
+        val textArg = jsonCodec.encodeToString(blockText)
+        val modeArg = jsonCodec.encodeToString(targetMode.wire)
+        wv.evaluateJavascript(
+            "window.__applyTranslationBlock && window.__applyTranslationBlock($idArg, $textArg, $modeArg);",
+            null,
+        )
+    }
+
     fun startSummary(force: Boolean) {
         val d = detail ?: return
         if (mode == 2) {
@@ -288,16 +313,21 @@ fun ArticleScreen(
                 sourceMode = sourceMode,
                 force = force,
                 onMeta = { meta ->
-                    summaryModel = meta.model
+                    scope.launch { summaryModel = meta.model }
                 },
                 onDelta = { delta ->
-                    buf.append(delta)
-                    summaryText = buf.toString()
+                    val nextText = synchronized(buf) {
+                        buf.append(delta)
+                        buf.toString()
+                    }
+                    scope.launch { summaryText = nextText }
                 },
                 onDone = { done ->
-                    summaryText = done.markdown
-                    summaryModel = done.model
-                    summaryCached = done.cached
+                    scope.launch {
+                        summaryText = done.markdown
+                        summaryModel = done.model
+                        summaryCached = done.cached
+                    }
                 },
             ).onFailure { err ->
                 if (err !is kotlinx.coroutines.CancellationException) {
@@ -340,29 +370,35 @@ fun ArticleScreen(
                 blocks = translatableBlocks,
                 force = force,
                 onStart = { start ->
-                    translateTotal = start.total
+                    scope.launch { translateTotal = start.total }
                 },
                 onTitle = { ev ->
-                    translatedTitle = ev.text
-                    translateDone = ev.done
-                    translateTotal = ev.total
-                    pushTranslationToWebView(translateMode, ev.text)
+                    scope.launch {
+                        translatedTitle = ev.text
+                        translateDone = ev.done
+                        translateTotal = ev.total
+                        pushTranslationTitleToWebView(ev.text, translateMode)
+                    }
                 },
                 onBlock = { ev ->
-                    translatedBlocks[ev.id] = ev.text
-                    translateDone = ev.done
-                    translateTotal = ev.total
-                    pushTranslationToWebView(translateMode)
+                    scope.launch {
+                        translatedBlocks[ev.id] = ev.text
+                        translateDone = ev.done
+                        translateTotal = ev.total
+                        pushTranslationBlockToWebView(ev.id, ev.text, translateMode)
+                    }
                 },
                 onDone = { done ->
-                    if (done.skippedSameLang) {
-                        toast.show("当前文章已是目标语言")
-                        translateMode = AiTranslateMode.ORIGINAL
-                    } else {
-                        if (done.title != null) translatedTitle = done.title
-                        translatedBlocks.clear()
-                        translatedBlocks.putAll(done.blocks)
-                        pushTranslationToWebView(translateMode)
+                    scope.launch {
+                        if (done.skippedSameLang) {
+                            toast.show("当前文章已是目标语言")
+                            translateMode = AiTranslateMode.ORIGINAL
+                        } else {
+                            if (done.title != null) translatedTitle = done.title
+                            translatedBlocks.clear()
+                            translatedBlocks.putAll(done.blocks)
+                            pushTranslationToWebView(translateMode)
+                        }
                     }
                 },
             ).onFailure { err ->
@@ -677,16 +713,18 @@ fun ArticleScreen(
             }
         } else {
             val htmlBody = if (mode == 1) d.extractedHtml.orEmpty() else d.feedHtml
-            val doc = ArticleHtmlBuilder.buildDocument(
-                entry = d,
-                bodyHtml = htmlBody,
-                serverBase = state.config.normalizedBase,
-                isDark = isDark,
-                fontSizeSp = state.prefs.fontSizeSp,
-                lineHeight = state.prefs.lineHeight,
-                topInsetDp = topContentInsetDp,
-                bottomInsetDp = bottomContentInsetDp,
-            )
+            val doc = withContext(Dispatchers.Default) {
+                ArticleHtmlBuilder.buildDocument(
+                    entry = d,
+                    bodyHtml = htmlBody,
+                    serverBase = state.config.normalizedBase,
+                    isDark = isDark,
+                    fontSizeSp = state.prefs.fontSizeSp,
+                    lineHeight = state.prefs.lineHeight,
+                    topInsetDp = topContentInsetDp,
+                    bottomInsetDp = bottomContentInsetDp,
+                )
+            }
             wv.loadDataWithBaseURL(
                 d.url.ifBlank { state.config.normalizedBase.ifBlank { "https://localhost/" } },
                 doc,

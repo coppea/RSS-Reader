@@ -89,7 +89,7 @@ fun TimelineScreen(
 
     LaunchedEffect(state.config.normalizedBase, state.config.apiToken) {
         if (state.config.isReady) {
-            store.loadInitial(forceFeeds = true)
+            store.ensureInitialLoaded()
         }
     }
 
@@ -124,34 +124,16 @@ fun TimelineScreen(
     val purple = appTone(AppTone.Purple)
 
     fun triggerSwipeAction(action: SwipeGestureAction, entry: EntrySummaryDto) {
-        when (action) {
-            SwipeGestureAction.TOGGLE_READ -> {
-                val targetRead = !entry.read
-                scope.launch {
-                    store.setEntryState(entry.id, read = targetRead)
-                        .onSuccess { toast.show(if (targetRead) "已标为已读" else "已标为未读") }
-                        .onFailure { toast.show("更新失败", subtitle = it.message) }
-                }
-            }
-            SwipeGestureAction.TOGGLE_STAR -> {
-                val targetStar = !entry.starred
-                scope.launch {
-                    store.setEntryState(entry.id, starred = targetStar)
-                        .onSuccess { toast.show(if (targetStar) "已加入星标" else "已取消星标") }
-                        .onFailure { toast.show("更新失败", subtitle = it.message) }
-                }
-            }
-            SwipeGestureAction.OPEN_BROWSER -> {
-                if (entry.url.isNotBlank()) {
-                    val ok = CustomTabsHelper.openUrl(context, entry.url, isDark, useCustomTabs = true)
-                    if (!ok) {
-                        clipboardHelper.copy("rss_url", entry.url)
-                        toast.show("未能打开浏览器，已复制链接")
-                    }
-                }
-            }
-            SwipeGestureAction.NONE -> Unit
-        }
+        triggerTimelineSwipeAction(
+            action = action,
+            entry = entry,
+            scope = scope,
+            store = store,
+            context = context,
+            isDark = isDark,
+            clipboardHelper = clipboardHelper,
+            toast = toast,
+        )
     }
 
     val selectedFilterIdx = PRIMARY_FILTERS.indexOf(state.filter).coerceAtLeast(0)
@@ -336,19 +318,13 @@ fun TimelineScreen(
                                     onTriggered = { triggerSwipeAction(leftActionType, entry) },
                                 ),
                                 modifier = Modifier
-                                    .onGloballyPositioned { coords ->
-                                        if (state.prefs.markReadOnScroll && !isCollapsed) {
-                                            val topY = coords.positionInRoot().y
-                                            val bottomY = topY + coords.size.height
-                                            scrollReadTracker.onRowPositioned(
-                                                entryId = entry.id,
-                                                unread = !entry.read,
-                                                topY = topY,
-                                                bottomY = bottomY,
-                                                topThresholdPx = topThresholdPx,
-                                            )
-                                        }
-                                    }
+                                    .optionalScrollReadTracking(
+                                        enabled = state.prefs.markReadOnScroll && !isCollapsed,
+                                        entryId = entry.id,
+                                        unread = !entry.read,
+                                        tracker = scrollReadTracker,
+                                        topThresholdPx = topThresholdPx,
+                                    )
                                     .onLongPressOverlay(entry.id) {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         actionEntry = entry

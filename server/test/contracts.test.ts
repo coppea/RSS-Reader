@@ -169,4 +169,40 @@ describe('api contract boundaries', () => {
     const body = await res.text();
     expect(body).toContain('event: error');
   });
+
+  it('compresses large JSON API responses with gzip and skips SSE compression', async () => {
+    const { app, db, headers, jsonHeaders } = createTestHarness();
+    const { feedId, normalId } = seedSampleEntries(db);
+
+    // Add enough entries so /api/timeline exceeds the 1024-byte compression threshold
+    const now = Date.now();
+    for (let i = 0; i < 15; i++) {
+      db.prepare(
+        "INSERT INTO entries (feed_id, guid, url, title, snippet, published_at, fetched_at, updated_at, content_hash, read) VALUES (?, ?, 'https://c.example/p', ?, ?, ?, ?, ?, 'h', ?)"
+      ).run(feedId, `bulk-${i}`, `批量压缩测试文章 ${i}`, '用于触发 gzip 压缩阈值的摘要文本内容。'.repeat(3), now - (i + 10) * 1000, now, now, i % 3 === 0 ? 1 : 0);
+    }
+
+    const tlRes = await app.request('/api/timeline?filter=all&limit=30', {
+      headers: { ...headers, 'Accept-Encoding': 'gzip' }
+    });
+    expect(tlRes.status).toBe(200);
+    expect(tlRes.headers.get('content-encoding')).toBe('gzip');
+    expect(tlRes.headers.get('vary')).toContain('Accept-Encoding');
+
+    // Verify GET /api/feeds LEFT JOIN aggregation matches exact total & unread counts
+    const feedsRes = await app.request('/api/feeds', { headers });
+    expect(feedsRes.status).toBe(200);
+    const feeds = (await feedsRes.json()) as Array<{ id: number; total_count: number; unread_count: number }>;
+    const target = feeds.find((f) => f.id === feedId)!;
+    expect(target.total_count).toBe(17);
+    expect(target.unread_count).toBe(12); // 2 initial + 10 unread bulk (i % 3 !== 0)
+
+    // SSE responses must never be gzip-buffered
+    const sseRes = await app.request(`/api/entries/${normalId}/ai/summary`, {
+      method: 'POST',
+      headers: { ...jsonHeaders, 'Accept-Encoding': 'gzip' },
+      body: JSON.stringify({ sourceMode: 'feed', force: true })
+    });
+    expect(sseRes.headers.get('content-encoding')).toBeNull();
+  });
 });

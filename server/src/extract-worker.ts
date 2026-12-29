@@ -99,6 +99,39 @@ function disableAutoplayInUrl(rawUrl: string | undefined): string {
   }
 }
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  '#39': "'"
+};
+
+function htmlToPlainText(html: string): string {
+  if (!html) return '';
+  return html
+    .replace(/<\/(?:p|div|li|h[1-6]|blockquote|tr|figcaption|td|th)\s*>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
+      const lower = entity.toLowerCase();
+      if (lower in HTML_ENTITY_MAP) return HTML_ENTITY_MAP[lower];
+      if (lower.startsWith('#x')) {
+        const code = parseInt(lower.slice(2), 16);
+        return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      }
+      if (lower.startsWith('#')) {
+        const code = parseInt(lower.slice(1), 10);
+        return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      }
+      return match;
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function sanitizeReaderHtml(dirtyHtml: string): { html: string; plainText: string } {
   const html = sanitizeHtml(dirtyHtml, {
     allowedTags: [
@@ -179,9 +212,7 @@ export function sanitizeReaderHtml(dirtyHtml: string): { html: string; plainText
     disallowedTagsMode: 'discard'
   });
 
-  const plainText = sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} })
-    .replace(/\s+/g, ' ')
-    .trim();
+  const plainText = htmlToPlainText(html);
 
   return { html, plainText };
 }
@@ -252,15 +283,20 @@ export async function runExtraction(task: ExtractTask): Promise<ExtractResult> {
 }
 
 if (parentPort) {
-  parentPort.on('message', async (task: ExtractTask) => {
+  parentPort.on('message', async (msg: ExtractTask | { taskId?: number; task?: ExtractTask }) => {
+    const isWrapped = msg && typeof msg === 'object' && 'task' in msg && msg.task;
+    const taskId = isWrapped ? msg.taskId : undefined;
+    const task = (isWrapped ? msg.task : msg) as ExtractTask;
     try {
       const res = await runExtraction(task);
-      parentPort!.postMessage({ ok: true, result: res });
+      parentPort!.postMessage(
+        taskId !== undefined ? { taskId, ok: true, result: res } : { ok: true, result: res }
+      );
     } catch (err) {
-      parentPort!.postMessage({
-        ok: false,
-        error: err instanceof Error ? err.message : String(err)
-      });
+      const error = err instanceof Error ? err.message : String(err);
+      parentPort!.postMessage(
+        taskId !== undefined ? { taskId, ok: false, error } : { ok: false, error }
+      );
     }
   });
 }

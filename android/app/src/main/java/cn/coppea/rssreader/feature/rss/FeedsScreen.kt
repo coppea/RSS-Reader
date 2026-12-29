@@ -192,12 +192,7 @@ fun FeedsScreen(
                 scope.launch {
                     store.refreshSingleFeed(feed.id)
                         .onSuccess { res ->
-                            val msg = when (res.status) {
-                                "error" -> res.error ?: "刷新失败"
-                                "not_modified" -> "暂无更新"
-                                else -> if (res.added > 0) "新增 ${res.added} 篇" else "已是最新"
-                            }
-                            toast.show(feedTitle, subtitle = msg)
+                            toast.show(feedTitle, subtitle = formatFeedRefreshResult(res))
                         }
                         .onFailure { toast.show("刷新失败", subtitle = it.message) }
                 }
@@ -580,12 +575,7 @@ fun FeedsScreen(
                                 scope.launch {
                                     store.refreshSingleFeed(target.id)
                                         .onSuccess { res ->
-                                            val msg = when (res.status) {
-                                                "error" -> res.error ?: "刷新失败"
-                                                "not_modified" -> "暂无更新"
-                                                else -> if (res.added > 0) "新增 ${res.added} 篇" else "已是最新"
-                                            }
-                                            toast.show(title, subtitle = msg)
+                                            toast.show(title, subtitle = formatFeedRefreshResult(res))
                                         }
                                         .onFailure { toast.show("刷新失败", subtitle = it.message) }
                                 }
@@ -709,25 +699,19 @@ fun FeedsScreen(
         onCreateRuleForFeed = onCreateRuleForFeed,
     )
 
-    MochiDialog(
+    ConfirmDeleteFeedDialog(
         visible = pendingDeleteFeed != null,
-        onDismissRequest = { pendingDeleteFeed = null },
-        title = "删除「${pendingDeleteFeed?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) }.orEmpty()}」？",
-        message = "该订阅源及其关联文章都会从服务端删除，无法恢复。",
-        actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
-                pendingDeleteFeed = null
-            },
-            MochiDialogAction("删除", MochiDialogActionRole.Destructive) {
-                val target = pendingDeleteFeed ?: return@MochiDialogAction
-                pendingDeleteFeed = null
-                scope.launch {
-                    store.deleteFeed(target.id)
-                        .onSuccess { toast.show("已删除订阅源") }
-                        .onFailure { toast.show("删除失败", subtitle = it.message) }
-                }
-            },
-        ),
+        feedDisplayName = pendingDeleteFeed?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) }.orEmpty(),
+        onDismiss = { pendingDeleteFeed = null },
+        onConfirm = {
+            val target = pendingDeleteFeed ?: return@ConfirmDeleteFeedDialog
+            pendingDeleteFeed = null
+            scope.launch {
+                store.deleteFeed(target.id)
+                    .onSuccess { toast.show("已删除订阅源") }
+                    .onFailure { toast.show("删除失败", subtitle = it.message) }
+            }
+        },
     )
 
     MochiDialog(

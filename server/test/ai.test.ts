@@ -4,7 +4,9 @@ import { openDatabase } from '../src/db.js';
 import { FeedScheduler } from '../src/scheduler.js';
 import { createApp } from '../src/app.js';
 import {
+  groupTranslateBlocks,
   isAlreadyTargetLang,
+  parseBatchTranslateOutput,
   parseModelChain,
   stripThinkTags,
   ThinkStreamFilter
@@ -117,6 +119,22 @@ describe('M3 AI helpers', () => {
     expect(isAlreadyTargetLang('이것은 한국어 테스트 문장입니다.', 'zh-CN')).toBe(false);
     expect(isAlreadyTargetLang('Hello world this is already written in English.', 'en')).toBe(true);
     expect(isAlreadyTargetLang('你好世界这是中文内容', 'en')).toBe(false);
+  });
+
+  it('groups translation blocks and parses numbered batch output with strict fallback', () => {
+    const blocks = [
+      { id: 'b0', text: 'First paragraph.' },
+      { id: 'b1', text: 'Second paragraph.' },
+      { id: 'b2', text: 'x'.repeat(1000) },
+      { id: 'b3', text: 'Final paragraph.' }
+    ];
+    const groups = groupTranslateBlocks(blocks, 6, 1600);
+    expect(groups.map((g) => g.map((b) => b.id))).toEqual([['b0', 'b1'], ['b2'], ['b3']]);
+
+    expect(parseBatchTranslateOutput('[1] 第一段。\n\n[2] 第二段。', 2)).toEqual(['第一段。', '第二段。']);
+    expect(parseBatchTranslateOutput('[1] 第一段只有一段。', 2)).toBeNull();
+    expect(parseBatchTranslateOutput('[2] 错序。\n[1] 错序。', 2)).toBeNull();
+    expect(parseBatchTranslateOutput('[1] \n[2] 第二段。', 2)).toBeNull();
   });
 });
 

@@ -62,14 +62,10 @@ export function FeedEditorModal({
         const res = await api.createFeed({
           url: trimmed,
           title: title.trim() || undefined,
-          group_name: group.trim() || '默认'
+          group_name: group.trim() || '默认',
+          fetch_fulltext_on_ingest: fetchFulltext,
+          use_proxy: useProxy
         });
-        if (fetchFulltext || useProxy) {
-          await api.updateFeed(res.feed.id, {
-            fetch_fulltext_on_ingest: fetchFulltext,
-            use_proxy: useProxy
-          });
-        }
         await onSaved();
         onClose();
         onToast(

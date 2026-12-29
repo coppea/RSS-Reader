@@ -8,6 +8,7 @@ import { createApp } from '../src/app.js';
 import {
   applyRewrites,
   evaluateEntry,
+  replayAllEntries,
   validateRuleDefinition,
   type EvaluableEntry
 } from '../src/rules.js';
@@ -251,5 +252,12 @@ describe('rules DB migration & API integration', () => {
     expect(restoredTl.items[0].title).toBe('【推广】测试文章');
     expect(restoredTl.items[0].prefer_iframe).toBe(false);
     expect(restoredTl.items[0].labels).toEqual([]);
+
+    const beforeUpdated = (db.prepare('SELECT updated_at FROM entries WHERE id = ?').get(e1) as { updated_at: number }).updated_at;
+    await new Promise((r) => setTimeout(r, 15));
+    const replay2 = replayAllEntries(db);
+    expect(replay2.processed).toBe(1);
+    const afterUpdated = (db.prepare('SELECT updated_at FROM entries WHERE id = ?').get(e1) as { updated_at: number }).updated_at;
+    expect(afterUpdated).toBe(beforeUpdated);
   });
 });

@@ -74,11 +74,19 @@ export type EntryViewMode = 'feed' | 'extracted' | 'iframe';
 const ENTRY_MODES_KEY = 'rss_reader_entry_modes_v1';
 const MAX_SAVED_ENTRY_MODES = 200;
 
+let entryModesCache: Array<[string, EntryViewMode]> | null = null;
+let entryModesStorageRef: Storage | null = null;
+
 function readEntryModesMap(): Array<[string, EntryViewMode]> {
   if (typeof localStorage === 'undefined') return [];
+  if (entryModesCache !== null && entryModesStorageRef === localStorage) return entryModesCache;
+  entryModesStorageRef = localStorage;
   try {
     const raw = localStorage.getItem(ENTRY_MODES_KEY);
-    if (!raw) return [];
+    if (!raw) {
+      entryModesCache = [];
+      return entryModesCache;
+    }
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const out: Array<[string, EntryViewMode]> = [];
     for (const [k, v] of Object.entries(parsed)) {
@@ -86,9 +94,11 @@ function readEntryModesMap(): Array<[string, EntryViewMode]> {
         out.push([k, v]);
       }
     }
-    return out;
+    entryModesCache = out;
+    return entryModesCache;
   } catch {
-    return [];
+    entryModesCache = [];
+    return entryModesCache;
   }
 }
 
@@ -105,6 +115,7 @@ export function saveEntryViewMode(entryId: number, mode: EntryViewMode): void {
     const entries = readEntryModesMap().filter(([k]) => k !== key);
     entries.push([key, mode]);
     const trimmed = entries.slice(-MAX_SAVED_ENTRY_MODES);
+    entryModesCache = trimmed;
     const obj: Record<string, EntryViewMode> = {};
     for (const [k, v] of trimmed) obj[k] = v;
     localStorage.setItem(ENTRY_MODES_KEY, JSON.stringify(obj));
@@ -138,11 +149,19 @@ export function saveDefaultFilter(filter: DefaultTimelineFilter): void {
 
 const FEED_MODES_KEY = 'rss_reader_feed_modes_v1';
 
+let feedModesCache: Record<string, EntryViewMode> | null = null;
+let feedModesStorageRef: Storage | null = null;
+
 function readFeedModesMap(): Record<string, EntryViewMode> {
   if (typeof localStorage === 'undefined') return {};
+  if (feedModesCache !== null && feedModesStorageRef === localStorage) return feedModesCache;
+  feedModesStorageRef = localStorage;
   try {
     const raw = localStorage.getItem(FEED_MODES_KEY);
-    if (!raw) return {};
+    if (!raw) {
+      feedModesCache = {};
+      return feedModesCache;
+    }
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const out: Record<string, EntryViewMode> = {};
     for (const [k, v] of Object.entries(parsed)) {
@@ -150,9 +169,11 @@ function readFeedModesMap(): Record<string, EntryViewMode> {
         out[k] = v;
       }
     }
-    return out;
+    feedModesCache = out;
+    return feedModesCache;
   } catch {
-    return {};
+    feedModesCache = {};
+    return feedModesCache;
   }
 }
 
@@ -163,13 +184,14 @@ export function loadFeedViewMode(feedId: number): EntryViewMode | null {
 export function saveFeedViewMode(feedId: number, mode: EntryViewMode | null): void {
   if (typeof localStorage === 'undefined') return;
   try {
-    const map = readFeedModesMap();
+    const map = { ...readFeedModesMap() };
     const key = String(feedId);
     if (mode === null) {
       delete map[key];
     } else {
       map[key] = mode;
     }
+    feedModesCache = map;
     localStorage.setItem(FEED_MODES_KEY, JSON.stringify(map));
   } catch {
     // ignore storage quota errors

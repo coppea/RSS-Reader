@@ -98,15 +98,6 @@ object BaseUrl {
 
     fun normalize(raw: String?): String = parse(raw).origin
 
-    fun errorText(raw: String?): String {
-        val result = parse(raw)
-        return if (result.code == BaseUrlErrorCode.EMPTY || result.code == BaseUrlErrorCode.NONE) {
-            ""
-        } else {
-            result.message
-        }
-    }
-
     fun classifyNetworkError(error: Throwable): String {
         if (error is SocketTimeoutException) return "请求超时"
         if (error is UnknownHostException || error is ConnectException || error is NoRouteToHostException) {

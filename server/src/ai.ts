@@ -222,6 +222,84 @@ export function buildTranslateMessages(text: string, targetLang: string, isTitle
   ];
 }
 
+export function groupTranslateBlocks<T extends { id: string; text: string }>(
+  blocks: T[],
+  maxItems = 6,
+  maxChars = 1600
+): T[][] {
+  const batches: T[][] = [];
+  let current: T[] = [];
+  let currentChars = 0;
+
+  for (const b of blocks) {
+    const len = b.text.length;
+    if (len > 900) {
+      if (current.length > 0) {
+        batches.push(current);
+        current = [];
+        currentChars = 0;
+      }
+      batches.push([b]);
+      continue;
+    }
+    if (current.length > 0 && (current.length >= maxItems || currentChars + len > maxChars)) {
+      batches.push(current);
+      current = [];
+      currentChars = 0;
+    }
+    current.push(b);
+    currentChars += len;
+  }
+
+  if (current.length > 0) {
+    batches.push(current);
+  }
+  return batches;
+}
+
+export function buildBatchTranslateMessages(
+  blocks: Array<{ text: string }>,
+  targetLang: string
+): ChatMessage[] {
+  const langName = getLangDisplayName(targetLang);
+  const numbered = blocks.map((b, i) => `[${i + 1}] ${b.text}`).join('\n\n');
+  return [
+    {
+      role: 'user',
+      content:
+        `请将以下编号段落逐条精准自然地翻译为${langName}。` +
+        `保留专有名词、代码标识符与品牌名；严格保留每段开头的 [1]、[2]… 编号并按原顺序输出，不要合并或遗漏编号，不要添加任何解释或额外内容。\n\n` +
+        numbered
+    }
+  ];
+}
+
+export function parseBatchTranslateOutput(raw: string, expectedCount: number): string[] | null {
+  if (expectedCount <= 0 || !raw.trim()) return null;
+  const text = raw.trim();
+  const markerRe = /^\s*\[(\d+)\]\s*/gm;
+  const markers: Array<{ num: number; start: number; end: number }> = [];
+  let match: RegExpExecArray | null;
+  while ((match = markerRe.exec(text)) !== null) {
+    markers.push({
+      num: Number(match[1]),
+      start: match.index,
+      end: match.index + match[0].length
+    });
+  }
+  if (markers.length !== expectedCount) return null;
+
+  const out: string[] = [];
+  for (let i = 0; i < markers.length; i++) {
+    if (markers[i].num !== i + 1) return null;
+    const segEnd = i + 1 < markers.length ? markers[i + 1].start : text.length;
+    const seg = text.slice(markers[i].end, segEnd).trim();
+    if (!seg) return null;
+    out.push(seg);
+  }
+  return out;
+}
+
 function getProviderLabelFromUrl(baseUrl: string): string {
   try {
     return new URL(baseUrl).hostname;

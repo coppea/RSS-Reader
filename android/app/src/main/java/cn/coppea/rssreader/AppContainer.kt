@@ -22,6 +22,9 @@ import coil.memory.MemoryCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,7 +65,7 @@ class AppContainer(context: Context) {
                 .maxSizeBytes(64L * 1024L * 1024L)
                 .build()
         }
-        .crossfade(true)
+        .crossfade(false)
         .build()
 
     val rssStore: RssStore = RssStore(
@@ -77,7 +80,9 @@ class AppContainer(context: Context) {
 
     init {
         val prefs = rssStore.state.value.prefs
-        SyncScheduler.schedule(appContext, prefs.bgSyncIntervalHours, prefs.offlineWifiOnly)
+        syncScope.launch {
+            SyncScheduler.schedule(appContext, prefs.bgSyncIntervalHours, prefs.offlineWifiOnly)
+        }
         registerNetworkCallback()
     }
 
@@ -91,8 +96,11 @@ class AppContainer(context: Context) {
                             syncScope.launch {
                                 val flushed = rssStore.flushPendingMutations()
                                 if (flushed > 0) {
-                                    rssStore.reloadFeeds()
-                                    rssStore.reloadTimeline(showSpinner = false)
+                                    coroutineScope {
+                                        val feedsDef = async { rssStore.reloadFeeds() }
+                                        val tlDef = async { rssStore.reloadTimeline(showSpinner = false) }
+                                        awaitAll(feedsDef, tlDef)
+                                    }
                                 }
                             }
                         }

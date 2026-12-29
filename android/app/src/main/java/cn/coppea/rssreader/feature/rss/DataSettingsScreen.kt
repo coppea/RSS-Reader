@@ -310,7 +310,7 @@ fun DataSettingsScreen(
                     store.purgeExpired()
                         .onSuccess { res ->
                             toast.show("已清理 ${res.deleted} 篇旧文章", subtitle = "剩余 ${res.remaining} 篇")
-                            store.loadRetention().onSuccess { retention = it }
+                            retention = store.state.value.retentionSummary
                         }
                         .onFailure { toast.show("清理失败", subtitle = it.message) }
                     purging = false

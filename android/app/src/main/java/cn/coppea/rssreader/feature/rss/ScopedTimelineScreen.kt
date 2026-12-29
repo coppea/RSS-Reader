@@ -259,34 +259,16 @@ fun ScopedTimelineScreen(
     }
 
     fun triggerSwipeAction(action: SwipeGestureAction, entry: EntrySummaryDto) {
-        when (action) {
-            SwipeGestureAction.TOGGLE_READ -> {
-                val targetRead = !entry.read
-                scope.launch {
-                    store.setEntryState(entry.id, read = targetRead)
-                        .onSuccess { toast.show(if (targetRead) "已标为已读" else "已标为未读") }
-                        .onFailure { toast.show("更新失败", subtitle = it.message) }
-                }
-            }
-            SwipeGestureAction.TOGGLE_STAR -> {
-                val targetStar = !entry.starred
-                scope.launch {
-                    store.setEntryState(entry.id, starred = targetStar)
-                        .onSuccess { toast.show(if (targetStar) "已加入星标" else "已取消星标") }
-                        .onFailure { toast.show("更新失败", subtitle = it.message) }
-                }
-            }
-            SwipeGestureAction.OPEN_BROWSER -> {
-                if (entry.url.isNotBlank()) {
-                    val ok = CustomTabsHelper.openUrl(context, entry.url, isDark, useCustomTabs = true)
-                    if (!ok) {
-                        clipboardHelper.copy("rss_url", entry.url)
-                        toast.show("未能打开浏览器，已复制链接")
-                    }
-                }
-            }
-            SwipeGestureAction.NONE -> Unit
-        }
+        triggerTimelineSwipeAction(
+            action = action,
+            entry = entry,
+            scope = scope,
+            store = store,
+            context = context,
+            isDark = isDark,
+            clipboardHelper = clipboardHelper,
+            toast = toast,
+        )
     }
 
     MochiPageMenuHost {
@@ -326,14 +308,9 @@ fun ScopedTimelineScreen(
                                 when (index) {
                                     0 -> editorSheet.show()
                                     1 -> scope.launch {
-                                        store.refreshSingleFeed(currentFeed.id)
+                                        store.refreshSingleFeed(currentFeed.id, reloadGlobalTimeline = false)
                                             .onSuccess { res ->
-                                                val msg = when (res.status) {
-                                                    "error" -> res.error ?: "刷新失败"
-                                                    "not_modified" -> "暂无更新"
-                                                    else -> if (res.added > 0) "新增 ${res.added} 篇" else "已是最新"
-                                                }
-                                                toast.show(screenTitle, subtitle = msg)
+                                                toast.show(screenTitle, subtitle = formatFeedRefreshResult(res))
                                                 loadPage(reset = true)
                                             }
                                             .onFailure { toast.show("刷新失败", subtitle = it.message) }
@@ -398,7 +375,7 @@ fun ScopedTimelineScreen(
                     store.reloadFeeds()
                     loadPage(reset = true)
                 } else {
-                    store.refreshScope(route.feedId)
+                    store.refreshScope(route.feedId, reloadGlobalTimeline = false)
                         .onSuccess { added ->
                             toast.show(if (added > 0) "拉取到 $added 篇新文章" else "已是最新")
                         }
@@ -531,19 +508,13 @@ fun ScopedTimelineScreen(
                                     onTriggered = { triggerSwipeAction(leftActionType, entry) },
                                 ),
                                 modifier = Modifier
-                                    .onGloballyPositioned { coords ->
-                                        if (state.prefs.markReadOnScroll && !isHiddenLocked && !isCollapsed) {
-                                            val topY = coords.positionInRoot().y
-                                            val bottomY = topY + coords.size.height
-                                            scrollReadTracker.onRowPositioned(
-                                                entryId = entry.id,
-                                                unread = !entry.read,
-                                                topY = topY,
-                                                bottomY = bottomY,
-                                                topThresholdPx = topThresholdPx,
-                                            )
-                                        }
-                                    }
+                                    .optionalScrollReadTracking(
+                                        enabled = state.prefs.markReadOnScroll && !isHiddenLocked && !isCollapsed,
+                                        entryId = entry.id,
+                                        unread = !entry.read,
+                                        tracker = scrollReadTracker,
+                                        topThresholdPx = topThresholdPx,
+                                    )
                                     .onLongPressOverlay(entry.id) {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         actionEntry = entry
@@ -658,27 +629,21 @@ fun ScopedTimelineScreen(
             onDeleted = onFeedDeleted,
         )
 
-        MochiDialog(
+        ConfirmDeleteFeedDialog(
             visible = confirmDeleteFeed,
-            onDismissRequest = { confirmDeleteFeed = false },
-            title = "删除「$screenTitle」？",
-            message = "该订阅源及其关联文章都会从服务端删除，无法恢复。",
-            actions = persistentListOf(
-                MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
-                    confirmDeleteFeed = false
-                },
-                MochiDialogAction("删除", MochiDialogActionRole.Destructive) {
-                    confirmDeleteFeed = false
-                    scope.launch {
-                        store.deleteFeed(currentFeed.id)
-                            .onSuccess {
-                                toast.show("已删除订阅源")
-                                onFeedDeleted()
-                            }
-                            .onFailure { toast.show("删除失败", subtitle = it.message) }
-                    }
-                },
-            ),
+            feedDisplayName = screenTitle,
+            onDismiss = { confirmDeleteFeed = false },
+            onConfirm = {
+                confirmDeleteFeed = false
+                scope.launch {
+                    store.deleteFeed(currentFeed.id)
+                        .onSuccess {
+                            toast.show("已删除订阅源")
+                            onFeedDeleted()
+                        }
+                        .onFailure { toast.show("删除失败", subtitle = it.message) }
+                }
+            },
         )
     }
 

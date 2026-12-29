@@ -96,6 +96,35 @@ async function request<T>(url: string, init: RequestInit = {}, timeoutMs = 20_00
   return (await res.json()) as T;
 }
 
+const ENTRY_CACHE_MAX = 20;
+const entryDetailCache = new Map<number, EntryDetail>();
+
+export function getCachedEntry(id: number): EntryDetail | null {
+  const hit = entryDetailCache.get(id);
+  if (!hit) return null;
+  entryDetailCache.delete(id);
+  entryDetailCache.set(id, hit);
+  return hit;
+}
+
+export function setCachedEntry(detail: EntryDetail): void {
+  entryDetailCache.delete(detail.id);
+  entryDetailCache.set(detail.id, detail);
+  if (entryDetailCache.size > ENTRY_CACHE_MAX) {
+    const oldest = entryDetailCache.keys().next().value;
+    if (oldest !== undefined) entryDetailCache.delete(oldest);
+  }
+}
+
+export function patchCachedEntry(id: number, patch: Partial<EntryDetail>): void {
+  const cur = entryDetailCache.get(id);
+  if (cur) entryDetailCache.set(id, { ...cur, ...patch });
+}
+
+export function clearEntryCache(): void {
+  entryDetailCache.clear();
+}
+
 export const api = {
   checkSession: () => request<{ authenticated: boolean }>('/api/session'),
   login: (token: string) =>
@@ -159,15 +188,18 @@ export const api = {
       60_000
     ),
 
-  getTimeline: (params: {
-    feedId?: number | null;
-    group?: string | null;
-    label?: string | null;
-    filter: EntryFilter;
-    q?: string;
-    cursor?: string | null;
-    limit?: number;
-  }) => {
+  getTimeline: (
+    params: {
+      feedId?: number | null;
+      group?: string | null;
+      label?: string | null;
+      filter: EntryFilter;
+      q?: string;
+      cursor?: string | null;
+      limit?: number;
+    },
+    signal?: AbortSignal
+  ) => {
     const qs = new URLSearchParams();
     qs.set('filter', params.filter);
     qs.set('limit', String(params.limit ?? 30));
@@ -176,7 +208,7 @@ export const api = {
     if (params.label && params.label.trim()) qs.set('label', params.label.trim());
     if (params.q && params.q.trim()) qs.set('q', params.q.trim());
     if (params.cursor) qs.set('cursor', params.cursor);
-    return request<TimelineResponse>(`/api/timeline?${qs.toString()}`);
+    return request<TimelineResponse>(`/api/timeline?${qs.toString()}`, { signal });
   },
 
   getEntry: (id: number, signal?: AbortSignal) =>

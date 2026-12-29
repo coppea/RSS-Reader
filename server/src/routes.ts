@@ -33,13 +33,16 @@ import {
   toPublicAiSettings
 } from './ai-settings.js';
 import {
+  buildBatchTranslateMessages,
   buildSummaryMessages,
   buildTranslateMessages,
   completeChatWithEndpoints,
   computeAiHash,
   getExactCachedAiResult,
   getLatestEntryAiCache,
+  groupTranslateBlocks,
   isAlreadyTargetLang,
+  parseBatchTranslateOutput,
   resolveSummaryEndpoint,
   resolveTranslateEndpoints,
   saveCachedAiResult,
@@ -315,9 +318,16 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
   app.get('/api/feeds', (c) => {
     const rows = db.prepare(`
       SELECT f.*,
-        (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id AND e.read = 0 AND e.rule_state != 'hidden') AS unread_count,
-        (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id) AS total_count
+        COALESCE(agg.unread_count, 0) AS unread_count,
+        COALESCE(agg.total_count, 0) AS total_count
       FROM feeds f
+      LEFT JOIN (
+        SELECT feed_id,
+               COUNT(*) AS total_count,
+               SUM(CASE WHEN read = 0 AND rule_state != 'hidden' THEN 1 ELSE 0 END) AS unread_count
+        FROM entries
+        GROUP BY feed_id
+      ) agg ON agg.feed_id = f.id
       ORDER BY f.group_name ASC, f.title ASC, f.id ASC
     `).all() as Record<string, unknown>[];
     return c.json(rows.map(mapFeedRow));
@@ -1236,10 +1246,14 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
           data: JSON.stringify({ total, skipped, lang, provider: endpoints[0].providerLabel, model: endpoints[0].models[0] })
         });
 
-        type Task = { kind: 'title'; text: string } | { kind: 'block'; id: string; text: string };
+        type Task =
+          | { kind: 'title'; text: string }
+          | { kind: 'batch'; items: Array<{ id: string; text: string }> };
         const tasks: Task[] = [];
         if (shouldTranslateTitle) tasks.push({ kind: 'title', text: rawTitle });
-        for (const b of pendingBlocks) tasks.push({ kind: 'block', id: b.id, text: b.text });
+        for (const batch of groupTranslateBlocks(pendingBlocks)) {
+          tasks.push({ kind: 'batch', items: batch });
+        }
 
         const translatedBlocks: Record<string, string> = {};
         let translatedTitle: string | null = null;
@@ -1250,49 +1264,115 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
         let lastError = '';
         let cursor = 0;
 
+        const translateSingleBlock = async (item: { id: string; text: string }) => {
+          try {
+            const res = await completeChatWithEndpoints(
+              endpoints,
+              buildTranslateMessages(item.text, lang, false),
+              { signal: abortController.signal, timeoutMs: 25_000, maxTokens: 2048, temperature: 0 }
+            );
+            if (abortController.signal.aborted) return;
+            usedProvider = res.provider;
+            usedModel = res.model;
+            successCount += 1;
+            doneCount += 1;
+            translatedBlocks[item.id] = res.text;
+            await stream.writeSSE({
+              event: 'block',
+              data: JSON.stringify({ id: item.id, text: res.text, done: doneCount, total })
+            });
+          } catch (err) {
+            if (abortController.signal.aborted) return;
+            doneCount += 1;
+            lastError = err instanceof Error ? err.message : String(err);
+            await stream.writeSSE({
+              event: 'block_error',
+              data: JSON.stringify({
+                id: item.id,
+                error: lastError,
+                done: doneCount,
+                total
+              })
+            });
+          }
+        };
+
         const concurrency = Math.min(3, tasks.length);
         const workers = Array.from({ length: concurrency }, async () => {
           while (!abortController.signal.aborted) {
             const idx = cursor++;
             if (idx >= tasks.length) break;
             const task = tasks[idx];
-            try {
-              const res = await completeChatWithEndpoints(
-                endpoints,
-                buildTranslateMessages(task.text, lang, task.kind === 'title'),
-                { signal: abortController.signal, timeoutMs: 25_000, maxTokens: 2048, temperature: 0 }
-              );
-              if (abortController.signal.aborted) return;
-              usedProvider = res.provider;
-              usedModel = res.model;
-              successCount += 1;
-              doneCount += 1;
-              if (task.kind === 'title') {
+            if (task.kind === 'title') {
+              try {
+                const res = await completeChatWithEndpoints(
+                  endpoints,
+                  buildTranslateMessages(task.text, lang, true),
+                  { signal: abortController.signal, timeoutMs: 25_000, maxTokens: 2048, temperature: 0 }
+                );
+                if (abortController.signal.aborted) return;
+                usedProvider = res.provider;
+                usedModel = res.model;
+                successCount += 1;
+                doneCount += 1;
                 translatedTitle = res.text;
                 await stream.writeSSE({
                   event: 'title',
                   data: JSON.stringify({ text: res.text, done: doneCount, total })
                 });
-              } else {
-                translatedBlocks[task.id] = res.text;
+              } catch (err) {
+                if (abortController.signal.aborted) return;
+                doneCount += 1;
+                lastError = err instanceof Error ? err.message : String(err);
                 await stream.writeSSE({
-                  event: 'block',
-                  data: JSON.stringify({ id: task.id, text: res.text, done: doneCount, total })
+                  event: 'block_error',
+                  data: JSON.stringify({
+                    id: '__title__',
+                    error: lastError,
+                    done: doneCount,
+                    total
+                  })
                 });
               }
-            } catch (err) {
-              if (abortController.signal.aborted) return;
-              doneCount += 1;
-              lastError = err instanceof Error ? err.message : String(err);
-              await stream.writeSSE({
-                event: 'block_error',
-                data: JSON.stringify({
-                  id: task.kind === 'block' ? task.id : '__title__',
-                  error: lastError,
-                  done: doneCount,
-                  total
-                })
-              });
+            } else if (task.items.length === 1) {
+              await translateSingleBlock(task.items[0]);
+            } else {
+              // Attempt batched translation; fall back losslessly per-block on format mismatch or error
+              let parsedBatch: string[] | null = null;
+              try {
+                const res = await completeChatWithEndpoints(
+                  endpoints,
+                  buildBatchTranslateMessages(task.items, lang),
+                  { signal: abortController.signal, timeoutMs: 35_000, maxTokens: 3072, temperature: 0 }
+                );
+                if (abortController.signal.aborted) return;
+                parsedBatch = parseBatchTranslateOutput(res.text, task.items.length);
+                if (parsedBatch) {
+                  usedProvider = res.provider;
+                  usedModel = res.model;
+                }
+              } catch {
+                parsedBatch = null;
+              }
+
+              if (parsedBatch) {
+                for (let i = 0; i < task.items.length; i++) {
+                  const item = task.items[i];
+                  const text = parsedBatch[i];
+                  successCount += 1;
+                  doneCount += 1;
+                  translatedBlocks[item.id] = text;
+                  await stream.writeSSE({
+                    event: 'block',
+                    data: JSON.stringify({ id: item.id, text, done: doneCount, total })
+                  });
+                }
+              } else {
+                for (const item of task.items) {
+                  if (abortController.signal.aborted) return;
+                  await translateSingleBlock(item);
+                }
+              }
             }
           }
         });

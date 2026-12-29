@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { openDatabase } from '../src/db.js';
 import { isPrivateIp } from '../src/ssrf.js';
-import { signImageUrl, verifyImageSignature } from '../src/img-proxy.js';
+import { reportHostNeedsProxy, shouldProxyHost, signImageUrl, verifyImageSignature } from '../src/img-proxy.js';
 import { parseOpml } from '../src/opml.js';
 
 describe('ssrf / img-proxy / opml', () => {
@@ -50,5 +51,22 @@ describe('ssrf / img-proxy / opml', () => {
     expect(feeds[0].groupName).toBe('科技');
     expect(feeds[0].siteUrl).toBe('https://www.iplaysoft.com/');
     expect(feeds[1].groupName).toBe('默认');
+  });
+
+  it('caches img_host_policies per db instance and isolates independent databases', () => {
+    const db1 = openDatabase(':memory:');
+    const db2 = openDatabase(':memory:');
+    try {
+      expect(shouldProxyHost(db1, 'assets.bohaishibei.com')).toBe(true);
+      expect(shouldProxyHost(db1, 'cdn.custom-test.example')).toBe(false);
+      expect(shouldProxyHost(db2, 'cdn.custom-test.example')).toBe(false);
+
+      reportHostNeedsProxy(db1, 'cdn.custom-test.example');
+      expect(shouldProxyHost(db1, 'cdn.custom-test.example')).toBe(true);
+      expect(shouldProxyHost(db2, 'cdn.custom-test.example')).toBe(false);
+    } finally {
+      db1.close();
+      db2.close();
+    }
   });
 });

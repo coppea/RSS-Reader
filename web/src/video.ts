@@ -189,12 +189,7 @@ function isUrlLikeText(text: string): boolean {
   return /^https?:\/\//i.test(t) || t.length === 0;
 }
 
-export function transformArticleVideos(html: string): { html: string; videos: DetectedVideo[] } {
-  if (!html) return { html: '', videos: [] };
-  if (typeof DOMParser === 'undefined') return { html, videos: [] };
-
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(`<!doctype html><html><body>${html}</body></html>`, 'text/html');
+export function transformVideosInDocument(doc: Document): DetectedVideo[] {
   const videos: DetectedVideo[] = [];
   const seenEmbedUrls = new Set<string>();
 
@@ -206,7 +201,7 @@ export function transformArticleVideos(html: string): { html: string; videos: De
     return v;
   };
 
-  // 1. Replace whitelisted <iframe> players with click-to-play facade cards
+  // 1. Replace whitelisted <iframe> players with normalized inline embeds
   const iframes = Array.from(doc.querySelectorAll('iframe'));
   for (const iframe of iframes) {
     const src = iframe.getAttribute('src') || '';
@@ -271,5 +266,15 @@ export function transformArticleVideos(html: string): { html: string; videos: De
     }
   }
 
+  return videos;
+}
+
+export function transformArticleVideos(html: string): { html: string; videos: DetectedVideo[] } {
+  if (!html) return { html: '', videos: [] };
+  if (typeof DOMParser === 'undefined') return { html, videos: [] };
+
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(`<!doctype html><html><body>${html}</body></html>`, 'text/html');
+  const videos = transformVideosInDocument(doc);
   return { html: doc.body.innerHTML, videos };
 }

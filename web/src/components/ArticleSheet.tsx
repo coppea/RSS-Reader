@@ -7,7 +7,14 @@ import type {
   EntryDetail,
   Feed
 } from '@rss-reader/shared';
-import { api, formatRelativeTime, streamPostSse } from '../api';
+import {
+  api,
+  formatRelativeTime,
+  getCachedEntry,
+  patchCachedEntry,
+  setCachedEntry,
+  streamPostSse
+} from '../api';
 import { copyText, openExternalUrl, shareOrCopy } from '../clipboard';
 import {
   loadEntryViewMode,
@@ -16,8 +23,11 @@ import {
   saveEntryViewMode,
   saveFeedViewMode
 } from '../prefs';
-import { annotateTranslatableHtml, applyTranslationsToContainer } from '../translate';
-import { transformArticleVideos } from '../video';
+import {
+  applySingleTranslationToContainer,
+  applyTranslationsToContainer,
+  prepareArticleHtml
+} from '../translate';
 import {
   IconArrowUp,
   IconBack,
@@ -165,11 +175,16 @@ export function ArticleSheet({
   const [trMode, setTrMode] = useState<AiTranslateMode>('original');
   const [trTitle, setTrTitle] = useState<string | null>(null);
   const [trBlocks, setTrBlocks] = useState<Record<string, string>>({});
-  const [trMeta, setTrMeta] = useState<{ provider: string; model: string; cached: boolean } | null>(null);
   const [trLoading, setTrLoading] = useState(false);
   const [trProgress, setTrProgress] = useState<{ done: number; total: number } | null>(null);
   const trAbortRef = useRef<AbortController | null>(null);
+  const trBlocksRef = useRef<Record<string, string>>({});
+  const trModeRef = useRef<AiTranslateMode>('original');
   const autoTriggeredRef = useRef<string>('');
+  const summaryRafRef = useRef<number | null>(null);
+
+  trBlocksRef.current = trBlocks;
+  trModeRef.current = trMode;
 
   const contentRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -191,6 +206,10 @@ export function ArticleSheet({
       summaryAbortRef.current.abort();
       summaryAbortRef.current = null;
     }
+    if (summaryRafRef.current !== null) {
+      cancelAnimationFrame(summaryRafRef.current);
+      summaryRafRef.current = null;
+    }
     if (trAbortRef.current) {
       trAbortRef.current.abort();
       trAbortRef.current = null;
@@ -210,7 +229,7 @@ export function ArticleSheet({
     setTrMode('original');
     setTrTitle(null);
     setTrBlocks({});
-    setTrMeta(null);
+    trBlocksRef.current = {};
     setLightbox(null);
     setHubSheetOpen(false);
     autoTriggeredRef.current = '';
@@ -321,34 +340,51 @@ export function ArticleSheet({
   useEffect(() => {
     if (!open || !entryId) return;
     const ctrl = new AbortController();
-    setLoading(true);
     setError(null);
-    setDetail(null);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
+
+    const applyEntry = (data: EntryDetail) => {
+      setDetail(data);
+      const feedDefaultMode = loadFeedViewMode(data.feed_id);
+      setRememberFeedDefault(feedDefaultMode !== null);
+      const feedCfg = feeds.find((f) => f.id === data.feed_id);
+      setViewMode(
+        resolveInitialViewMode({
+          preferIframe: Boolean(data.prefer_iframe),
+          hasUrl: Boolean(data.url),
+          hasExtractedHtml: Boolean(data.extracted_html),
+          feedFetchFulltext: Boolean(feedCfg?.fetch_fulltext_on_ingest),
+          savedMode: loadEntryViewMode(data.id),
+          feedDefaultMode
+        })
+      );
+      if (!data.read) {
+        void api.updateEntryState(data.id, { read: true }).then(() => {
+          if (ctrl.signal.aborted) return;
+          patchCachedEntry(data.id, { read: true });
+          setDetail((prev) => (prev && prev.id === data.id ? { ...prev, read: true } : prev));
+          onStateChange(data.id, { read: true }, data.feed_id);
+        }).catch(() => undefined);
+      }
+    };
+
+    const cached = getCachedEntry(entryId);
+    if (cached) {
+      setLoading(false);
+      applyEntry(cached);
+      return () => {
+        ctrl.abort();
+      };
+    }
+
+    setLoading(true);
+    setDetail(null);
 
     api.getEntry(entryId, ctrl.signal)
       .then((data) => {
         if (ctrl.signal.aborted) return;
-        setDetail(data);
-        setRememberFeedDefault(loadFeedViewMode(data.feed_id) !== null);
-        const feedCfg = feeds.find((f) => f.id === data.feed_id);
-        setViewMode(
-          resolveInitialViewMode({
-            preferIframe: Boolean(data.prefer_iframe),
-            hasUrl: Boolean(data.url),
-            hasExtractedHtml: Boolean(data.extracted_html),
-            feedFetchFulltext: Boolean(feedCfg?.fetch_fulltext_on_ingest),
-            savedMode: loadEntryViewMode(data.id),
-            feedDefaultMode: loadFeedViewMode(data.feed_id)
-          })
-        );
-        if (!data.read) {
-          void api.updateEntryState(data.id, { read: true }).then(() => {
-            if (ctrl.signal.aborted) return;
-            setDetail((prev) => (prev && prev.id === data.id ? { ...prev, read: true } : prev));
-            onStateChange(data.id, { read: true }, data.feed_id);
-          }).catch(() => undefined);
-        }
+        setCachedEntry(data);
+        applyEntry(data);
       })
       .catch((err) => {
         if (!ctrl.signal.aborted) setError(err instanceof Error ? err.message : '加载失败');
@@ -393,14 +429,9 @@ export function ArticleSheet({
       : detail.feed_html
     : '';
 
-  const { html: videoHtml } = useMemo(
-    () => (viewMode === 'iframe' ? { html: '', videos: [] } : transformArticleVideos(activeHtml)),
-    [activeHtml, viewMode]
-  );
-
   const { html: renderedHtml, blocks: translatableBlocks } = useMemo(
-    () => (viewMode === 'iframe' ? { html: '', blocks: [] } : annotateTranslatableHtml(videoHtml)),
-    [videoHtml, viewMode]
+    () => (viewMode === 'iframe' ? { html: '', blocks: [] } : prepareArticleHtml(activeHtml)),
+    [activeHtml, viewMode]
   );
 
   const sourceMode: 'feed' | 'extracted' = viewMode === 'extracted' && detail?.extracted_html ? 'extracted' : 'feed';
@@ -427,9 +458,18 @@ export function ArticleSheet({
               const d = raw as { text?: string };
               if (d?.text) {
                 acc += d.text;
-                setSummaryText(acc);
+                if (summaryRafRef.current === null) {
+                  summaryRafRef.current = requestAnimationFrame(() => {
+                    summaryRafRef.current = null;
+                    if (!ctrl.signal.aborted) setSummaryText(acc);
+                  });
+                }
               }
             } else if (event === 'done') {
+              if (summaryRafRef.current !== null) {
+                cancelAnimationFrame(summaryRafRef.current);
+                summaryRafRef.current = null;
+              }
               const payload = raw as AiSummaryPayload;
               setSummary(payload);
               setSummaryText(payload.markdown);
@@ -471,10 +511,12 @@ export function ArticleSheet({
       if (force) {
         setTrTitle(null);
         setTrBlocks({});
+        trBlocksRef.current = {};
       }
       setTrMode(defaultTranslateDisplay);
+      trModeRef.current = defaultTranslateDisplay;
 
-      let localBlocks: Record<string, string> = force ? {} : { ...trBlocks };
+      const localBlocks: Record<string, string> = force ? {} : { ...trBlocksRef.current };
       try {
         await streamPostSse(
           `/api/entries/${detail.id}/ai/translate`,
@@ -487,19 +529,18 @@ export function ArticleSheet({
           (event, raw) => {
             if (ctrl.signal.aborted) return;
             if (event === 'start') {
-              const s = raw as { total: number; provider?: string; model?: string };
+              const s = raw as { total: number };
               setTrProgress({ done: 0, total: s.total });
-              if (s.provider && s.model) {
-                setTrMeta({ provider: s.provider, model: s.model, cached: false });
-              }
             } else if (event === 'title') {
               const t = raw as { text: string; done: number; total: number };
               setTrTitle(t.text);
               setTrProgress({ done: t.done, total: t.total });
             } else if (event === 'block') {
               const b = raw as { id: string; text: string; done: number; total: number };
-              localBlocks = { ...localBlocks, [b.id]: b.text };
-              setTrBlocks(localBlocks);
+              localBlocks[b.id] = b.text;
+              trBlocksRef.current = localBlocks;
+              // O(1) targeted DOM update without re-walking all paragraphs or re-rendering ArticleSheet
+              applySingleTranslationToContainer(contentRef.current, b.id, b.text, trModeRef.current);
               setTrProgress({ done: b.done, total: b.total });
             } else if (event === 'block_error') {
               const b = raw as { done: number; total: number };
@@ -511,12 +552,8 @@ export function ArticleSheet({
                 onToast('检测到已是目标语言，已跳过（如需重译请点↻）');
               } else {
                 setTrTitle(payload.title);
+                trBlocksRef.current = payload.blocks;
                 setTrBlocks(payload.blocks);
-                setTrMeta({
-                  provider: payload.provider,
-                  model: payload.model,
-                  cached: payload.cached
-                });
                 if (payload.cached) onToast('已加载缓存译文');
               }
             } else if (event === 'error') {
@@ -540,7 +577,7 @@ export function ArticleSheet({
         }
       }
     },
-    [detail, viewMode, sourceMode, translatableBlocks, defaultTranslateDisplay, onToast, trBlocks]
+    [detail, viewMode, sourceMode, translatableBlocks, defaultTranslateDisplay, onToast]
   );
 
   // Load cached AI summary & translation when opening an article (and lazy-run rule actions)
@@ -560,12 +597,8 @@ export function ArticleSheet({
         }
         if (cache.translation) {
           setTrTitle(cache.translation.title);
+          trBlocksRef.current = cache.translation.blocks;
           setTrBlocks(cache.translation.blocks);
-          setTrMeta({
-            provider: cache.translation.provider,
-            model: cache.translation.model,
-            cached: true
-          });
           if (detail.auto_translate && !detail.skip_ai) {
             setTrMode(defaultTranslateDisplay);
           }
@@ -592,9 +625,9 @@ export function ArticleSheet({
     applyTranslationsToContainer(contentRef.current, trBlocks, trMode);
   }, [renderedHtml, trBlocks, trMode, viewMode]);
 
-  async function handleSelectExtracted() {
+  async function triggerExtraction(force: boolean) {
     if (!detail || extracting) return;
-    if (detail.extracted_html) {
+    if (!force && detail.extracted_html) {
       saveEntryViewMode(detail.id, 'extracted');
       if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'extracted');
       setViewMode('extracted');
@@ -604,26 +637,23 @@ export function ArticleSheet({
     try {
       const res = await api.extractEntry(detail.id);
       if (res.status === 'ok' && res.extracted_html) {
-        setDetail((prev) =>
-          prev
-            ? {
-                ...prev,
-                extracted_html: res.extracted_html,
-                plain_text: res.plain_text,
-                extraction_status: 'ok',
-                extraction_error: null
-              }
-            : prev
-        );
+        const patch = {
+          extracted_html: res.extracted_html,
+          plain_text: res.plain_text,
+          extraction_status: 'ok' as const,
+          extraction_error: null
+        };
+        patchCachedEntry(detail.id, patch);
+        setDetail((prev) => (prev ? { ...prev, ...patch } : prev));
         saveEntryViewMode(detail.id, 'extracted');
         if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'extracted');
         setViewMode('extracted');
-        onToast(`全文抽取成功（${res.method}）`);
+        onToast(force ? '已更新全文' : `全文抽取成功（${res.method}）`);
       } else {
-        setDetail((prev) =>
-          prev ? { ...prev, extraction_status: 'failed', extraction_error: res.error } : prev
-        );
-        onToast(`抽取失败，已保留 Feed 原文${res.error ? `：${res.error}` : ''}`);
+        const patch = { extraction_status: 'failed' as const, extraction_error: res.error };
+        patchCachedEntry(detail.id, patch);
+        setDetail((prev) => (prev ? { ...prev, ...patch } : prev));
+        onToast(`${force ? '抽取失败' : '抽取失败，已保留 Feed 原文'}${res.error ? `：${res.error}` : ''}`);
       }
     } catch (err) {
       onToast(err instanceof Error ? err.message : '抽取请求失败');
@@ -632,39 +662,8 @@ export function ArticleSheet({
     }
   }
 
-  async function handleForceExtract() {
-    if (!detail || extracting) return;
-    setExtracting(true);
-    try {
-      const res = await api.extractEntry(detail.id);
-      if (res.status === 'ok' && res.extracted_html) {
-        setDetail((prev) =>
-          prev
-            ? {
-                ...prev,
-                extracted_html: res.extracted_html,
-                plain_text: res.plain_text,
-                extraction_status: 'ok',
-                extraction_error: null
-              }
-            : prev
-        );
-        saveEntryViewMode(detail.id, 'extracted');
-        if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'extracted');
-        setViewMode('extracted');
-        onToast('已更新全文');
-      } else {
-        setDetail((prev) =>
-          prev ? { ...prev, extraction_status: 'failed', extraction_error: res.error } : prev
-        );
-        onToast(`抽取失败${res.error ? `：${res.error}` : ''}`);
-      }
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : '抽取请求失败');
-    } finally {
-      setExtracting(false);
-    }
-  }
+  const handleSelectExtracted = () => triggerExtraction(false);
+  const handleForceExtract = () => triggerExtraction(true);
 
   const handleOpenOriginal = useCallback(() => {
     if (!detail?.url) return;
@@ -773,12 +772,14 @@ export function ArticleSheet({
   async function handleToggleStar() {
     if (!detail) return;
     const next = !detail.starred;
+    patchCachedEntry(detail.id, { starred: next });
     setDetail({ ...detail, starred: next });
     onStateChange(detail.id, { starred: next }, detail.feed_id);
     try {
       await api.updateEntryState(detail.id, { starred: next });
       onToast(next ? '已加星标' : '已取消星标');
     } catch {
+      patchCachedEntry(detail.id, { starred: !next });
       setDetail({ ...detail, starred: !next });
       onStateChange(detail.id, { starred: !next }, detail.feed_id);
       onToast('操作失败');
@@ -788,12 +789,14 @@ export function ArticleSheet({
   async function handleToggleRead() {
     if (!detail) return;
     const next = !detail.read;
+    patchCachedEntry(detail.id, { read: next });
     setDetail({ ...detail, read: next });
     onStateChange(detail.id, { read: next }, detail.feed_id);
     try {
       await api.updateEntryState(detail.id, { read: next });
       onToast(next ? '已标为已读' : '已标为未读');
     } catch {
+      patchCachedEntry(detail.id, { read: !next });
       setDetail({ ...detail, read: !next });
       onStateChange(detail.id, { read: !next }, detail.feed_id);
       onToast('操作失败');

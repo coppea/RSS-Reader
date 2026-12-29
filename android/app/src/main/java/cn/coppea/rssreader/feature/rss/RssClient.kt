@@ -4,6 +4,8 @@ import cn.coppea.rssreader.core.network.BaseUrl
 import cn.coppea.rssreader.core.network.SseParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -37,13 +39,19 @@ class RssClient(
     suspend fun checkConnection(base: String, token: String): Result<ConnectionCheckResult> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val health = executeJson<HealthResponseDto>(
-                    Request.Builder().url("$base/api/health").get().build(),
-                )
-                val session = executeJson<SessionResponseDto>(
-                    authRequest("$base/api/session", token).get().build(),
-                )
-                ConnectionCheckResult(health = health, authenticated = session.authenticated)
+                coroutineScope {
+                    val healthDef = async {
+                        executeJson<HealthResponseDto>(
+                            Request.Builder().url("$base/api/health").get().build(),
+                        )
+                    }
+                    val sessionDef = async {
+                        executeJson<SessionResponseDto>(
+                            authRequest("$base/api/session", token).get().build(),
+                        )
+                    }
+                    ConnectionCheckResult(health = healthDef.await(), authenticated = sessionDef.await().authenticated)
+                }
             }
         }
 
@@ -762,22 +770,29 @@ class RssClient(
         return apiMsg ?: fallback
     }
 
-    private fun executeRaw(request: Request): String {
-        val response = try {
-            httpClient.newCall(request).execute()
-        } catch (e: IOException) {
-            throw IOException(BaseUrl.classifyNetworkError(e), e)
-        }
-        response.use { res ->
-            val raw = res.body?.string().orEmpty()
-            if (!res.isSuccessful) {
-                throw HttpStatusException(res.code, parseErrorMessage(res.code, raw))
+    private suspend fun executeRaw(request: Request): String {
+        val parentJob = coroutineContext[Job]
+        val call = httpClient.newCall(request)
+        val cancelHandle = parentJob?.invokeOnCompletion { if (it != null) call.cancel() }
+        return try {
+            val response = try {
+                call.execute()
+            } catch (e: IOException) {
+                throw IOException(BaseUrl.classifyNetworkError(e), e)
             }
-            return raw
+            response.use { res ->
+                val raw = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    throw HttpStatusException(res.code, parseErrorMessage(res.code, raw))
+                }
+                raw
+            }
+        } finally {
+            cancelHandle?.dispose()
         }
     }
 
-    private inline fun <reified T> executeJson(request: Request): T {
+    private suspend inline fun <reified T> executeJson(request: Request): T {
         val raw = executeRaw(request)
         return json.decodeFromString(raw)
     }

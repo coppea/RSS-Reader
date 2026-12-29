@@ -43,11 +43,50 @@ export function getHostLower(rawUrl: string): string | null {
   }
 }
 
+interface CachedHostPolicy {
+  need_proxy: number;
+  referer_mode: string;
+  custom_referer: string | null;
+}
+
+const policyCache = new WeakMap<RssDatabase, Map<string, CachedHostPolicy>>();
+const proxyAgentCache = new Map<string, ProxyAgent>();
+
+function getProxyAgent(proxyUrl: string): ProxyAgent {
+  let agent = proxyAgentCache.get(proxyUrl);
+  if (!agent) {
+    agent = new ProxyAgent(proxyUrl);
+    proxyAgentCache.set(proxyUrl, agent);
+  }
+  return agent;
+}
+
+function getPolicyMap(db: RssDatabase): Map<string, CachedHostPolicy> {
+  let map = policyCache.get(db);
+  if (!map) {
+    map = new Map<string, CachedHostPolicy>();
+    const rows = db
+      .prepare('SELECT host, need_proxy, referer_mode, custom_referer FROM img_host_policies')
+      .all() as Array<{ host: string; need_proxy: number; referer_mode: string; custom_referer: string | null }>;
+    for (const r of rows) {
+      map.set(r.host.toLowerCase(), {
+        need_proxy: r.need_proxy,
+        referer_mode: r.referer_mode,
+        custom_referer: r.custom_referer ?? null
+      });
+    }
+    policyCache.set(db, map);
+  }
+  return map;
+}
+
+export function invalidateImgPolicyCache(db: RssDatabase): void {
+  policyCache.delete(db);
+}
+
 export function shouldProxyHost(db: RssDatabase, host: string): boolean {
-  const row = db.prepare('SELECT need_proxy FROM img_host_policies WHERE host = ?').get(host.toLowerCase()) as
-    | { need_proxy: number }
-    | undefined;
-  return row ? row.need_proxy === 1 : false;
+  const entry = getPolicyMap(db).get(host.toLowerCase());
+  return entry ? entry.need_proxy === 1 : false;
 }
 
 export function reportHostNeedsProxy(db: RssDatabase, rawHost: string): void {
@@ -59,9 +98,17 @@ export function reportHostNeedsProxy(db: RssDatabase, rawHost: string): void {
     VALUES (?, 1, 'entry_origin', NULL, ?)
     ON CONFLICT(host) DO UPDATE SET need_proxy = 1, updated_at = excluded.updated_at
   `).run(host, now);
+  const map = getPolicyMap(db);
+  const prev = map.get(host);
+  map.set(host, {
+    need_proxy: 1,
+    referer_mode: prev?.referer_mode ?? 'entry_origin',
+    custom_referer: prev?.custom_referer ?? null
+  });
 }
 
 function saveRefererMode(db: RssDatabase, host: string, mode: string, customReferer?: string | null): void {
+  const key = host.toLowerCase();
   const now = Date.now();
   db.prepare(`
     INSERT INTO img_host_policies (host, need_proxy, referer_mode, custom_referer, updated_at)
@@ -71,7 +118,14 @@ function saveRefererMode(db: RssDatabase, host: string, mode: string, customRefe
       referer_mode = excluded.referer_mode,
       custom_referer = COALESCE(excluded.custom_referer, img_host_policies.custom_referer),
       updated_at = excluded.updated_at
-  `).run(host.toLowerCase(), mode, customReferer ?? null, now);
+  `).run(key, mode, customReferer ?? null, now);
+  const map = getPolicyMap(db);
+  const prev = map.get(key);
+  map.set(key, {
+    need_proxy: 1,
+    referer_mode: mode,
+    custom_referer: customReferer ?? prev?.custom_referer ?? null
+  });
 }
 
 export function rewriteHtmlImages(
@@ -138,7 +192,7 @@ async function fetchWithSafeRedirects(
   proxyUrl: string | null
 ): Promise<Response> {
   let current = targetUrl;
-  const dispatcher = proxyUrl ? new ProxyAgent(proxyUrl) : directAgent;
+  const dispatcher = proxyUrl ? getProxyAgent(proxyUrl) : directAgent;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     await assertSafeUrl(current);
@@ -231,9 +285,7 @@ export async function handleImageProxy(c: Context, db: RssDatabase, config: AppC
     return c.text('Bad Request', 400);
   }
 
-  const policy = db.prepare('SELECT referer_mode, custom_referer FROM img_host_policies WHERE host = ?').get(host) as
-    | { referer_mode: string; custom_referer: string | null }
-    | undefined;
+  const policy = getPolicyMap(db).get(host);
 
   const hostRoot = getOrigin(imgUrl);
   const candidates: Array<{ mode: string; referer: string | null }> = [];

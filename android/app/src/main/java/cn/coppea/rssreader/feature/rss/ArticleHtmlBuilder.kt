@@ -20,12 +20,15 @@ object ArticleHtmlBuilder {
         }
     }
 
+    private val REWRITE_IMG_RE = Regex("""(src|data-proxy-src|data-proxy|data-fallback|poster)=(["'])/img\?""")
+    private val REWRITE_API_RE = Regex("""(src|data-proxy-src|data-proxy|data-fallback|poster)=(["'])/api/""")
+
     fun rewriteRelativeProxyUrls(html: String, baseOrigin: String): String {
         val cleanBase = baseOrigin.trimEnd('/')
         if (cleanBase.isEmpty()) return html
         return html
-            .replace(Regex("""(src|data-proxy-src|data-proxy|data-fallback|poster)=(["'])/img\?"""), "$1=$2$cleanBase/img?")
-            .replace(Regex("""(src|data-proxy-src|data-proxy|data-fallback|poster)=(["'])/api/"""), "$1=$2$cleanBase/api/")
+            .replace(REWRITE_IMG_RE, "$1=$2$cleanBase/img?")
+            .replace(REWRITE_API_RE, "$1=$2$cleanBase/api/")
     }
 
     fun buildDocument(
@@ -686,58 +689,77 @@ $pullOpenFooterHtml
     try { bridge.onBlocksReady(JSON.stringify(blocks)); } catch (e) {}
   }
 
-  window.__applyTranslation = function(titleTr, blocksMap, mode) {
-    document.body.setAttribute('data-tr-mode', mode || 'original');
+  function applyTitleNode(titleTr) {
     var titleEl = document.getElementById('article-title');
     var titleTrEl = document.getElementById('title-tr');
-    if (titleTrEl) {
-      if (titleTr) {
-        titleTrEl.textContent = titleTr;
-        titleTrEl.setAttribute('data-has', '1');
-        if (titleEl) titleEl.setAttribute('data-tr-hide', '1');
+    if (!titleTrEl) return;
+    if (titleTr) {
+      titleTrEl.textContent = titleTr;
+      titleTrEl.setAttribute('data-has', '1');
+      if (titleEl) titleEl.setAttribute('data-tr-hide', '1');
+    } else {
+      titleTrEl.textContent = '';
+      titleTrEl.removeAttribute('data-has');
+      if (titleEl) titleEl.removeAttribute('data-tr-hide');
+    }
+  }
+
+  function applyBlockNode(node, tr) {
+    if (!tr) {
+      node.removeAttribute('data-tr-has');
+      var oldTr = node.querySelector(':scope > .tr-text');
+      if (oldTr) oldTr.remove();
+      return;
+    }
+    node.setAttribute('data-tr-has', '1');
+    var origWrap = node.querySelector(':scope > .tr-orig');
+    if (!origWrap) {
+      origWrap = document.createElement('span');
+      origWrap.className = 'tr-orig';
+      var toMove = [];
+      for (var k = 0; k < node.childNodes.length; k++) {
+        var ch = node.childNodes[k];
+        if (ch.nodeType === 1 && (MEDIA_TAGS[ch.tagName] || ch.classList.contains('tr-text'))) continue;
+        toMove.push(ch);
+      }
+      if (toMove.length > 0) {
+        node.insertBefore(origWrap, toMove[0]);
+        for (var m = 0; m < toMove.length; m++) origWrap.appendChild(toMove[m]);
       } else {
-        titleTrEl.textContent = '';
-        titleTrEl.removeAttribute('data-has');
-        if (titleEl) titleEl.removeAttribute('data-tr-hide');
+        node.appendChild(origWrap);
       }
     }
+    var trEl = node.querySelector(':scope > .tr-text');
+    if (!trEl) {
+      trEl = document.createElement('span');
+      trEl.className = 'tr-text';
+      node.appendChild(trEl);
+    }
+    trEl.textContent = tr;
+  }
+
+  window.__applyTranslationTitle = function(titleTr, mode) {
+    if (mode) document.body.setAttribute('data-tr-mode', mode);
+    applyTitleNode(titleTr);
+  };
+
+  window.__applyTranslationBlock = function(id, tr, mode) {
+    if (mode) document.body.setAttribute('data-tr-mode', mode);
+    var safe = String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safe) return;
+    var node = document.querySelector('[data-tr-id="' + safe + '"]');
+    if (node) applyBlockNode(node, tr);
+  };
+
+  window.__applyTranslation = function(titleTr, blocksMap, mode) {
+    document.body.setAttribute('data-tr-mode', mode || 'original');
+    applyTitleNode(titleTr);
     var map = blocksMap || {};
     var nodes = document.querySelectorAll('[data-tr-id]');
     for (var j = 0; j < nodes.length; j++) {
       var node = nodes[j];
       var tid = node.getAttribute('data-tr-id');
-      var tr = tid ? map[tid] : null;
-      if (!tr) {
-        node.removeAttribute('data-tr-has');
-        var oldTr = node.querySelector(':scope > .tr-text');
-        if (oldTr) oldTr.remove();
-        continue;
-      }
-      node.setAttribute('data-tr-has', '1');
-      var origWrap = node.querySelector(':scope > .tr-orig');
-      if (!origWrap) {
-        origWrap = document.createElement('span');
-        origWrap.className = 'tr-orig';
-        var toMove = [];
-        for (var k = 0; k < node.childNodes.length; k++) {
-          var ch = node.childNodes[k];
-          if (ch.nodeType === 1 && (MEDIA_TAGS[ch.tagName] || ch.classList.contains('tr-text'))) continue;
-          toMove.push(ch);
-        }
-        if (toMove.length > 0) {
-          node.insertBefore(origWrap, toMove[0]);
-          for (var m = 0; m < toMove.length; m++) origWrap.appendChild(toMove[m]);
-        } else {
-          node.appendChild(origWrap);
-        }
-      }
-      var trEl = node.querySelector(':scope > .tr-text');
-      if (!trEl) {
-        trEl = document.createElement('span');
-        trEl.className = 'tr-text';
-        node.appendChild(trEl);
-      }
-      trEl.textContent = tr;
+      applyBlockNode(node, tid ? map[tid] : null);
     }
   };
 
@@ -746,64 +768,40 @@ $pullOpenFooterHtml
     window.scrollBy({ top: down ? step : -step, behavior: 'smooth' });
   };
 
-  // Scroll direction, progress, and end-of-article reporting throttled via rAF
-  var lastY = 0;
-  var accumDy = 0;
-  var hidden = false;
+  // Emit bridge.onScroll ONLY when atBottom actually flips (avoids 60-120Hz JNI chatter; native scroll handles chrome hiding)
+  var lastAtBottom = null;
   var ticking = false;
-  var hasScrollEvent = false;
   function report() {
     ticking = false;
-    var allowHide = hasScrollEvent;
-    hasScrollEvent = false;
     var y = window.scrollY || document.documentElement.scrollTop || 0;
     var docEl = document.documentElement;
     var bodyEl = document.body;
     var scrollH = Math.max(docEl ? (docEl.scrollHeight || 0) : 0, bodyEl ? (bodyEl.scrollHeight || 0) : 0);
     var vh = window.innerHeight || (docEl ? docEl.clientHeight : 0) || 1;
     var maxScroll = Math.max(0, scrollH - vh);
-    var progress = maxScroll <= 4 ? 1 : Math.max(0, Math.min(1, y / maxScroll));
     var atBottom = maxScroll <= 24 || (y + vh) >= (scrollH - 64);
-    if (allowHide) {
-      var dy = y - lastY;
-      lastY = y;
-      if (y < 28) {
-        hidden = false;
-        accumDy = 0;
-      } else if (dy !== 0) {
-        if ((dy > 0 && accumDy < 0) || (dy < 0 && accumDy > 0)) {
-          accumDy = 0;
-        }
-        accumDy += dy;
-        if (accumDy >= 16) {
-          hidden = true;
-          accumDy = 0;
-        } else if (accumDy <= -20) {
-          hidden = false;
-          accumDy = 0;
-        }
+    if (atBottom !== lastAtBottom) {
+      lastAtBottom = atBottom;
+      if (bridge) {
+        try { bridge.onScroll(0, false, atBottom); } catch (e) {}
       }
     }
-    if (bridge) {
-      try { bridge.onScroll(progress, hidden, atBottom); } catch (e) {}
-    }
   }
-  function scheduleReport(force) {
-    if (!force) hasScrollEvent = true;
+  function scheduleReport() {
     if (!ticking) {
       ticking = true;
       window.requestAnimationFrame(report);
     }
   }
-  window.addEventListener('scroll', function() { scheduleReport(false); }, { passive: true });
-  window.addEventListener('load', function() { scheduleReport(true); }, { passive: true });
-  window.addEventListener('resize', function() { scheduleReport(true); }, { passive: true });
+  window.addEventListener('scroll', scheduleReport, { passive: true });
+  window.addEventListener('load', scheduleReport, { passive: true });
+  window.addEventListener('resize', scheduleReport, { passive: true });
   if (typeof ResizeObserver !== 'undefined' && document.body) {
     try {
-      new ResizeObserver(function() { scheduleReport(true); }).observe(document.body);
+      new ResizeObserver(scheduleReport).observe(document.body);
     } catch (e) {}
   }
-  setTimeout(function() { scheduleReport(true); }, 180);
+  setTimeout(scheduleReport, 180);
 
   // Inline retry button on extraction failure banner
   var retryBtn = document.getElementById('warn-retry-btn');

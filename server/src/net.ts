@@ -75,6 +75,17 @@ export function formatFetchError(err: unknown): string {
   return topMsg;
 }
 
+const netProxyAgentCache = new Map<string, ProxyAgent>();
+
+function getNetProxyAgent(proxyUrl: string): ProxyAgent {
+  let agent = netProxyAgentCache.get(proxyUrl);
+  if (!agent) {
+    agent = new ProxyAgent(proxyUrl);
+    netProxyAgentCache.set(proxyUrl, agent);
+  }
+  return agent;
+}
+
 export interface TransportFetchOptions {
   headers?: Record<string, string>;
   timeoutMs: number;
@@ -127,7 +138,7 @@ export async function fetchWithTransport(
           method: 'GET',
           headers: opts.headers,
           redirect: 'follow',
-          dispatcher: new ProxyAgent(opts.config.outboundProxy),
+          dispatcher: getNetProxyAgent(opts.config.outboundProxy),
           signal: controller.signal
         });
       } finally {

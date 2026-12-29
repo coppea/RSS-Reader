@@ -361,16 +361,137 @@ export function applyRulesToEntry(
   return evalRes;
 }
 
+interface CompiledCondition {
+  cond: RuleCondition;
+  regex: RegExp | null;
+  needleLower: string;
+}
+
+interface CompiledRule {
+  rule: Rule;
+  summary: string[];
+  conditions: CompiledCondition[];
+}
+
+function compileRules(rules: Rule[]): CompiledRule[] {
+  return [...rules]
+    .filter((r) => r.enabled)
+    .sort((a, b) => (a.priority - b.priority) || (a.id - b.id))
+    .map((rule) => ({
+      rule,
+      summary: summarizeRuleActions(rule.actions || {}),
+      conditions: (rule.match?.conditions ?? []).map((cond) => {
+        let regex: RegExp | null = null;
+        if (cond.op === 'regex') {
+          try {
+            regex = new RegExp(cond.value, cond.caseSensitive ? '' : 'i');
+          } catch {
+            regex = null;
+          }
+        }
+        return {
+          cond,
+          regex,
+          needleLower: cond.caseSensitive ? cond.value : cond.value.toLowerCase()
+        };
+      })
+    }));
+}
+
+function matchesCompiledCondition(entry: EvaluableEntry, cc: CompiledCondition): boolean {
+  const { cond } = cc;
+  const rawFieldVal = getFieldValue(entry, cond.field);
+  const testVal = rawFieldVal.length > MAX_TEXT_TEST_LEN ? rawFieldVal.slice(0, MAX_TEXT_TEST_LEN) : rawFieldVal;
+  if (cond.op === 'regex') {
+    return cc.regex ? cc.regex.test(testVal) : false;
+  }
+  const hay = cond.caseSensitive ? testVal : testVal.toLowerCase();
+  switch (cond.op) {
+    case 'contains':
+      return hay.includes(cc.needleLower);
+    case 'not_contains':
+      return !hay.includes(cc.needleLower);
+    case 'equals':
+      return hay.trim() === cc.needleLower.trim();
+  }
+}
+
+function evaluateEntryCompiled(entry: EvaluableEntry, compiled: CompiledRule[]): EvaluationResult {
+  let hide = false;
+  let collapse = false;
+  const labelSet = new Set<string>();
+  const hits: RuleHit[] = [];
+  const merged: StoredRuleActions = {};
+  const rewrites: RuleRewrite[] = [];
+
+  for (const cr of compiled) {
+    const rule = cr.rule;
+    if (!ruleMatchesScope(entry, rule)) continue;
+    const conds = cr.conditions;
+    const matched =
+      conds.length === 0
+        ? true
+        : rule.match.mode === 'any'
+          ? conds.some((c) => matchesCompiledCondition(entry, c))
+          : conds.every((c) => matchesCompiledCondition(entry, c));
+
+    if (!matched) continue;
+
+    const a = rule.actions || {};
+    if (a.hide) hide = true;
+    if (a.collapse) collapse = true;
+    if (a.mark_read) merged.mark_read = true;
+    if (a.star) merged.star = true;
+    if (a.prefer_iframe) merged.prefer_iframe = true;
+    if (a.auto_extract) merged.auto_extract = true;
+    if (a.skip_ai) merged.skip_ai = true;
+    if (a.auto_summary) merged.auto_summary = true;
+    if (a.auto_translate) merged.auto_translate = true;
+    if (a.label && a.label.trim()) {
+      labelSet.add(a.label.trim());
+    }
+    if (Array.isArray(a.rewrites) && a.rewrites.length > 0) {
+      for (const rw of a.rewrites) {
+        if (rw && rw.pattern) rewrites.push(rw);
+      }
+    }
+
+    hits.push({
+      ruleId: rule.id,
+      ruleName: rule.name,
+      summary: cr.summary
+    });
+  }
+
+  if (rewrites.length > 0) {
+    merged.rewrites = rewrites;
+  }
+
+  return {
+    ruleState: hide ? 'hidden' : collapse ? 'collapsed' : 'normal',
+    labels: [...labelSet],
+    hits,
+    actions: merged
+  };
+}
+
 export function replayAllEntries(db: RssDatabase): RuleReplayResult {
   const started = Date.now();
-  const rules = loadEnabledRules(db);
-  const rows = db.prepare(`
+  const compiled = compileRules(loadEnabledRules(db));
+
+  const selectPageStmt = db.prepare(`
     SELECT e.id, e.feed_id, f.title AS feed_title, f.group_name AS feed_group,
-           e.title, e.author, e.url, COALESCE(c.plain_text, '') AS plain_text
+           e.title, e.author, e.url,
+           e.rule_state, e.rule_hits_json, e.rule_labels_json, e.rule_actions_json,
+           e.read, e.starred,
+           COALESCE(c.plain_text, '') AS plain_text
     FROM entries e
     INNER JOIN feeds f ON f.id = e.feed_id
     LEFT JOIN contents c ON c.entry_id = e.id
-  `).all() as Record<string, unknown>[];
+    WHERE e.id > ?
+    ORDER BY e.id ASC
+    LIMIT 500
+  `);
 
   const updateStmt = db.prepare(`
     UPDATE entries
@@ -378,49 +499,78 @@ export function replayAllEntries(db: RssDatabase): RuleReplayResult {
         rule_hits_json = ?,
         rule_labels_json = ?,
         rule_actions_json = ?,
-        read = CASE WHEN ? = 1 THEN 1 ELSE read END,
-        starred = CASE WHEN ? = 1 THEN 1 ELSE starred END,
+        read = ?,
+        starred = ?,
         updated_at = ?
     WHERE id = ?
   `);
 
+  let processed = 0;
   let hidden = 0;
   let collapsed = 0;
   let labeled = 0;
   let preferIframe = 0;
+  let lastId = 0;
   const now = Date.now();
 
   db.exec('BEGIN');
   try {
-    for (const row of rows) {
-      const res = evaluateEntry(
-        {
-          feedId: Number(row.feed_id),
-          feedTitle: String(row.feed_title || ''),
-          feedGroup: String(row.feed_group || '默认'),
-          title: String(row.title || ''),
-          plainText: String(row.plain_text || ''),
-          author: row.author ? String(row.author) : null,
-          url: String(row.url || '')
-        },
-        rules
-      );
+    while (true) {
+      const rows = selectPageStmt.all(lastId) as Record<string, unknown>[];
+      if (rows.length === 0) break;
 
-      if (res.ruleState === 'hidden') hidden += 1;
-      else if (res.ruleState === 'collapsed') collapsed += 1;
-      if (res.labels.length > 0) labeled += 1;
-      if (res.actions.prefer_iframe) preferIframe += 1;
+      for (const row of rows) {
+        const entryId = Number(row.id);
+        lastId = entryId;
+        processed += 1;
 
-      updateStmt.run(
-        res.ruleState,
-        JSON.stringify(res.hits),
-        JSON.stringify(res.labels),
-        JSON.stringify(res.actions),
-        res.actions.mark_read ? 1 : 0,
-        res.actions.star ? 1 : 0,
-        now,
-        Number(row.id)
-      );
+        const res = evaluateEntryCompiled(
+          {
+            feedId: Number(row.feed_id),
+            feedTitle: String(row.feed_title || ''),
+            feedGroup: String(row.feed_group || '默认'),
+            title: String(row.title || ''),
+            plainText: String(row.plain_text || ''),
+            author: row.author ? String(row.author) : null,
+            url: String(row.url || '')
+          },
+          compiled
+        );
+
+        if (res.ruleState === 'hidden') hidden += 1;
+        else if (res.ruleState === 'collapsed') collapsed += 1;
+        if (res.labels.length > 0) labeled += 1;
+        if (res.actions.prefer_iframe) preferIframe += 1;
+
+        const nextHitsJson = JSON.stringify(res.hits);
+        const nextLabelsJson = JSON.stringify(res.labels);
+        const nextActionsJson = JSON.stringify(res.actions);
+        const prevRead = Number(row.read) === 1 ? 1 : 0;
+        const prevStarred = Number(row.starred) === 1 ? 1 : 0;
+        const nextRead = res.actions.mark_read ? 1 : prevRead;
+        const nextStarred = res.actions.star ? 1 : prevStarred;
+
+        const changed =
+          String(row.rule_state || 'normal') !== res.ruleState ||
+          String(row.rule_hits_json || '[]') !== nextHitsJson ||
+          String(row.rule_labels_json || '[]') !== nextLabelsJson ||
+          String(row.rule_actions_json || '{}') !== nextActionsJson ||
+          prevRead !== nextRead ||
+          prevStarred !== nextStarred;
+
+        if (changed) {
+          updateStmt.run(
+            res.ruleState,
+            nextHitsJson,
+            nextLabelsJson,
+            nextActionsJson,
+            nextRead,
+            nextStarred,
+            now,
+            entryId
+          );
+        }
+      }
     }
     db.exec('COMMIT');
   } catch (err) {
@@ -429,7 +579,7 @@ export function replayAllEntries(db: RssDatabase): RuleReplayResult {
   }
 
   return {
-    processed: rows.length,
+    processed,
     hidden,
     collapsed,
     labeled,
@@ -449,6 +599,7 @@ export function previewRule(
     enabled: true,
     updated_at: Date.now()
   };
+  const compiled = compileRules([tempRule]);
 
   const rows = db.prepare(`
     SELECT e.id, e.feed_id, f.title AS feed_title, f.group_name AS feed_group,
@@ -464,7 +615,7 @@ export function previewRule(
   let matched = 0;
 
   for (const row of rows) {
-    const res = evaluateEntry(
+    const res = evaluateEntryCompiled(
       {
         feedId: Number(row.feed_id),
         feedTitle: String(row.feed_title || ''),
@@ -474,7 +625,7 @@ export function previewRule(
         author: row.author ? String(row.author) : null,
         url: String(row.url || '')
       },
-      [tempRule]
+      compiled
     );
     if (res.hits.length > 0) {
       matched += 1;

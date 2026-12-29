@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +35,7 @@ import cn.coppea.rssreader.core.theme.surfaceVariantTint
 import cn.coppea.rssreader.core.ui.MochiPill
 import coil.ImageLoader
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
@@ -234,8 +237,19 @@ internal fun TimelineEntryRow(
 
         if (showThumbnail && activeThumb != null) {
             val thumbShape = MochiRoundedRectangle(10.dp)
+            val context = LocalContext.current
+            val density = LocalDensity.current
+            val thumbW = with(density) { 76.dp.roundToPx() }
+            val thumbH = with(density) { 58.dp.roundToPx() }
+            val imageRequest = remember(activeThumb, thumbW, thumbH) {
+                ImageRequest.Builder(context)
+                    .data(activeThumb)
+                    .size(thumbW, thumbH)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = activeThumb,
+                model = imageRequest,
                 imageLoader = imageLoader,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,

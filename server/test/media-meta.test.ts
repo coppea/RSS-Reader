@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { invalidateImgPolicyCache } from '../src/img-proxy.js';
 import { loadConfig } from '../src/config.js';
 import { initSchema, openDatabase, syncEntryMediaMeta } from '../src/db.js';
 import { computeEntryMediaMeta, detectHasVideo, extractFirstThumbnailUrl } from '../src/media-meta.js';
@@ -212,6 +213,7 @@ describe('precomputed entry media metadata', () => {
     db.prepare(
       "INSERT INTO img_host_policies (host, need_proxy, referer_mode, updated_at) VALUES ('proxy-me.example', 1, 'empty', ?)"
     ).run(now);
+    invalidateImgPolicyCache(db);
     const res2 = await app.request('/api/timeline', { headers });
     const body2 = (await res2.json()) as {
       items: Array<{ thumbnail_url: string | null; thumbnail_proxy_url: string | null }>;

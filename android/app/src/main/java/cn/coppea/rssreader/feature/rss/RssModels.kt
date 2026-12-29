@@ -407,12 +407,6 @@ enum class AiTranslateMode(val wire: String, val label: String) {
     ORIGINAL("original", "原文"),
     BILINGUAL("bilingual", "双语"),
     TRANSLATED("translated", "译文"),
-    ;
-
-    companion object {
-        fun fromWire(value: String?): AiTranslateMode =
-            entries.firstOrNull { it.wire == value } ?: BILINGUAL
-    }
 }
 
 const val READ_LATER_FEED_URL = "internal://read-later"
@@ -438,15 +432,6 @@ sealed interface SaveUrlOutcome {
 @Serializable
 data class ErrorResponseDto(
     val error: String? = null,
-)
-
-@Serializable
-data class RssCacheSnapshot(
-    val feeds: List<FeedDto> = emptyList(),
-    val entries: List<EntrySummaryDto> = emptyList(),
-    val unreadTotal: Int = 0,
-    val filterWire: String = "unread",
-    val savedAt: Long = 0L,
 )
 
 enum class EntryFilter(val wire: String, val label: String) {
@@ -516,6 +501,10 @@ data class ConnectionCheckResult(
 )
 
 object RssFormatters {
+    private val MONTH_DAY_FMT = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MM-dd", Locale.CHINA)
+    }
+
     fun relativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
         if (timestampMs <= 0L) return ""
         val diffSec = ((nowMs - timestampMs) / 1000L).coerceAtLeast(0L)
@@ -524,10 +513,7 @@ object RssFormatters {
             diffSec < 3600L -> "${diffSec / 60L} 分钟前"
             diffSec < 86_400L -> "${diffSec / 3600L} 小时前"
             diffSec < 7L * 86_400L -> "${diffSec / 86_400L} 天前"
-            else -> {
-                val fmt = SimpleDateFormat("MM-dd", Locale.CHINA)
-                fmt.format(Date(timestampMs))
-            }
+            else -> MONTH_DAY_FMT.get()?.format(Date(timestampMs)).orEmpty()
         }
     }
 

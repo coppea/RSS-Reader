@@ -98,6 +98,7 @@ interface LocalRssStorage : AutoCloseable {
 
     fun enqueueMutation(kind: PendingMutationKind, entryId: Long?, payloadJson: String): Long
     fun listPendingMutations(): List<PendingMutationRecord>
+    fun getPendingMutationCount(): Int = listPendingMutations().size
     fun deleteMutation(id: Long)
     fun incrementRetry(id: Long)
 
@@ -120,7 +121,7 @@ data class ReplayOutcome(
 object OfflineMutationReplayer {
     private val json = Json { ignoreUnknownKeys = true }
 
-    private fun isOfflineError(err: Throwable?): Boolean {
+    fun isOfflineError(err: Throwable?): Boolean {
         if (err == null) return false
         if (err is IOException) return true
         if (err is HttpStatusException && err.statusCode in 500..599) return true
@@ -215,6 +216,9 @@ class SqliteLocalRssStorage(
         override fun onConfigure(db: SQLiteDatabase) {
             super.onConfigure(db)
             runCatching { db.enableWriteAheadLogging() }
+            runCatching { db.rawQuery("PRAGMA synchronous = NORMAL", null).use { it.moveToFirst() } }
+            runCatching { db.rawQuery("PRAGMA temp_store = MEMORY", null).use { it.moveToFirst() } }
+            runCatching { db.rawQuery("PRAGMA busy_timeout = 5000", null).use { it.moveToFirst() } }
         }
 
         override fun onCreate(db: SQLiteDatabase) {
@@ -250,7 +254,10 @@ class SqliteLocalRssStorage(
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_pub ON entries(published_at DESC, id DESC)")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_feed_pub ON entries(feed_id, published_at DESC, id DESC)")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_read_rule ON entries(read, rule_state)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_unread_rule_pub ON entries(read, rule_state, published_at DESC, id DESC)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_group_pub ON entries(group_name, published_at DESC, id DESC)")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_starred ON entries(starred)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_starred_pub ON entries(starred, published_at DESC, id DESC)")
 
             db.execSQL(
                 """
@@ -261,6 +268,7 @@ class SqliteLocalRssStorage(
                 )
                 """.trimIndent(),
             )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_entry_contents_cached ON entry_contents(cached_at DESC)")
             db.execSQL(
                 """
                 CREATE TABLE IF NOT EXISTS entry_ai_cache (
@@ -287,7 +295,12 @@ class SqliteLocalRssStorage(
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            // Version 1 initial schema.
+            if (oldVersion < 2) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_unread_rule_pub ON entries(read, rule_state, published_at DESC, id DESC)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_group_pub ON entries(group_name, published_at DESC, id DESC)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_starred_pub ON entries(starred, published_at DESC, id DESC)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_entry_contents_cached ON entry_contents(cached_at DESC)")
+            }
         }
     }
 
@@ -304,24 +317,28 @@ class SqliteLocalRssStorage(
     override fun replaceFeeds(feeds: List<FeedDto>) {
         val db = helper.writableDatabase
         val now = System.currentTimeMillis()
-        db.beginTransaction()
+        val prevGroups = readFeedGroupMap(db)
+        db.beginTransactionNonExclusive()
         try {
             db.delete("feeds", null, null)
             for (f in feeds) {
+                val nextGroup = f.groupName.trim().ifEmpty { "默认" }
                 val cv = ContentValues().apply {
                     put("id", f.id)
                     put("json", storageJson.encodeToString(f))
-                    put("group_name", f.groupName.trim().ifEmpty { "默认" })
+                    put("group_name", nextGroup)
                     put("title", f.title)
                     put("updated_at", now)
                 }
                 db.insertWithOnConflict("feeds", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
 
-                // Keep entries.group_name synchronized with the latest feed group.
-                val gcv = ContentValues().apply {
-                    put("group_name", f.groupName.trim().ifEmpty { "默认" })
+                // Only update entries.group_name when a feed's group actually changed.
+                if (prevGroups[f.id] != nextGroup) {
+                    val gcv = ContentValues().apply {
+                        put("group_name", nextGroup)
+                    }
+                    db.update("entries", gcv, "feed_id = ?", arrayOf(f.id.toString()))
                 }
-                db.update("entries", gcv, "feed_id = ?", arrayOf(f.id.toString()))
             }
             db.setTransactionSuccessful()
         } finally {
@@ -347,7 +364,7 @@ class SqliteLocalRssStorage(
         val db = helper.writableDatabase
         val now = System.currentTimeMillis()
         val groupMap = readFeedGroupMap(db)
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             for (e in entries) {
                 val cv = ContentValues().apply {
@@ -418,7 +435,7 @@ class SqliteLocalRssStorage(
         val safeLimit = limit.coerceIn(1, 100)
         val safeOffset = offset.coerceAtLeast(0)
         val sql = buildString {
-            append("SELECT summary_json FROM entries WHERE ")
+            append("SELECT read, starred, summary_json FROM entries WHERE ")
             append(where.joinToString(" AND "))
             append(" ORDER BY published_at DESC, id DESC")
             if (label.isNullOrBlank()) {
@@ -436,8 +453,10 @@ class SqliteLocalRssStorage(
         var matchedCount = 0
         db.rawQuery(sql, queryArgs).use { c ->
             while (c.moveToNext()) {
-                val raw = c.getString(0) ?: continue
-                val dto = runCatching { storageJson.decodeFromString<EntrySummaryDto>(raw) }.getOrNull() ?: continue
+                val raw = c.getString(2) ?: continue
+                val parsed = runCatching { storageJson.decodeFromString<EntrySummaryDto>(raw) }.getOrNull() ?: continue
+                // Integer columns are authoritative so state updates never need to rewrite JSON blobs.
+                val dto = parsed.copy(read = c.getInt(0) == 1, starred = c.getInt(1) == 1)
                 if (labelFilter.isEmpty()) {
                     rows.add(dto)
                 } else if (dto.labels.any { it == labelFilter }) {
@@ -464,7 +483,7 @@ class SqliteLocalRssStorage(
     override fun upsertEntryDetail(detail: EntryDetailDto) {
         val db = helper.writableDatabase
         val now = System.currentTimeMillis()
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             val cv = ContentValues().apply {
                 put("entry_id", detail.id)
@@ -501,11 +520,14 @@ class SqliteLocalRssStorage(
                 thumbnailHost = detail.thumbnailHost,
                 extractionStatus = detail.extractionStatus,
             )
-            val groupMap = readFeedGroupMap(db)
+            val groupName = db.rawQuery(
+                "SELECT group_name FROM feeds WHERE id = ?",
+                arrayOf(summary.feedId.toString()),
+            ).use { c -> if (c.moveToFirst()) c.getString(0).orEmpty().ifBlank { "默认" } else "默认" }
             val ecv = ContentValues().apply {
                 put("id", summary.id)
                 put("feed_id", summary.feedId)
-                put("group_name", groupMap[summary.feedId] ?: "默认")
+                put("group_name", groupName)
                 put("published_at", summary.publishedAt)
                 put("read", if (summary.read) 1 else 0)
                 put("starred", if (summary.starred) 1 else 0)
@@ -526,12 +548,22 @@ class SqliteLocalRssStorage(
     override fun getEntryDetail(entryId: Long): EntryDetailDto? {
         val db = helper.readableDatabase
         db.rawQuery(
-            "SELECT detail_json FROM entry_contents WHERE entry_id = ?",
+            """
+            SELECT c.detail_json, e.read, e.starred
+            FROM entry_contents c
+            LEFT JOIN entries e ON e.id = c.entry_id
+            WHERE c.entry_id = ?
+            """.trimIndent(),
             arrayOf(entryId.toString()),
         ).use { c ->
             if (!c.moveToFirst()) return null
             val raw = c.getString(0) ?: return null
-            return runCatching { storageJson.decodeFromString<EntryDetailDto>(raw) }.getOrNull()
+            val parsed = runCatching { storageJson.decodeFromString<EntryDetailDto>(raw) }.getOrNull() ?: return null
+            return if (!c.isNull(1) && !c.isNull(2)) {
+                parsed.copy(read = c.getInt(1) == 1, starred = c.getInt(2) == 1)
+            } else {
+                parsed
+            }
         }
     }
 
@@ -609,23 +641,27 @@ class SqliteLocalRssStorage(
 
     override fun applyLocalEntryState(entryId: Long, read: Boolean?, starred: Boolean?) {
         if (read == null && starred == null) return
-        val db = helper.writableDatabase
-        db.beginTransaction()
-        try {
-            updateEntryRowState(db, entryId, read, starred)
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+        val cv = ContentValues().apply {
+            if (read != null) put("read", if (read) 1 else 0)
+            if (starred != null) put("starred", if (starred) 1 else 0)
         }
+        helper.writableDatabase.update("entries", cv, "id = ?", arrayOf(entryId.toString()))
     }
 
     override fun applyLocalBatchState(ids: List<Long>, read: Boolean?, starred: Boolean?) {
         if (ids.isEmpty() || (read == null && starred == null)) return
+        val distinctIds = ids.distinct()
+        val sets = buildList {
+            if (read != null) add("read = ${if (read) 1 else 0}")
+            if (starred != null) add("starred = ${if (starred) 1 else 0}")
+        }.joinToString(", ")
         val db = helper.writableDatabase
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
-            for (id in ids.distinct()) {
-                updateEntryRowState(db, id, read, starred)
+            for (chunk in distinctIds.chunked(400)) {
+                val placeholders = chunk.joinToString(",") { "?" }
+                val args = Array<Any>(chunk.size) { idx -> chunk[idx] }
+                db.execSQL("UPDATE entries SET $sets WHERE id IN ($placeholders)", args)
             }
             db.setTransactionSuccessful()
         } finally {
@@ -635,56 +671,16 @@ class SqliteLocalRssStorage(
 
     override fun applyLocalMarkAllRead(feedId: Long?, group: String?) {
         val db = helper.writableDatabase
-        val ids = mutableListOf<Long>()
-        val where = mutableListOf("read = 0")
-        val args = mutableListOf<String>()
-        if (feedId != null) {
-            where.add("feed_id = ?")
-            args.add(feedId.toString())
-        } else if (!group.isNullOrBlank()) {
-            where.add("group_name = ?")
-            args.add(group.trim())
-        }
-        db.rawQuery("SELECT id FROM entries WHERE ${where.joinToString(" AND ")}", args.toTypedArray()).use { c ->
-            while (c.moveToNext()) ids.add(c.getLong(0))
-        }
-        applyLocalBatchState(ids, read = true, starred = null)
-    }
-
-    private fun updateEntryRowState(db: SQLiteDatabase, entryId: Long, read: Boolean?, starred: Boolean?) {
-        db.rawQuery("SELECT summary_json FROM entries WHERE id = ?", arrayOf(entryId.toString())).use { c ->
-            if (c.moveToFirst()) {
-                val raw = c.getString(0)
-                val parsed = raw?.let { runCatching { storageJson.decodeFromString<EntrySummaryDto>(it) }.getOrNull() }
-                if (parsed != null) {
-                    val updated = parsed.copy(
-                        read = read ?: parsed.read,
-                        starred = starred ?: parsed.starred,
-                    )
-                    val cv = ContentValues().apply {
-                        put("read", if (updated.read) 1 else 0)
-                        put("starred", if (updated.starred) 1 else 0)
-                        put("summary_json", storageJson.encodeToString(updated))
-                    }
-                    db.update("entries", cv, "id = ?", arrayOf(entryId.toString()))
-                }
-            }
-        }
-        db.rawQuery("SELECT detail_json FROM entry_contents WHERE entry_id = ?", arrayOf(entryId.toString())).use { c ->
-            if (c.moveToFirst()) {
-                val raw = c.getString(0)
-                val parsed = raw?.let { runCatching { storageJson.decodeFromString<EntryDetailDto>(it) }.getOrNull() }
-                if (parsed != null) {
-                    val updated = parsed.copy(
-                        read = read ?: parsed.read,
-                        starred = starred ?: parsed.starred,
-                    )
-                    val cv = ContentValues().apply {
-                        put("detail_json", storageJson.encodeToString(updated))
-                    }
-                    db.update("entry_contents", cv, "entry_id = ?", arrayOf(entryId.toString()))
-                }
-            }
+        when {
+            feedId != null -> db.execSQL(
+                "UPDATE entries SET read = 1 WHERE read = 0 AND feed_id = ?",
+                arrayOf<Any>(feedId),
+            )
+            !group.isNullOrBlank() -> db.execSQL(
+                "UPDATE entries SET read = 1 WHERE read = 0 AND group_name = ?",
+                arrayOf<Any>(group.trim()),
+            )
+            else -> db.execSQL("UPDATE entries SET read = 1 WHERE read = 0")
         }
     }
 
@@ -754,6 +750,9 @@ class SqliteLocalRssStorage(
         return out
     }
 
+    override fun getPendingMutationCount(): Int =
+        queryInt(helper.readableDatabase, "SELECT COUNT(*) FROM pending_mutations")
+
     override fun deleteMutation(id: Long) {
         helper.writableDatabase.delete("pending_mutations", "id = ?", arrayOf(id.toString()))
     }
@@ -782,7 +781,7 @@ class SqliteLocalRssStorage(
 
     override fun clearContentCache() {
         val db = helper.writableDatabase
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             db.delete("entry_contents", null, null)
             db.delete("entry_ai_cache", null, null)
@@ -790,11 +789,12 @@ class SqliteLocalRssStorage(
         } finally {
             db.endTransaction()
         }
+        runCatching { db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() } }
     }
 
     override fun clearAll() {
         val db = helper.writableDatabase
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             db.delete("feeds", null, null)
             db.delete("entries", null, null)
@@ -805,6 +805,7 @@ class SqliteLocalRssStorage(
         } finally {
             db.endTransaction()
         }
+        runCatching { db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() } }
     }
 
     override fun close() {
@@ -819,6 +820,6 @@ class SqliteLocalRssStorage(
 
     companion object {
         const val DB_NAME = "rss_local_cache_v1.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
     }
 }

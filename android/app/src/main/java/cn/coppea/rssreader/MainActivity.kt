@@ -8,7 +8,8 @@ import androidx.activity.compose.setContent
 import ui.feice.mochi.utils.mochiEnableEdgeToEdge
 
 class MainActivity : ComponentActivity() {
-    private val container by lazy { AppContainer(applicationContext) }
+    private val container: AppContainer
+        get() = (application as RssApplication).container
 
     override fun onCreate(savedInstanceState: Bundle?) {
         mochiEnableEdgeToEdge()

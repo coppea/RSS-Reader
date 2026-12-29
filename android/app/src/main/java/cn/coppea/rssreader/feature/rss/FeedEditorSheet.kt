@@ -237,29 +237,23 @@ fun FeedEditorSheet(
         }
     }
 
-    MochiDialog(
+    ConfirmDeleteFeedDialog(
         visible = confirmDelete,
-        onDismissRequest = { confirmDelete = false },
-        title = "删除「${editingFeed?.title.orEmpty()}」？",
-        message = "该订阅源及其关联文章都会从服务端删除，无法恢复。",
-        actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
-                confirmDelete = false
-            },
-            MochiDialogAction("删除", MochiDialogActionRole.Destructive) {
-                val id = editingFeed?.id ?: return@MochiDialogAction
-                confirmDelete = false
-                scope.launch {
-                    store.deleteFeed(id)
-                        .onSuccess {
-                            toast.show("已删除订阅源")
-                            state.hide()
-                            onDeleted()
-                            onDone()
-                        }
-                        .onFailure { toast.show("删除失败", subtitle = it.message) }
-                }
-            },
-        ),
+        feedDisplayName = editingFeed?.title.orEmpty(),
+        onDismiss = { confirmDelete = false },
+        onConfirm = {
+            val id = editingFeed?.id ?: return@ConfirmDeleteFeedDialog
+            confirmDelete = false
+            scope.launch {
+                store.deleteFeed(id)
+                    .onSuccess {
+                        toast.show("已删除订阅源")
+                        state.hide()
+                        onDeleted()
+                        onDone()
+                    }
+                    .onFailure { toast.show("删除失败", subtitle = it.message) }
+            }
+        },
     )
 }

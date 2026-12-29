@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import { READ_LATER_FEED_URL, type AiTranslateProvider, type EntryFilter, type EntrySummary, type Feed, type Rule } from '@rss-reader/shared';
-import { api, ApiError, formatRelativeTime } from './api';
+import { api, ApiError, clearEntryCache, formatRelativeTime, patchCachedEntry } from './api';
 import {
   applyReaderPrefs,
   loadDefaultFilter,
@@ -11,14 +11,30 @@ import {
   type ReaderPrefs
 } from './prefs';
 import { LoginView } from './components/LoginView';
-import { ArticleSheet } from './components/ArticleSheet';
-import { SubscriptionsTab, type ScopedViewTarget } from './components/SubscriptionsTab';
-import { SettingsTab } from './components/SettingsTab';
-import { ReadingSettingsSheet } from './components/ReadingSettingsSheet';
-import { DataSettingsSheet } from './components/DataSettingsSheet';
-import { RulesSheet } from './components/RulesSheet';
-import { AiSettingsSheet } from './components/AiSettingsSheet';
+import type { ScopedViewTarget } from './components/SubscriptionsTab';
 import { ConfirmDialog } from './components/ConfirmDialog';
+
+const ArticleSheet = lazy(() =>
+  import('./components/ArticleSheet').then((m) => ({ default: m.ArticleSheet }))
+);
+const SubscriptionsTab = lazy(() =>
+  import('./components/SubscriptionsTab').then((m) => ({ default: m.SubscriptionsTab }))
+);
+const SettingsTab = lazy(() =>
+  import('./components/SettingsTab').then((m) => ({ default: m.SettingsTab }))
+);
+const ReadingSettingsSheet = lazy(() =>
+  import('./components/ReadingSettingsSheet').then((m) => ({ default: m.ReadingSettingsSheet }))
+);
+const DataSettingsSheet = lazy(() =>
+  import('./components/DataSettingsSheet').then((m) => ({ default: m.DataSettingsSheet }))
+);
+const RulesSheet = lazy(() =>
+  import('./components/RulesSheet').then((m) => ({ default: m.RulesSheet }))
+);
+const AiSettingsSheet = lazy(() =>
+  import('./components/AiSettingsSheet').then((m) => ({ default: m.AiSettingsSheet }))
+);
 import {
   IconBack,
   IconCheckCheck,
@@ -62,7 +78,6 @@ export default function App() {
   const [feedsError, setFeedsError] = useState<string | null>(null);
   const [rulesError, setRulesError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [ptrPull, setPtrPull] = useState(0);
 
   const [activeTab, setActiveTab] = useState<MainTab>('timeline');
   const [activeSheet, setActiveSheet] = useState<SheetKind>(null);
@@ -80,6 +95,13 @@ export default function App() {
   const lastSyncAtRef = useRef(0);
   const reportedThumbHostsRef = useRef<Set<string>>(new Set());
   const ptrStartYRef = useRef<number | null>(null);
+  const ptrPullRef = useRef(0);
+  const ptrIndicatorRef = useRef<HTMLDivElement | null>(null);
+  const timelineAbortRef = useRef<AbortController | null>(null);
+  const timelineDirtyRef = useRef(false);
+  const rulesLoadedRef = useRef(false);
+  const aiLoadedRef = useRef(false);
+  const retentionLoadedRef = useRef(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -161,6 +183,14 @@ export default function App() {
 
   const loadTimeline = useCallback(
     async (opts: { reset: boolean; cursor?: string | null; silent?: boolean }) => {
+      if (opts.reset && timelineAbortRef.current) {
+        timelineAbortRef.current.abort();
+      }
+      const ctrl = new AbortController();
+      if (opts.reset) {
+        timelineAbortRef.current = ctrl;
+      }
+
       if (!opts.silent) {
         if (opts.reset) setLoading(true);
         else setLoadingMore(true);
@@ -168,21 +198,29 @@ export default function App() {
       setLoadMoreError(null);
 
       try {
-        const res = await api.getTimeline({
-          feedId: effectiveFeedId,
-          group: effectiveGroup,
-          label: selectedLabel,
-          filter: effectiveFilter,
-          q: searchQuery,
-          cursor: opts.reset ? null : opts.cursor
-        });
+        const res = await api.getTimeline(
+          {
+            feedId: effectiveFeedId,
+            group: effectiveGroup,
+            label: selectedLabel,
+            filter: effectiveFilter,
+            q: searchQuery,
+            cursor: opts.reset ? null : opts.cursor
+          },
+          ctrl.signal
+        );
+        if (ctrl.signal.aborted) return;
         lastSyncAtRef.current = Date.now();
+        timelineDirtyRef.current = false;
         setItems((prev) => (opts.reset ? res.items : [...prev, ...res.items]));
         setNextCursor(res.nextCursor);
         setHasMore(res.hasMore);
         setUnreadTotal(res.unreadTotal);
         setLoadMoreError(null);
       } catch (err) {
+        if (ctrl.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          return;
+        }
         if (err instanceof ApiError && err.status === 401) {
           setAuth('out');
         } else {
@@ -191,7 +229,10 @@ export default function App() {
           if (!opts.silent) showToast(msg);
         }
       } finally {
-        if (!opts.silent) {
+        if (opts.reset && timelineAbortRef.current === ctrl) {
+          timelineAbortRef.current = null;
+        }
+        if (!ctrl.signal.aborted && !opts.silent) {
           setLoading(false);
           setLoadingMore(false);
         }
@@ -200,26 +241,54 @@ export default function App() {
     [effectiveFeedId, effectiveGroup, selectedLabel, effectiveFilter, searchQuery, showToast]
   );
 
+  // Cold start: fetch ONLY feeds + timeline (2 calls instead of 5); defer rules/ai/retention until needed
   useEffect(() => {
     if (auth !== 'in') return;
     void loadFeeds();
-    void loadRules();
-    void api.getAiSettings()
-      .then((s) => {
-        setDefaultTranslateDisplay(s.defaultTranslateDisplay);
-        setTranslateProvider(s.translateProvider);
-      })
-      .catch(() => undefined);
-    void api.getRetentionStatus()
-      .then((r) => setRetentionDays(r.retentionDays))
-      .catch(() => undefined);
-  }, [auth, loadFeeds, loadRules]);
+  }, [auth, loadFeeds]);
 
   useEffect(() => {
     if (auth !== 'in') return;
-    if (!isTimelineView) return;
     void loadTimeline({ reset: true });
+  }, [auth, loadTimeline]);
+
+  // Refresh timeline lazily when returning to the tab if a mutation happened while away
+  useEffect(() => {
+    if (auth !== 'in' || !isTimelineView) return;
+    if (timelineDirtyRef.current) {
+      timelineDirtyRef.current = false;
+      void loadTimeline({ reset: true, silent: true });
+    }
   }, [auth, isTimelineView, loadTimeline]);
+
+  // Lazy-load secondary settings summaries only when entering Settings / Rules / AI / Article
+  useEffect(() => {
+    if (auth !== 'in') return;
+    const needSettings = activeTab === 'settings' || activeSheet !== null;
+    if ((needSettings || activeSheet === 'rules') && !rulesLoadedRef.current) {
+      rulesLoadedRef.current = true;
+      void loadRules();
+    }
+    if ((needSettings || openArticleId !== null) && !aiLoadedRef.current) {
+      aiLoadedRef.current = true;
+      void api.getAiSettings()
+        .then((s) => {
+          setDefaultTranslateDisplay(s.defaultTranslateDisplay);
+          setTranslateProvider(s.translateProvider);
+        })
+        .catch(() => {
+          aiLoadedRef.current = false;
+        });
+    }
+    if (needSettings && !retentionLoadedRef.current) {
+      retentionLoadedRef.current = true;
+      void api.getRetentionStatus()
+        .then((r) => setRetentionDays(r.retentionDays))
+        .catch(() => {
+          retentionLoadedRef.current = false;
+        });
+    }
+  }, [auth, activeTab, activeSheet, openArticleId, loadRules]);
 
   // Silent foreground refresh when returning to PWA after 3+ minutes away
   useEffect(() => {
@@ -384,6 +453,7 @@ export default function App() {
     patch: { read?: boolean; starred?: boolean },
     feedId?: number
   ) {
+    patchCachedEntry(id, patch);
     const existing = items.find((it) => it.id === id);
     const targetFeedId = feedId ?? existing?.feed_id ?? null;
     const unreadDelta =
@@ -438,7 +508,7 @@ export default function App() {
       showToast(err instanceof Error ? err.message : '刷新失败');
     } finally {
       setRefreshing(false);
-      setPtrPull(0);
+      updatePtrVisual(0);
     }
   }
 
@@ -462,6 +532,11 @@ export default function App() {
     } catch {
       // Ignore network/server errors so user can always exit local session.
     } finally {
+      clearEntryCache();
+      rulesLoadedRef.current = false;
+      aiLoadedRef.current = false;
+      retentionLoadedRef.current = false;
+      timelineDirtyRef.current = false;
       setActiveSheet(null);
       setOpenArticleId(null);
       setScopedView(null);
@@ -472,7 +547,17 @@ export default function App() {
     }
   }
 
-  // Lightweight touch pull-to-refresh on timeline
+  // Lightweight touch pull-to-refresh on timeline using direct DOM updates (zero React re-renders)
+  function updatePtrVisual(pullPx: number, isRefreshing = false) {
+    ptrPullRef.current = pullPx;
+    const el = ptrIndicatorRef.current;
+    if (!el) return;
+    const show = pullPx > 8 || isRefreshing;
+    el.style.display = show ? 'flex' : 'none';
+    el.style.height = `${isRefreshing ? 36 : Math.max(0, pullPx * 0.65)}px`;
+    el.textContent = isRefreshing ? '正在刷新…' : pullPx >= 52 ? '松开立即刷新' : '下拉刷新';
+  }
+
   function onTouchStart(e: TouchEvent<HTMLElement>) {
     if (refreshing || window.scrollY > 2) return;
     ptrStartYRef.current = e.touches[0]?.clientY ?? null;
@@ -482,24 +567,21 @@ export default function App() {
     if (ptrStartYRef.current === null || refreshing) return;
     if (window.scrollY > 2) {
       ptrStartYRef.current = null;
-      setPtrPull(0);
+      updatePtrVisual(0);
       return;
     }
     const delta = (e.touches[0]?.clientY ?? 0) - ptrStartYRef.current;
-    if (delta > 0) {
-      setPtrPull(Math.min(72, delta * 0.45));
-    } else {
-      setPtrPull(0);
-    }
+    updatePtrVisual(delta > 0 ? Math.min(72, delta * 0.45) : 0);
   }
 
   function onTouchEnd() {
     if (ptrStartYRef.current === null) return;
     ptrStartYRef.current = null;
-    if (ptrPull >= 52 && !refreshing) {
+    if (ptrPullRef.current >= 52 && !refreshing) {
+      updatePtrVisual(0, true);
       void handleRefresh();
     } else {
-      setPtrPull(0);
+      updatePtrVisual(0);
     }
   }
 
@@ -562,13 +644,13 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {isTimelineView && (
-        <div
-          className="tab-page"
-          onTouchStart={onTouchStart}
-          onTouchMove={onTouchMove}
-          onTouchEnd={onTouchEnd}
-        >
+      <div
+        className="tab-page"
+        style={{ display: isTimelineView ? undefined : 'none' }}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+      >
           <header className="app-header">
             <div className="header-inner">
               <div className="brand">
@@ -689,14 +771,16 @@ export default function App() {
             </div>
           </header>
 
-          {(ptrPull > 8 || refreshing) && (
-            <div
-              className="ptr-indicator"
-              style={{ height: refreshing ? 36 : Math.max(0, ptrPull * 0.65) }}
-            >
-              {refreshing ? '正在刷新…' : ptrPull >= 52 ? '松开立即刷新' : '下拉刷新'}
-            </div>
-          )}
+          <div
+            ref={ptrIndicatorRef}
+            className="ptr-indicator"
+            style={{
+              display: refreshing ? 'flex' : 'none',
+              height: refreshing ? 36 : 0
+            }}
+          >
+            {refreshing ? '正在刷新…' : '下拉刷新'}
+          </div>
 
           <main className={`timeline-view ${showBottomTabs ? 'has-bottom-tabs' : ''}`}>
             {selectedLabel && (
@@ -863,41 +947,46 @@ export default function App() {
             )}
           </main>
         </div>
-      )}
 
-      {!scopedView && activeTab === 'feeds' && (
-        <SubscriptionsTab
-          feeds={feeds}
-          unreadTotal={unreadTotal}
-          feedsError={feedsError}
-          onRetryLoad={() => void loadFeeds()}
-          onOpenScoped={handleOpenScoped}
-          onFeedsChanged={async () => {
-            await loadFeeds();
-            await loadTimeline({ reset: true, silent: true });
-          }}
-          onFeedDeleted={() => {
-            setScopedView(null);
-          }}
-          onToast={showToast}
-        />
-      )}
+      <Suspense fallback={null}>
+        {!scopedView && activeTab === 'feeds' && (
+          <SubscriptionsTab
+            feeds={feeds}
+            unreadTotal={unreadTotal}
+            feedsError={feedsError}
+            onRetryLoad={() => void loadFeeds()}
+            onOpenScoped={handleOpenScoped}
+            onFeedsChanged={async () => {
+              await loadFeeds();
+              if (isTimelineView) {
+                await loadTimeline({ reset: true, silent: true });
+              } else {
+                timelineDirtyRef.current = true;
+              }
+            }}
+            onFeedDeleted={() => {
+              setScopedView(null);
+            }}
+            onToast={showToast}
+          />
+        )}
 
-      {!scopedView && activeTab === 'settings' && (
-        <SettingsTab
-          feedsCount={regularFeeds.length}
-          unreadTotal={unreadTotal}
-          prefs={prefs}
-          enabledRulesCount={enabledRulesCount}
-          translateProvider={translateProvider}
-          retentionDays={retentionDays}
-          onOpenReadingSettings={() => handleOpenSheet('reading')}
-          onOpenAiSettings={() => handleOpenSheet('ai')}
-          onOpenRules={() => handleOpenSheet('rules')}
-          onOpenDataSettings={() => handleOpenSheet('data')}
-          onLogout={handleLogout}
-        />
-      )}
+        {!scopedView && activeTab === 'settings' && (
+          <SettingsTab
+            feedsCount={regularFeeds.length}
+            unreadTotal={unreadTotal}
+            prefs={prefs}
+            enabledRulesCount={enabledRulesCount}
+            translateProvider={translateProvider}
+            retentionDays={retentionDays}
+            onOpenReadingSettings={() => handleOpenSheet('reading')}
+            onOpenAiSettings={() => handleOpenSheet('ai')}
+            onOpenRules={() => handleOpenSheet('rules')}
+            onOpenDataSettings={() => handleOpenSheet('data')}
+            onLogout={handleLogout}
+          />
+        )}
+      </Suspense>
 
       {showBottomTabs && (
         <nav className="bottom-tab-bar" aria-label="主导航">
@@ -938,66 +1027,86 @@ export default function App() {
         </nav>
       )}
 
-      <ArticleSheet
-        entryId={openArticleId}
-        open={openArticleId !== null}
-        feeds={feeds}
-        defaultTranslateDisplay={defaultTranslateDisplay}
-        prevEntry={prevEntry}
-        nextEntry={nextEntry}
-        onNavigateEntry={handleNavigateArticle}
-        onBack={handleCloseOverlay}
-        onOpenAiSettings={() => handleOpenSheet('ai')}
-        onStateChange={handleEntryStateChange}
-        onToast={showToast}
-      />
+      <Suspense fallback={null}>
+        {openArticleId !== null && (
+          <ArticleSheet
+            entryId={openArticleId}
+            open
+            feeds={feeds}
+            defaultTranslateDisplay={defaultTranslateDisplay}
+            prevEntry={prevEntry}
+            nextEntry={nextEntry}
+            onNavigateEntry={handleNavigateArticle}
+            onBack={handleCloseOverlay}
+            onOpenAiSettings={() => handleOpenSheet('ai')}
+            onStateChange={handleEntryStateChange}
+            onToast={showToast}
+          />
+        )}
 
-      <ReadingSettingsSheet
-        open={activeSheet === 'reading'}
-        prefs={prefs}
-        defaultFilter={defaultFilter}
-        onChangePrefs={handleChangePrefs}
-        onChangeDefaultFilter={handleChangeDefaultFilter}
-        onBack={handleCloseOverlay}
-      />
+        {activeSheet === 'reading' && (
+          <ReadingSettingsSheet
+            open
+            prefs={prefs}
+            defaultFilter={defaultFilter}
+            onChangePrefs={handleChangePrefs}
+            onChangeDefaultFilter={handleChangeDefaultFilter}
+            onBack={handleCloseOverlay}
+          />
+        )}
 
-      <DataSettingsSheet
-        open={activeSheet === 'data'}
-        onBack={handleCloseOverlay}
-        onRetentionUpdated={handleRetentionUpdated}
-        onDataChanged={async () => {
-          await loadFeeds();
-          await loadTimeline({ reset: true, silent: true });
-        }}
-        onToast={showToast}
-      />
+        {activeSheet === 'data' && (
+          <DataSettingsSheet
+            open
+            onBack={handleCloseOverlay}
+            onRetentionUpdated={handleRetentionUpdated}
+            onDataChanged={async () => {
+              clearEntryCache();
+              await loadFeeds();
+              if (isTimelineView) {
+                await loadTimeline({ reset: true, silent: true });
+              } else {
+                timelineDirtyRef.current = true;
+              }
+            }}
+            onToast={showToast}
+          />
+        )}
 
-      <RulesSheet
-        open={activeSheet === 'rules'}
-        rules={rules}
-        feeds={feeds}
-        rulesError={rulesError}
-        onRetryLoad={() => void loadRules()}
-        onBack={handleCloseOverlay}
-        onRulesChanged={async () => {
-          await loadRules();
-          await loadFeeds();
-          if (isTimelineView) {
-            await loadTimeline({ reset: true });
-          }
-        }}
-        onToast={showToast}
-      />
+        {activeSheet === 'rules' && (
+          <RulesSheet
+            open
+            rules={rules}
+            feeds={feeds}
+            rulesError={rulesError}
+            onRetryLoad={() => void loadRules()}
+            onBack={handleCloseOverlay}
+            onRulesChanged={async () => {
+              clearEntryCache();
+              await loadRules();
+              await loadFeeds();
+              if (isTimelineView) {
+                await loadTimeline({ reset: true });
+              } else {
+                timelineDirtyRef.current = true;
+              }
+            }}
+            onToast={showToast}
+          />
+        )}
 
-      <AiSettingsSheet
-        open={activeSheet === 'ai'}
-        onBack={handleCloseOverlay}
-        onSaved={(s) => {
-          setDefaultTranslateDisplay(s.defaultTranslateDisplay);
-          setTranslateProvider(s.translateProvider);
-        }}
-        onToast={showToast}
-      />
+        {activeSheet === 'ai' && (
+          <AiSettingsSheet
+            open
+            onBack={handleCloseOverlay}
+            onSaved={(s) => {
+              setDefaultTranslateDisplay(s.defaultTranslateDisplay);
+              setTranslateProvider(s.translateProvider);
+            }}
+            onToast={showToast}
+          />
+        )}
+      </Suspense>
 
       <ConfirmDialog
         open={confirmMarkAll}
@@ -1018,7 +1127,7 @@ export default function App() {
         }}
       />
 
-      {toast && <div className="toast show">{toast}</div>}
+      {toast && <div className="toast">{toast}</div>}
     </div>
   );
 }

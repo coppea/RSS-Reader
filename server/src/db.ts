@@ -65,6 +65,9 @@ export function openDatabase(dbPath: string): RssDatabase {
     PRAGMA synchronous = NORMAL;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 5000;
+    PRAGMA temp_store = MEMORY;
+    PRAGMA cache_size = -16000;
+    PRAGMA mmap_size = 67108864;
   `);
   initSchema(db);
   return db;
@@ -180,6 +183,7 @@ export function initSchema(db: RssDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_entries_feed_timeline ON entries(feed_id, published_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_entries_state ON entries(read, starred);
     CREATE INDEX IF NOT EXISTS idx_entries_unread_timeline ON entries(read, rule_state, published_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_entries_feed_unread ON entries(feed_id, read, rule_state);
     CREATE INDEX IF NOT EXISTS idx_entries_updated ON entries(updated_at);
   `);
 
