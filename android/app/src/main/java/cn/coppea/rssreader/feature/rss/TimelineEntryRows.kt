@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,10 +34,17 @@ import cn.coppea.rssreader.core.theme.surfaceVariantTint
 import cn.coppea.rssreader.core.ui.MochiPill
 import coil.ImageLoader
 import coil.compose.AsyncImage
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiSheet
+import ui.feice.mochi.basic.MochiSheetContent
+import ui.feice.mochi.basic.MochiSheetHeader
+import ui.feice.mochi.basic.MochiSheetState
 import ui.feice.mochi.basic.MochiSurface
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.glow.mochiPressIndication
 import ui.feice.mochi.icons.MochiLucideIcon
+import ui.feice.mochi.list.MochiListButton
+import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
@@ -261,6 +270,138 @@ internal fun TimelineEntryRow(
             )
         } else {
             Spacer(Modifier.size(0.dp))
+        }
+    }
+}
+
+internal data class RightSwipeVisual(
+    val label: String,
+    val iconName: String,
+    val tint: Color,
+)
+
+internal fun resolveRightSwipeVisual(
+    action: SwipeGestureAction,
+    entry: EntrySummaryDto,
+    blue: Color,
+    slate: Color,
+    amber: Color,
+    purple: Color,
+): RightSwipeVisual = when (action) {
+    SwipeGestureAction.TOGGLE_READ -> RightSwipeVisual(
+        label = if (entry.read) "未读" else "已读",
+        iconName = if (entry.read) "mail" else "check",
+        tint = if (entry.read) slate else blue,
+    )
+    SwipeGestureAction.TOGGLE_STAR -> RightSwipeVisual(
+        label = if (entry.starred) "取消星标" else "星标",
+        iconName = "star",
+        tint = amber,
+    )
+    SwipeGestureAction.OPEN_BROWSER -> RightSwipeVisual(
+        label = "打开原页",
+        iconName = "external-link",
+        tint = purple,
+    )
+    SwipeGestureAction.NONE -> RightSwipeVisual(
+        label = "",
+        iconName = "check",
+        tint = slate,
+    )
+}
+
+@Composable
+internal fun EntryQuickActionSheet(
+    state: MochiSheetState,
+    entry: EntrySummaryDto?,
+    hasUnreadAbove: Boolean,
+    hasUnreadBelow: Boolean,
+    onToggleRead: (EntrySummaryDto) -> Unit,
+    onToggleStar: (EntrySummaryDto) -> Unit,
+    onMarkAboveRead: (EntrySummaryDto) -> Unit,
+    onMarkBelowRead: (EntrySummaryDto) -> Unit,
+    onOpenInBrowser: (EntrySummaryDto) -> Unit,
+    onCopyLink: (EntrySummaryDto) -> Unit,
+) {
+    MochiSheet(state = state) {
+        val target = entry
+        MochiSheetHeader(
+            title = target?.title?.ifBlank { "文章操作" } ?: "文章操作",
+            actions = {
+                MochiBarIconButton(
+                    onClick = { state.hide() },
+                    modifier = Modifier.semantics { contentDescription = "关闭" },
+                ) {
+                    MochiLucideIcon("x")
+                }
+            },
+        )
+        MochiSheetContent {
+            if (target != null) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.padding(bottom = 18.dp),
+                ) {
+                    MochiListSection(header = "快捷操作") {
+                        MochiListButton(
+                            text = if (target.read) "标为未读" else "标为已读",
+                            onClick = {
+                                state.hide()
+                                onToggleRead(target)
+                            },
+                        )
+                        MochiListButton(
+                            text = if (target.starred) "取消星标" else "加入星标",
+                            onClick = {
+                                state.hide()
+                                onToggleStar(target)
+                            },
+                        )
+                    }
+
+                    if (hasUnreadAbove || hasUnreadBelow) {
+                        MochiListSection(header = "批量已读") {
+                            if (hasUnreadAbove) {
+                                MochiListButton(
+                                    text = "将以上标为已读",
+                                    onClick = {
+                                        state.hide()
+                                        onMarkAboveRead(target)
+                                    },
+                                )
+                            }
+                            if (hasUnreadBelow) {
+                                MochiListButton(
+                                    text = "将以下标为已读",
+                                    onClick = {
+                                        state.hide()
+                                        onMarkBelowRead(target)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    if (target.url.isNotBlank()) {
+                        MochiListSection(header = "原文链接") {
+                            MochiListButton(
+                                text = "在内置浏览器打开原页",
+                                onClick = {
+                                    state.hide()
+                                    onOpenInBrowser(target)
+                                },
+                            )
+                            MochiListButton(
+                                text = "复制原文链接",
+                                onClick = {
+                                    state.hide()
+                                    onCopyLink(target)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

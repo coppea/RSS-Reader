@@ -38,6 +38,8 @@ fun ReadingSettingsScreen(
         ?: 1
     val defaultFilterOptions = remember { persistentListOf("未读", "全部") }
     val selectedDefaultFilterIdx = if (state.prefs.defaultFilter == EntryFilter.ALL) 1 else 0
+    val rightSwipeLabels = remember { SwipeGestureAction.entries.map { it.label }.toImmutableList() }
+    val selectedRightSwipeIdx = SwipeGestureAction.entries.indexOf(state.prefs.rightSwipeAction).coerceAtLeast(0)
 
     FeatureSettingsScaffold(
         title = "阅读与外观",
@@ -122,6 +124,75 @@ fun ReadingSettingsScreen(
                         checked = state.prefs.volumeKeyScroll,
                         onCheckedChange = { checked ->
                             store.updatePrefs { it.copy(volumeKeyScroll = checked) }
+                        },
+                    )
+                },
+            )
+        }
+
+        MochiListSection(
+            header = "手势与快捷操作",
+            footer = "右滑直接触发动作；左滑仍可展开完整按钮菜单。正文横滑会自动避开系统侧滑返回边缘。",
+        ) {
+            MochiListPickerRow(
+                title = "列表右滑动作",
+                options = rightSwipeLabels,
+                selectedIndex = selectedRightSwipeIdx,
+                onSelect = { idx ->
+                    val action = SwipeGestureAction.entries.getOrElse(idx) { SwipeGestureAction.TOGGLE_READ }
+                    store.updatePrefs { it.copy(rightSwipeAction = action) }
+                },
+            )
+            MochiListRow(
+                title = "滚动自动标已读",
+                subtitle = "文章完全滑出屏幕顶部后自动标为已读",
+                trailing = {
+                    MochiSwitch(
+                        checked = state.prefs.markReadOnScroll,
+                        onCheckedChange = { checked ->
+                            store.updatePrefs { it.copy(markReadOnScroll = checked) }
+                        },
+                    )
+                },
+            )
+            MochiListRow(
+                title = "正文左右滑切篇",
+                subtitle = "横滑切换上一篇或下一篇",
+                trailing = {
+                    MochiSwitch(
+                        checked = state.prefs.swipeArticleNav,
+                        onCheckedChange = { checked ->
+                            store.updatePrefs { it.copy(swipeArticleNav = checked) }
+                        },
+                    )
+                },
+            )
+        }
+
+        MochiListSection(
+            header = "浏览器与外链",
+            footer = "Chrome Custom Tabs 可复用系统浏览器登录态，无兼容浏览器时会自动回退到外部浏览器。",
+        ) {
+            MochiListRow(
+                title = "外链使用内置浏览器",
+                subtitle = "点击正文内链接时通过 Custom Tabs 打开",
+                trailing = {
+                    MochiSwitch(
+                        checked = state.prefs.useCustomTabsForLinks,
+                        onCheckedChange = { checked ->
+                            store.updatePrefs { it.copy(useCustomTabsForLinks = checked) }
+                        },
+                    )
+                },
+            )
+            MochiListRow(
+                title = "「原页」直接用内置浏览器",
+                subtitle = "关闭时在文章内嵌 WebView 中加载原页",
+                trailing = {
+                    MochiSwitch(
+                        checked = state.prefs.originalPageInCustomTabs,
+                        onCheckedChange = { checked ->
+                            store.updatePrefs { it.copy(originalPageInCustomTabs = checked) }
                         },
                     )
                 },

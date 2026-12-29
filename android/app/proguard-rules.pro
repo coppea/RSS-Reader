@@ -36,6 +36,9 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
+# WorkManager Worker
+-keep class cn.coppea.rssreader.feature.rss.BackgroundSyncWorker { *; }
+
 # Coil & Mochi Compose
 -dontwarn coil.**
 -dontwarn ui.feice.mochi.**

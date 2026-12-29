@@ -668,6 +668,59 @@ $extractWarnHtml
       window.requestAnimationFrame(report);
     }
   }, { passive: true });
+
+  // Horizontal swipe navigation between articles, ignoring edges and scrollable blocks.
+  var swStartX = 0, swStartY = 0, swStartTime = 0, swActive = false;
+  function isInHorizontalScroller(target) {
+    var el = target;
+    while (el && el !== document.body && el !== document.documentElement) {
+      var tag = el.tagName;
+      if (tag === 'PRE' || tag === 'TABLE' || tag === 'IFRAME' || tag === 'VIDEO' || tag === 'CODE') {
+        return true;
+      }
+      if (el.classList && el.classList.contains('video-inline-player')) return true;
+      if (el.scrollWidth && el.clientWidth && el.scrollWidth > el.clientWidth + 4) {
+        var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+        if (cs && (cs.overflowX === 'auto' || cs.overflowX === 'scroll')) return true;
+      }
+      el = el.parentNode;
+    }
+    return false;
+  }
+  document.addEventListener('touchstart', function(ev) {
+    if (!ev.touches || ev.touches.length !== 1) {
+      swActive = false;
+      return;
+    }
+    var t = ev.touches[0];
+    var vw = window.innerWidth || document.documentElement.clientWidth || 360;
+    if (t.clientX < 28 || t.clientX > vw - 28 || isInHorizontalScroller(ev.target)) {
+      swActive = false;
+      return;
+    }
+    swStartX = t.clientX;
+    swStartY = t.clientY;
+    swStartTime = Date.now();
+    swActive = true;
+  }, { passive: true });
+  document.addEventListener('touchmove', function(ev) {
+    if (swActive && ev.touches && ev.touches.length !== 1) {
+      swActive = false;
+    }
+  }, { passive: true });
+  document.addEventListener('touchend', function(ev) {
+    if (!swActive || !ev.changedTouches || ev.changedTouches.length !== 1) return;
+    swActive = false;
+    var t = ev.changedTouches[0];
+    var dx = t.clientX - swStartX;
+    var dy = t.clientY - swStartY;
+    var dt = Date.now() - swStartTime;
+    if (Math.abs(dx) >= 84 && Math.abs(dx) > Math.abs(dy) * 1.8 && dt < 650) {
+      if (bridge && typeof bridge.onHorizontalSwipe === 'function') {
+        try { bridge.onHorizontalSwipe(dx > 0 ? -1 : 1); } catch (e) {}
+      }
+    }
+  }, { passive: true });
 })();
 </script>
 </body>

@@ -1,0 +1,692 @@
+package cn.coppea.rssreader.feature.rss
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+data class LocalCacheStats(
+    val cachedEntries: Int = 0,
+    val cachedContents: Int = 0,
+    val cachedAi: Int = 0,
+    val pendingMutations: Int = 0,
+    val dbSizeBytes: Long = 0L,
+)
+
+enum class PendingMutationKind(val wire: String) {
+    SET_STATE("set_state"),
+    BATCH_STATE("batch_state"),
+    MARK_ALL_READ("mark_all_read"),
+    SAVE_URL("save_url"),
+    ;
+
+    companion object {
+        fun fromWire(wire: String): PendingMutationKind =
+            entries.firstOrNull { it.wire == wire } ?: SET_STATE
+    }
+}
+
+data class PendingMutationRecord(
+    val id: Long,
+    val kind: PendingMutationKind,
+    val entryId: Long? = null,
+    val payloadJson: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val retryCount: Int = 0,
+)
+
+@Serializable
+data class SetStateMutationPayload(
+    val entryId: Long,
+    val read: Boolean? = null,
+    val starred: Boolean? = null,
+)
+
+@Serializable
+data class BatchStateMutationPayload(
+    val ids: List<Long>,
+    val read: Boolean? = null,
+    val starred: Boolean? = null,
+)
+
+@Serializable
+data class MarkAllReadMutationPayload(
+    val feedId: Long? = null,
+    val group: String? = null,
+)
+
+@Serializable
+data class SaveUrlMutationPayload(
+    val url: String,
+    val title: String? = null,
+    val useProxy: Boolean = false,
+    val star: Boolean = false,
+)
+
+interface LocalRssStorage {
+    fun replaceFeeds(feeds: List<FeedDto>)
+    fun getFeeds(): List<FeedDto>
+    fun upsertEntries(entries: List<EntrySummaryDto>)
+    fun queryTimeline(
+        filter: EntryFilter,
+        feedId: Long? = null,
+        group: String? = null,
+        label: String? = null,
+        query: String = "",
+        limit: Int = 30,
+        offset: Int = 0,
+    ): TimelineResponseDto
+
+    fun upsertEntryDetail(detail: EntryDetailDto)
+    fun getEntryDetail(entryId: Long): EntryDetailDto?
+    fun pruneContents(maxArticles: Int)
+    fun getUncachedUnreadEntryIds(limit: Int): List<Long>
+
+    fun upsertAiCache(entryId: Long, sourceMode: String, payload: AiEntryCacheResponseDto)
+    fun getAiCache(entryId: Long, sourceMode: String): AiEntryCacheResponseDto?
+
+    fun applyLocalEntryState(entryId: Long, read: Boolean?, starred: Boolean?)
+    fun applyLocalBatchState(ids: List<Long>, read: Boolean?, starred: Boolean?)
+    fun applyLocalMarkAllRead(feedId: Long? = null, group: String? = null)
+
+    fun enqueueMutation(kind: PendingMutationKind, entryId: Long?, payloadJson: String): Long
+    fun listPendingMutations(): List<PendingMutationRecord>
+    fun deleteMutation(id: Long)
+    fun incrementRetry(id: Long)
+
+    fun getCacheStats(): LocalCacheStats
+    fun clearContentCache()
+    fun clearAll()
+}
+
+private val storageJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
+
+class SqliteLocalRssStorage(
+    context: Context,
+    dbName: String = DB_NAME,
+) : LocalRssStorage {
+    private val appContext = context.applicationContext
+    private val dbFile: File = appContext.getDatabasePath(dbName)
+    private val helper = object : SQLiteOpenHelper(appContext, dbName, null, DB_VERSION) {
+        override fun onConfigure(db: SQLiteDatabase) {
+            super.onConfigure(db)
+            runCatching { db.enableWriteAheadLogging() }
+        }
+
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS feeds (
+                    id INTEGER PRIMARY KEY,
+                    json TEXT NOT NULL,
+                    group_name TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS entries (
+                    id INTEGER PRIMARY KEY,
+                    feed_id INTEGER NOT NULL,
+                    group_name TEXT NOT NULL,
+                    published_at INTEGER NOT NULL,
+                    read INTEGER NOT NULL,
+                    starred INTEGER NOT NULL,
+                    rule_state TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    snippet TEXT NOT NULL,
+                    labels_json TEXT NOT NULL,
+                    summary_json TEXT NOT NULL,
+                    cached_at INTEGER NOT NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_pub ON entries(published_at DESC, id DESC)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_feed_pub ON entries(feed_id, published_at DESC, id DESC)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_read_rule ON entries(read, rule_state)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_starred ON entries(starred)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS entry_contents (
+                    entry_id INTEGER PRIMARY KEY,
+                    detail_json TEXT NOT NULL,
+                    cached_at INTEGER NOT NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS entry_ai_cache (
+                    entry_id INTEGER NOT NULL,
+                    source_mode TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    cached_at INTEGER NOT NULL,
+                    PRIMARY KEY(entry_id, source_mode)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS pending_mutations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    kind TEXT NOT NULL,
+                    entry_id INTEGER,
+                    payload_json TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    retry_count INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent(),
+            )
+        }
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            // Version 1 initial schema.
+        }
+    }
+
+    private fun readFeedGroupMap(db: SQLiteDatabase): Map<Long, String> {
+        val out = HashMap<Long, String>()
+        db.rawQuery("SELECT id, group_name FROM feeds", null).use { c ->
+            while (c.moveToNext()) {
+                out[c.getLong(0)] = c.getString(1).orEmpty()
+            }
+        }
+        return out
+    }
+
+    override fun replaceFeeds(feeds: List<FeedDto>) {
+        val db = helper.writableDatabase
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            db.delete("feeds", null, null)
+            for (f in feeds) {
+                val cv = ContentValues().apply {
+                    put("id", f.id)
+                    put("json", storageJson.encodeToString(f))
+                    put("group_name", f.groupName.trim().ifEmpty { "默认" })
+                    put("title", f.title)
+                    put("updated_at", now)
+                }
+                db.insertWithOnConflict("feeds", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+
+                // Keep entries.group_name synchronized with the latest feed group.
+                val gcv = ContentValues().apply {
+                    put("group_name", f.groupName.trim().ifEmpty { "默认" })
+                }
+                db.update("entries", gcv, "feed_id = ?", arrayOf(f.id.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    override fun getFeeds(): List<FeedDto> {
+        val db = helper.readableDatabase
+        val out = mutableListOf<FeedDto>()
+        db.rawQuery("SELECT json FROM feeds ORDER BY group_name ASC, title ASC, id ASC", null).use { c ->
+            while (c.moveToNext()) {
+                val raw = c.getString(0) ?: continue
+                runCatching { storageJson.decodeFromString<FeedDto>(raw) }
+                    .onSuccess { out.add(it) }
+            }
+        }
+        return out
+    }
+
+    override fun upsertEntries(entries: List<EntrySummaryDto>) {
+        if (entries.isEmpty()) return
+        val db = helper.writableDatabase
+        val now = System.currentTimeMillis()
+        val groupMap = readFeedGroupMap(db)
+        db.beginTransaction()
+        try {
+            for (e in entries) {
+                val cv = ContentValues().apply {
+                    put("id", e.id)
+                    put("feed_id", e.feedId)
+                    put("group_name", groupMap[e.feedId] ?: "默认")
+                    put("published_at", e.publishedAt)
+                    put("read", if (e.read) 1 else 0)
+                    put("starred", if (e.starred) 1 else 0)
+                    put("rule_state", e.ruleState.ifBlank { "normal" })
+                    put("title", e.title)
+                    put("snippet", e.snippet)
+                    put("labels_json", storageJson.encodeToString(e.labels))
+                    put("summary_json", storageJson.encodeToString(e))
+                    put("cached_at", now)
+                }
+                db.insertWithOnConflict("entries", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    override fun queryTimeline(
+        filter: EntryFilter,
+        feedId: Long?,
+        group: String?,
+        label: String?,
+        query: String,
+        limit: Int,
+        offset: Int,
+    ): TimelineResponseDto {
+        val db = helper.readableDatabase
+        val where = mutableListOf<String>()
+        val args = mutableListOf<String>()
+
+        if (filter == EntryFilter.HIDDEN) {
+            where.add("rule_state = 'hidden'")
+        } else {
+            where.add("rule_state != 'hidden'")
+        }
+        if (feedId != null) {
+            where.add("feed_id = ?")
+            args.add(feedId.toString())
+        } else if (!group.isNullOrBlank()) {
+            where.add("group_name = ?")
+            args.add(group.trim())
+        }
+        if (filter == EntryFilter.UNREAD) {
+            where.add("read = 0")
+        } else if (filter == EntryFilter.STARRED) {
+            where.add("starred = 1")
+        }
+        if (!label.isNullOrBlank()) {
+            where.add("labels_json LIKE ?")
+            args.add("%\"${label.trim().replace("\"", "")}\"%")
+        }
+        val cleanQuery = query.trim()
+        if (cleanQuery.isNotEmpty()) {
+            val like = "%$cleanQuery%"
+            where.add("(title LIKE ? OR snippet LIKE ?)")
+            args.add(like)
+            args.add(like)
+        }
+
+        val safeLimit = limit.coerceIn(1, 100)
+        val safeOffset = offset.coerceAtLeast(0)
+        val sql = buildString {
+            append("SELECT summary_json FROM entries WHERE ")
+            append(where.joinToString(" AND "))
+            append(" ORDER BY published_at DESC, id DESC LIMIT ? OFFSET ?")
+        }
+        val queryArgs = (args + (safeLimit + 1).toString() + safeOffset.toString()).toTypedArray()
+
+        val rows = mutableListOf<EntrySummaryDto>()
+        db.rawQuery(sql, queryArgs).use { c ->
+            while (c.moveToNext()) {
+                val raw = c.getString(0) ?: continue
+                runCatching { storageJson.decodeFromString<EntrySummaryDto>(raw) }
+                    .onSuccess { dto ->
+                        if (label.isNullOrBlank() || dto.labels.any { it == label.trim() }) {
+                            rows.add(dto)
+                        }
+                    }
+            }
+        }
+        val hasMore = rows.size > safeLimit
+        val items = if (hasMore) rows.take(safeLimit) else rows
+        val unreadTotal = queryInt(db, "SELECT COUNT(*) FROM entries WHERE read = 0 AND rule_state != 'hidden'")
+        val nextCursor = if (hasMore && items.isNotEmpty()) "${safeOffset + items.size}" else null
+        return TimelineResponseDto(
+            items = items,
+            nextCursor = nextCursor,
+            hasMore = hasMore,
+            unreadTotal = unreadTotal,
+        )
+    }
+
+    override fun upsertEntryDetail(detail: EntryDetailDto) {
+        val db = helper.writableDatabase
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            val cv = ContentValues().apply {
+                put("entry_id", detail.id)
+                put("detail_json", storageJson.encodeToString(detail))
+                put("cached_at", now)
+            }
+            db.insertWithOnConflict("entry_contents", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+
+            // Also ensure summary row exists & stays fresh.
+            val summary = EntrySummaryDto(
+                id = detail.id,
+                feedId = detail.feedId,
+                feedTitle = detail.feedTitle,
+                feedSiteUrl = detail.feedSiteUrl,
+                url = detail.url,
+                title = detail.title,
+                author = detail.author,
+                snippet = detail.snippet,
+                publishedAt = detail.publishedAt,
+                fetchedAt = detail.fetchedAt,
+                updatedAt = detail.updatedAt,
+                read = detail.read,
+                starred = detail.starred,
+                ruleState = detail.ruleState,
+                labels = detail.labels,
+                ruleHits = detail.ruleHits,
+                preferIframe = detail.preferIframe,
+                skipAi = detail.skipAi,
+                autoSummary = detail.autoSummary,
+                autoTranslate = detail.autoTranslate,
+                hasVideo = detail.hasVideo,
+                thumbnailUrl = detail.thumbnailUrl,
+                thumbnailProxyUrl = detail.thumbnailProxyUrl,
+                thumbnailHost = detail.thumbnailHost,
+                extractionStatus = detail.extractionStatus,
+            )
+            val groupMap = readFeedGroupMap(db)
+            val ecv = ContentValues().apply {
+                put("id", summary.id)
+                put("feed_id", summary.feedId)
+                put("group_name", groupMap[summary.feedId] ?: "默认")
+                put("published_at", summary.publishedAt)
+                put("read", if (summary.read) 1 else 0)
+                put("starred", if (summary.starred) 1 else 0)
+                put("rule_state", summary.ruleState.ifBlank { "normal" })
+                put("title", summary.title)
+                put("snippet", summary.snippet)
+                put("labels_json", storageJson.encodeToString(summary.labels))
+                put("summary_json", storageJson.encodeToString(summary))
+                put("cached_at", now)
+            }
+            db.insertWithOnConflict("entries", null, ecv, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    override fun getEntryDetail(entryId: Long): EntryDetailDto? {
+        val db = helper.readableDatabase
+        db.rawQuery(
+            "SELECT detail_json FROM entry_contents WHERE entry_id = ?",
+            arrayOf(entryId.toString()),
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            val raw = c.getString(0) ?: return null
+            return runCatching { storageJson.decodeFromString<EntryDetailDto>(raw) }.getOrNull()
+        }
+    }
+
+    override fun pruneContents(maxArticles: Int) {
+        val safeMax = maxArticles.coerceAtLeast(20)
+        val db = helper.writableDatabase
+        db.execSQL(
+            """
+            DELETE FROM entry_contents
+            WHERE entry_id NOT IN (
+                SELECT entry_id FROM entry_contents ORDER BY cached_at DESC LIMIT ?
+            )
+            """.trimIndent(),
+            arrayOf(safeMax),
+        )
+    }
+
+    override fun getUncachedUnreadEntryIds(limit: Int): List<Long> {
+        val db = helper.readableDatabase
+        val out = mutableListOf<Long>()
+        db.rawQuery(
+            """
+            SELECT e.id FROM entries e
+            LEFT JOIN entry_contents c ON c.entry_id = e.id
+            WHERE e.read = 0 AND e.rule_state != 'hidden' AND c.entry_id IS NULL
+            ORDER BY e.published_at DESC, e.id DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(limit.coerceIn(1, 50).toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(c.getLong(0))
+            }
+        }
+        return out
+    }
+
+    override fun upsertAiCache(entryId: Long, sourceMode: String, payload: AiEntryCacheResponseDto) {
+        val db = helper.writableDatabase
+        val cv = ContentValues().apply {
+            put("entry_id", entryId)
+            put("source_mode", sourceMode)
+            put("payload_json", storageJson.encodeToString(payload))
+            put("cached_at", System.currentTimeMillis())
+        }
+        db.insertWithOnConflict("entry_ai_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    override fun getAiCache(entryId: Long, sourceMode: String): AiEntryCacheResponseDto? {
+        val db = helper.readableDatabase
+        db.rawQuery(
+            "SELECT payload_json FROM entry_ai_cache WHERE entry_id = ? AND source_mode = ?",
+            arrayOf(entryId.toString(), sourceMode),
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            val raw = c.getString(0) ?: return null
+            return runCatching { storageJson.decodeFromString<AiEntryCacheResponseDto>(raw) }.getOrNull()
+        }
+    }
+
+    override fun applyLocalEntryState(entryId: Long, read: Boolean?, starred: Boolean?) {
+        if (read == null && starred == null) return
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            updateEntryRowState(db, entryId, read, starred)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    override fun applyLocalBatchState(ids: List<Long>, read: Boolean?, starred: Boolean?) {
+        if (ids.isEmpty() || (read == null && starred == null)) return
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            for (id in ids.distinct()) {
+                updateEntryRowState(db, id, read, starred)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    override fun applyLocalMarkAllRead(feedId: Long?, group: String?) {
+        val db = helper.writableDatabase
+        val ids = mutableListOf<Long>()
+        val where = mutableListOf("read = 0")
+        val args = mutableListOf<String>()
+        if (feedId != null) {
+            where.add("feed_id = ?")
+            args.add(feedId.toString())
+        } else if (!group.isNullOrBlank()) {
+            where.add("group_name = ?")
+            args.add(group.trim())
+        }
+        db.rawQuery("SELECT id FROM entries WHERE ${where.joinToString(" AND ")}", args.toTypedArray()).use { c ->
+            while (c.moveToNext()) ids.add(c.getLong(0))
+        }
+        applyLocalBatchState(ids, read = true, starred = null)
+    }
+
+    private fun updateEntryRowState(db: SQLiteDatabase, entryId: Long, read: Boolean?, starred: Boolean?) {
+        db.rawQuery("SELECT summary_json FROM entries WHERE id = ?", arrayOf(entryId.toString())).use { c ->
+            if (c.moveToFirst()) {
+                val raw = c.getString(0)
+                val parsed = raw?.let { runCatching { storageJson.decodeFromString<EntrySummaryDto>(it) }.getOrNull() }
+                if (parsed != null) {
+                    val updated = parsed.copy(
+                        read = read ?: parsed.read,
+                        starred = starred ?: parsed.starred,
+                    )
+                    val cv = ContentValues().apply {
+                        put("read", if (updated.read) 1 else 0)
+                        put("starred", if (updated.starred) 1 else 0)
+                        put("summary_json", storageJson.encodeToString(updated))
+                    }
+                    db.update("entries", cv, "id = ?", arrayOf(entryId.toString()))
+                }
+            }
+        }
+        db.rawQuery("SELECT detail_json FROM entry_contents WHERE entry_id = ?", arrayOf(entryId.toString())).use { c ->
+            if (c.moveToFirst()) {
+                val raw = c.getString(0)
+                val parsed = raw?.let { runCatching { storageJson.decodeFromString<EntryDetailDto>(it) }.getOrNull() }
+                if (parsed != null) {
+                    val updated = parsed.copy(
+                        read = read ?: parsed.read,
+                        starred = starred ?: parsed.starred,
+                    )
+                    val cv = ContentValues().apply {
+                        put("detail_json", storageJson.encodeToString(updated))
+                    }
+                    db.update("entry_contents", cv, "entry_id = ?", arrayOf(entryId.toString()))
+                }
+            }
+        }
+    }
+
+    override fun enqueueMutation(kind: PendingMutationKind, entryId: Long?, payloadJson: String): Long {
+        val db = helper.writableDatabase
+        // Coalesce repeated SET_STATE mutations for the same entryId into one row.
+        if (kind == PendingMutationKind.SET_STATE && entryId != null) {
+            val incoming = runCatching { storageJson.decodeFromString<SetStateMutationPayload>(payloadJson) }.getOrNull()
+            if (incoming != null) {
+                db.rawQuery(
+                    "SELECT id, payload_json FROM pending_mutations WHERE kind = ? AND entry_id = ? ORDER BY id DESC LIMIT 1",
+                    arrayOf(PendingMutationKind.SET_STATE.wire, entryId.toString()),
+                ).use { c ->
+                    if (c.moveToFirst()) {
+                        val rowId = c.getLong(0)
+                        val existing = runCatching {
+                            storageJson.decodeFromString<SetStateMutationPayload>(c.getString(1).orEmpty())
+                        }.getOrNull()
+                        if (existing != null) {
+                            val merged = SetStateMutationPayload(
+                                entryId = entryId,
+                                read = incoming.read ?: existing.read,
+                                starred = incoming.starred ?: existing.starred,
+                            )
+                            val cv = ContentValues().apply {
+                                put("payload_json", storageJson.encodeToString(merged))
+                            }
+                            db.update("pending_mutations", cv, "id = ?", arrayOf(rowId.toString()))
+                            return rowId
+                        }
+                    }
+                }
+            }
+        }
+
+        val cv = ContentValues().apply {
+            put("kind", kind.wire)
+            if (entryId != null) put("entry_id", entryId) else putNull("entry_id")
+            put("payload_json", payloadJson)
+            put("created_at", System.currentTimeMillis())
+            put("retry_count", 0)
+        }
+        return db.insert("pending_mutations", null, cv)
+    }
+
+    override fun listPendingMutations(): List<PendingMutationRecord> {
+        val db = helper.readableDatabase
+        val out = mutableListOf<PendingMutationRecord>()
+        db.rawQuery(
+            "SELECT id, kind, entry_id, payload_json, created_at, retry_count FROM pending_mutations ORDER BY id ASC",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val entryId = if (c.isNull(2)) null else c.getLong(2)
+                out.add(
+                    PendingMutationRecord(
+                        id = c.getLong(0),
+                        kind = PendingMutationKind.fromWire(c.getString(1).orEmpty()),
+                        entryId = entryId,
+                        payloadJson = c.getString(3).orEmpty(),
+                        createdAt = c.getLong(4),
+                        retryCount = c.getInt(5),
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    override fun deleteMutation(id: Long) {
+        helper.writableDatabase.delete("pending_mutations", "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun incrementRetry(id: Long) {
+        helper.writableDatabase.execSQL(
+            "UPDATE pending_mutations SET retry_count = retry_count + 1 WHERE id = ?",
+            arrayOf(id),
+        )
+    }
+
+    override fun getCacheStats(): LocalCacheStats {
+        val db = helper.readableDatabase
+        val sizeBytes = runCatching {
+            val wal = File(dbFile.path + "-wal")
+            (if (dbFile.exists()) dbFile.length() else 0L) + (if (wal.exists()) wal.length() else 0L)
+        }.getOrDefault(0L)
+        return LocalCacheStats(
+            cachedEntries = queryInt(db, "SELECT COUNT(*) FROM entries"),
+            cachedContents = queryInt(db, "SELECT COUNT(*) FROM entry_contents"),
+            cachedAi = queryInt(db, "SELECT COUNT(*) FROM entry_ai_cache"),
+            pendingMutations = queryInt(db, "SELECT COUNT(*) FROM pending_mutations"),
+            dbSizeBytes = sizeBytes,
+        )
+    }
+
+    override fun clearContentCache() {
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("entry_contents", null, null)
+            db.delete("entry_ai_cache", null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    override fun clearAll() {
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("feeds", null, null)
+            db.delete("entries", null, null)
+            db.delete("entry_contents", null, null)
+            db.delete("entry_ai_cache", null, null)
+            db.delete("pending_mutations", null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun queryInt(db: SQLiteDatabase, sql: String): Int =
+        db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+    companion object {
+        const val DB_NAME = "rss_local_cache_v1.db"
+        const val DB_VERSION = 1
+    }
+}

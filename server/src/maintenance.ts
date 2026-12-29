@@ -1,4 +1,4 @@
-import type { PurgeResult, RetentionStatus } from '@rss-reader/shared';
+import { READ_LATER_FEED_URL, type PurgeResult, type RetentionStatus } from '@rss-reader/shared';
 import { deleteEntryFts, type RssDatabase } from './db.js';
 
 const RETENTION_SETTINGS_KEY = 'retention_settings';
@@ -47,7 +47,9 @@ export function getRetentionStatus(db: RssDatabase): RetentionStatus {
   if (retentionDays > 0) {
     const cutoff = Date.now() - retentionDays * DAY_MS;
     expirableEntries = Number(
-      (db.prepare('SELECT COUNT(*) AS c FROM entries WHERE starred = 0 AND published_at < ?').get(cutoff) as { c: number }).c
+      (db.prepare(
+        'SELECT COUNT(*) AS c FROM entries WHERE starred = 0 AND published_at < ? AND feed_id NOT IN (SELECT id FROM feeds WHERE url = ?)'
+      ).get(cutoff, READ_LATER_FEED_URL) as { c: number }).c
     );
   }
 
@@ -89,13 +91,17 @@ export function purgeExpiredEntries(db: RssDatabase, overrideDays?: number): Pur
 
   db.exec('BEGIN');
   try {
-    const ids = db.prepare('SELECT id FROM entries WHERE starred = 0 AND published_at < ?').all(cutoff) as Array<{
+    const ids = db.prepare(
+      'SELECT id FROM entries WHERE starred = 0 AND published_at < ? AND feed_id NOT IN (SELECT id FROM feeds WHERE url = ?)'
+    ).all(cutoff, READ_LATER_FEED_URL) as Array<{
       id: number;
     }>;
     for (const row of ids) {
       deleteEntryFts(db, row.id);
     }
-    const res = db.prepare('DELETE FROM entries WHERE starred = 0 AND published_at < ?').run(cutoff);
+    const res = db.prepare(
+      'DELETE FROM entries WHERE starred = 0 AND published_at < ? AND feed_id NOT IN (SELECT id FROM feeds WHERE url = ?)'
+    ).run(cutoff, READ_LATER_FEED_URL);
     deleted = Number(res.changes);
     writeStoredRetention(db, { retentionDays: current.retentionDays, lastPurgeAt: now });
     db.exec('COMMIT');

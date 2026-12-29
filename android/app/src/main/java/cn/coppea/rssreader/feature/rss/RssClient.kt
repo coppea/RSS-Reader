@@ -20,6 +20,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import kotlin.coroutines.coroutineContext
 
+class HttpStatusException(val statusCode: Int, message: String) : RuntimeException(message)
+
 class RssClient(
     private val httpClient: OkHttpClient,
     private val streamHttpClient: OkHttpClient = httpClient,
@@ -448,6 +450,55 @@ class RssClient(
         }
     }
 
+    suspend fun saveUrl(
+        base: String,
+        token: String,
+        url: String,
+        title: String? = null,
+        useProxy: Boolean = false,
+        star: Boolean = false,
+    ): Result<SaveUrlResponseDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildJsonObject {
+                put("url", url.trim())
+                if (!title.isNullOrBlank()) put("title", title.trim())
+                put("use_proxy", useProxy)
+                put("star", star)
+            }
+            executeJson(
+                authRequest("$base/api/entries/save-url", token)
+                    .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
+
+    suspend fun batchEntryState(
+        base: String,
+        token: String,
+        ids: List<Long>,
+        read: Boolean? = null,
+        starred: Boolean? = null,
+    ): Result<BatchEntryStateResponseDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildJsonObject {
+                put(
+                    "ids",
+                    buildJsonArray {
+                        ids.distinct().forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                    },
+                )
+                if (read != null) put("read", read)
+                if (starred != null) put("starred", starred)
+            }
+            executeJson(
+                authRequest("$base/api/entries/batch-state", token)
+                    .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
+
     suspend fun markAllRead(
         base: String,
         token: String,
@@ -720,7 +771,7 @@ class RssClient(
         response.use { res ->
             val raw = res.body?.string().orEmpty()
             if (!res.isSuccessful) {
-                error(parseErrorMessage(res.code, raw))
+                throw HttpStatusException(res.code, parseErrorMessage(res.code, raw))
             }
             return raw
         }

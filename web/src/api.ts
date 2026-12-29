@@ -2,6 +2,8 @@ import type {
   AiEntryCacheResponse,
   AiSettingsPublic,
   AiTestResult,
+  BatchEntryStateInput,
+  BatchEntryStateResponse,
   CreateFeedInput,
   CreateRuleInput,
   EntryDetail,
@@ -14,6 +16,8 @@ import type {
   Rule,
   RulePreviewResult,
   RuleReplayResult,
+  SaveUrlInput,
+  SaveUrlResponse,
   TimelineResponse,
   UpdateAiSettingsInput,
   UpdateFeedInput,
@@ -134,6 +138,16 @@ export const api = {
       `/api/entries/${id}/state`,
       { method: 'POST', body: JSON.stringify(patch) }
     ),
+  saveUrl: (input: SaveUrlInput) =>
+    request<SaveUrlResponse>('/api/entries/save-url', {
+      method: 'POST',
+      body: JSON.stringify(input)
+    }),
+  batchEntryState: (input: BatchEntryStateInput) =>
+    request<BatchEntryStateResponse>('/api/entries/batch-state', {
+      method: 'POST',
+      body: JSON.stringify(input)
+    }),
   markAllRead: (opts?: { feedId?: number | null; group?: string | null }) =>
     request<{ updated: number }>('/api/entries/mark-all-read', {
       method: 'POST',

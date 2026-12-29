@@ -14,6 +14,8 @@ export interface ExtractResult {
   html: string;
   plainText: string;
   method: 'defuddle' | 'readability' | 'sanitize' | 'raw';
+  title?: string;
+  author?: string | null;
 }
 
 const LAZY_IMG_ATTRS = ['data-src', 'data-original', 'data-actualsrc', 'data-lazy-src', 'data-original-src'];
@@ -206,6 +208,7 @@ export async function runExtraction(task: ExtractTask): Promise<ExtractResult> {
   const docHtml = html.includes('<html') ? html : `<!doctype html><html><body>${html}</body></html>`;
   const { document } = parseHTML(docHtml);
   normalizeDomMedia(document as unknown as Document, url);
+  const docTitle = ((document as unknown as Document).title || '').replace(/\s+/g, ' ').trim();
 
   // 1. Try Defuddle
   try {
@@ -216,7 +219,9 @@ export async function runExtraction(task: ExtractTask): Promise<ExtractResult> {
     if (result && result.content) {
       const cleaned = sanitizeReaderHtml(result.content);
       if (cleaned.plainText.length >= 80 || hasEmbeddedMedia(cleaned.html)) {
-        return { ...cleaned, method: 'defuddle' };
+        const title = (result.title || '').replace(/\s+/g, ' ').trim() || docTitle || undefined;
+        const author = (result.author || '').replace(/\s+/g, ' ').trim() || null;
+        return { ...cleaned, method: 'defuddle', title, author };
       }
     }
   } catch {
@@ -232,7 +237,9 @@ export async function runExtraction(task: ExtractTask): Promise<ExtractResult> {
     if (article && article.content) {
       const cleaned = sanitizeReaderHtml(article.content);
       if (cleaned.plainText.length >= 40) {
-        return { ...cleaned, method: 'readability' };
+        const title = (article.title || '').replace(/\s+/g, ' ').trim() || docTitle || undefined;
+        const author = (article.byline || '').replace(/\s+/g, ' ').trim() || null;
+        return { ...cleaned, method: 'readability', title, author };
       }
     }
   } catch {
@@ -241,7 +248,7 @@ export async function runExtraction(task: ExtractTask): Promise<ExtractResult> {
 
   // 3. Final fallback: sanitize body HTML directly
   const cleaned = sanitizeReaderHtml((document as unknown as Document).body?.innerHTML || html);
-  return { ...cleaned, method: 'raw' };
+  return { ...cleaned, method: 'raw', title: docTitle || undefined, author: null };
 }
 
 if (parentPort) {

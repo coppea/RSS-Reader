@@ -2,6 +2,8 @@ package cn.coppea.rssreader
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import cn.coppea.rssreader.core.network.HttpClientFactory
@@ -11,13 +13,19 @@ import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.feature.rss.RssClient
 import cn.coppea.rssreader.feature.rss.RssFormatters
 import cn.coppea.rssreader.feature.rss.RssStore
+import cn.coppea.rssreader.feature.rss.SqliteLocalRssStorage
+import cn.coppea.rssreader.feature.rss.SyncScheduler
 import cn.coppea.rssreader.feature.update.AppUpdater
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.atomic.AtomicLong
 
@@ -29,6 +37,7 @@ data class SharedUrlEvent(
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val nextSharedEventId = AtomicLong(1L)
     private val _sharedEvents = MutableStateFlow<SharedUrlEvent?>(null)
     val sharedEvents: StateFlow<SharedUrlEvent?> = _sharedEvents.asStateFlow()
@@ -60,7 +69,38 @@ class AppContainer(context: Context) {
         context = appContext,
         secretStore = secretStore,
         api = RssClient(httpClient, streamHttpClient),
+        storage = SqliteLocalRssStorage(appContext),
+        onScheduleBackgroundSync = { intervalHours, wifiOnly ->
+            SyncScheduler.schedule(appContext, intervalHours, wifiOnly)
+        },
     )
+
+    init {
+        val prefs = rssStore.state.value.prefs
+        SyncScheduler.schedule(appContext, prefs.bgSyncIntervalHours, prefs.offlineWifiOnly)
+        registerNetworkCallback()
+    }
+
+    private fun registerNetworkCallback() {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        runCatching {
+            cm.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        if (rssStore.state.value.pendingSyncCount > 0 || rssStore.state.value.isOffline) {
+                            syncScope.launch {
+                                val flushed = rssStore.flushPendingMutations()
+                                if (flushed > 0) {
+                                    rssStore.reloadFeeds()
+                                    rssStore.reloadTimeline(showSpinner = false)
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
 
     private val appVersion: Pair<String, Int> = readAppVersion(appContext)
     val appUpdater: AppUpdater = AppUpdater(

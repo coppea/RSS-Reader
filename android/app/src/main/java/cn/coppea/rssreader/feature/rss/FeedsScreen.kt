@@ -1,8 +1,6 @@
 package cn.coppea.rssreader.feature.rss
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -30,7 +25,7 @@ import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
-import kotlin.math.hypot
+import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarIconButton
@@ -63,40 +58,6 @@ import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
-private fun Modifier.onLongPressOverlay(
-    key: Any,
-    onLongPress: () -> Unit,
-): Modifier = pointerInput(key) {
-    val timeoutMs = viewConfiguration.longPressTimeoutMillis
-    val touchSlop = viewConfiguration.touchSlop
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val startPos = down.position
-        val pointerId = down.id
-
-        val releasedOrMoved = withTimeoutOrNull(timeoutMs) {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val activeChanges = event.changes.filter { it.pressed }
-                if (activeChanges.size > 1) return@withTimeoutOrNull true
-                val tracked = event.changes.firstOrNull { it.id == pointerId } ?: return@withTimeoutOrNull true
-                if (tracked.changedToUpIgnoreConsumed()) return@withTimeoutOrNull true
-                val dx = tracked.position.x - startPos.x
-                val dy = tracked.position.y - startPos.y
-                if (hypot(dx, dy) > touchSlop) return@withTimeoutOrNull true
-            }
-        }
-        if (releasedOrMoved == null) {
-            onLongPress()
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                event.changes.forEach { it.consume() }
-                if (event.changes.none { it.pressed }) break
-            }
-        }
-    }
-}
-
 @Composable
 fun FeedsScreen(
     store: RssStore,
@@ -128,17 +89,24 @@ fun FeedsScreen(
     val orange = appTone(AppTone.Orange)
     val blue = appTone(AppTone.Blue)
     val amber = appTone(AppTone.Amber)
+    val indigo = appTone(AppTone.Indigo)
     val red = appTone(AppTone.Red)
     val slate = appTone(AppTone.Slate)
 
-    val groupedFeeds = remember(state.feeds) {
-        state.feeds
+    val readLaterFeed = remember(state.feeds) {
+        state.feeds.firstOrNull { it.url == READ_LATER_FEED_URL }
+    }
+    val regularFeeds = remember(state.feeds) {
+        state.feeds.filter { it.url != READ_LATER_FEED_URL }
+    }
+    val groupedFeeds = remember(regularFeeds) {
+        regularFeeds
             .groupBy { it.groupName.trim().ifEmpty { "默认" } }
             .toSortedMap()
     }
 
-    val errorFeeds = remember(state.feeds) {
-        state.feeds.filter { !it.lastError.isNullOrBlank() }
+    val errorFeeds = remember(regularFeeds) {
+        regularFeeds.filter { !it.lastError.isNullOrBlank() }
     }
 
     val trimmedQuery = feedSearch.trim()
@@ -349,6 +317,30 @@ fun FeedsScreen(
                                 onOpenScopedTimeline(
                                     AppRoute.ScopedTimeline(filterWire = "starred", title = "星标收藏"),
                                 )
+                            },
+                        )
+                    }
+                    row(key = "smart-read-later") {
+                        val rlUnread = readLaterFeed?.unreadCount ?: 0
+                        MochiListRow(
+                            title = "稍后阅读",
+                            value = if (rlUnread > 0) "$rlUnread" else null,
+                            chevron = true,
+                            leadingStyle = MochiListLeadingStyle.Tile,
+                            leading = {
+                                MochiListIconTile(containerColor = indigo) {
+                                    MochiLucideIcon("bookmark", size = 16.dp)
+                                }
+                            },
+                            onClick = {
+                                val rl = readLaterFeed
+                                if (rl != null) {
+                                    onOpenScopedTimeline(
+                                        AppRoute.ScopedTimeline(feedId = rl.id, title = "稍后阅读"),
+                                    )
+                                } else {
+                                    toast.show("暂无稍后阅读文章", subtitle = "从其他 App 分享链接即可保存")
+                                }
                             },
                         )
                     }

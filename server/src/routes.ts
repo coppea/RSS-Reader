@@ -1,25 +1,31 @@
+import crypto from 'node:crypto';
 import type { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import type {
-  AiSummaryPayload,
-  AiTranslationPayload,
-  CreateFeedInput,
-  CreateRuleInput,
-  EntryDetail,
-  EntryFilter,
-  EntrySummary,
-  Feed,
-  HealthResponse,
-  OpmlImportResult,
-  Rule,
-  RuleHit,
-  TimelineResponse,
-  UpdateAiSettingsInput,
-  UpdateFeedInput,
-  UpdateRuleInput
+import {
+  READ_LATER_FEED_URL,
+  type AiSummaryPayload,
+  type AiTranslationPayload,
+  type BatchEntryStateInput,
+  type BatchEntryStateResponse,
+  type CreateFeedInput,
+  type CreateRuleInput,
+  type EntryDetail,
+  type EntryFilter,
+  type EntrySummary,
+  type Feed,
+  type HealthResponse,
+  type OpmlImportResult,
+  type Rule,
+  type RuleHit,
+  type SaveUrlInput,
+  type SaveUrlResponse,
+  type TimelineResponse,
+  type UpdateAiSettingsInput,
+  type UpdateFeedInput,
+  type UpdateRuleInput
 } from '@rss-reader/shared';
 import type { AppConfig } from './config.js';
-import { deleteEntryFts, seedDefaultFeeds, type RssDatabase } from './db.js';
+import { deleteEntryFts, ensureReadLaterFeed, seedDefaultFeeds, syncEntryFts, type RssDatabase } from './db.js';
 import {
   loadEffectiveAiSettings,
   saveAiSettings,
@@ -53,7 +59,7 @@ import {
   safeEqualStr,
   setSessionCookie
 } from './auth.js';
-import { extractFullArticle } from './extractor.js';
+import { extractFullArticle, extractPageFromUrl } from './extractor.js';
 import {
   extractThumbnailFromHtml,
   getOrigin,
@@ -179,6 +185,53 @@ function parseCursor(raw: string | undefined): { publishedAt: number; id: number
 
 function sanitizeFtsQuery(q: string): string {
   return `"${q.replace(/"/g, '""')}"`;
+}
+
+function escapeHtmlAttr(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function loadEntryDetail(db: RssDatabase, hmacSecret: string, id: number): EntryDetail | null {
+  const row = db.prepare(`
+    SELECT e.id, e.feed_id, f.title AS feed_title, f.site_url AS feed_site_url,
+           e.url, e.title, e.author, e.snippet, e.published_at, e.fetched_at,
+           e.updated_at, e.read, e.starred, e.rule_state,
+           e.rule_hits_json, e.rule_labels_json, e.rule_actions_json,
+           COALESCE(c.feed_html, '') AS feed_html,
+           c.extracted_html,
+           COALESCE(c.plain_text, '') AS plain_text,
+           COALESCE(c.extraction_status, 'none') AS extraction_status,
+           c.extraction_error,
+           ${HAS_VIDEO_SQL}
+    FROM entries e
+    INNER JOIN feeds f ON f.id = e.feed_id
+    LEFT JOIN contents c ON c.entry_id = e.id
+    WHERE e.id = ?
+  `).get(id) as Record<string, unknown> | undefined;
+
+  if (!row) return null;
+
+  const { summary, actions } = mapEntrySummary(row, db, hmacSecret);
+  const origin = getOrigin(String(row.url)) || getOrigin(String(row.feed_site_url || ''));
+  const rewrittenFeedHtml = applyRewrites(String(row.feed_html || ''), actions.rewrites, 'html');
+  const rewrittenExtractedHtml = row.extracted_html
+    ? applyRewrites(String(row.extracted_html), actions.rewrites, 'html')
+    : null;
+
+  return {
+    ...summary,
+    feed_html: rewriteHtmlImages(rewrittenFeedHtml, origin, db, hmacSecret),
+    extracted_html: rewrittenExtractedHtml
+      ? rewriteHtmlImages(rewrittenExtractedHtml, origin, db, hmacSecret)
+      : null,
+    plain_text: String(row.plain_text || ''),
+    extraction_error: row.extraction_error ? String(row.extraction_error) : null
+  };
 }
 
 export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, scheduler: FeedScheduler): void {
@@ -351,12 +404,18 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
   app.delete('/api/feeds/:id', (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
+    const existing = db.prepare('SELECT id, url FROM feeds WHERE id = ?').get(id) as
+      | { id: number; url: string }
+      | undefined;
+    if (!existing) return c.json({ error: 'Feed not found' }, 404);
+    if (existing.url === READ_LATER_FEED_URL) {
+      return c.json({ error: '稍后阅读为内置列表，不可删除' }, 400);
+    }
     const entryIds = db.prepare('SELECT id FROM entries WHERE feed_id = ?').all(id) as Array<{ id: number }>;
     for (const e of entryIds) {
       deleteEntryFts(db, e.id);
     }
-    const res = db.prepare('DELETE FROM feeds WHERE id = ?').run(id);
-    if (Number(res.changes) === 0) return c.json({ error: 'Feed not found' }, 404);
+    db.prepare('DELETE FROM feeds WHERE id = ?').run(id);
     return c.json({ ok: true });
   });
 
@@ -412,8 +471,9 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
     const rows = db.prepare(`
       SELECT title, url, site_url, group_name
       FROM feeds
+      WHERE url != ?
       ORDER BY group_name ASC, title ASC, id ASC
-    `).all() as Array<{ title: string; url: string; site_url: string; group_name: string }>;
+    `).all(READ_LATER_FEED_URL) as Array<{ title: string; url: string; site_url: string; group_name: string }>;
 
     const xml = generateOpml(rows);
     return new Response(xml, {
@@ -529,43 +589,150 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
   app.get('/api/entries/:id', async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
-
-    const row = db.prepare(`
-      SELECT e.id, e.feed_id, f.title AS feed_title, f.site_url AS feed_site_url,
-             e.url, e.title, e.author, e.snippet, e.published_at, e.fetched_at,
-             e.updated_at, e.read, e.starred, e.rule_state,
-             e.rule_hits_json, e.rule_labels_json, e.rule_actions_json,
-             COALESCE(c.feed_html, '') AS feed_html,
-             c.extracted_html,
-             COALESCE(c.plain_text, '') AS plain_text,
-             COALESCE(c.extraction_status, 'none') AS extraction_status,
-             c.extraction_error,
-             ${HAS_VIDEO_SQL}
-      FROM entries e
-      INNER JOIN feeds f ON f.id = e.feed_id
-      LEFT JOIN contents c ON c.entry_id = e.id
-      WHERE e.id = ?
-    `).get(id) as Record<string, unknown> | undefined;
-
-    if (!row) return c.json({ error: 'Entry not found' }, 404);
-
-    const { summary, actions } = mapEntrySummary(row, db, config.hmacSecret);
-    const origin = getOrigin(String(row.url)) || getOrigin(String(row.feed_site_url || ''));
-    const rewrittenFeedHtml = applyRewrites(String(row.feed_html || ''), actions.rewrites, 'html');
-    const rewrittenExtractedHtml = row.extracted_html
-      ? applyRewrites(String(row.extracted_html), actions.rewrites, 'html')
-      : null;
-
-    const detail: EntryDetail = {
-      ...summary,
-      feed_html: rewriteHtmlImages(rewrittenFeedHtml, origin, db, config.hmacSecret),
-      extracted_html: rewrittenExtractedHtml
-        ? rewriteHtmlImages(rewrittenExtractedHtml, origin, db, config.hmacSecret)
-        : null,
-      plain_text: String(row.plain_text || ''),
-      extraction_error: row.extraction_error ? String(row.extraction_error) : null
-    };
+    const detail = loadEntryDetail(db, config.hmacSecret, id);
+    if (!detail) return c.json({ error: 'Entry not found' }, 404);
     return c.json(detail);
+  });
+
+  app.post('/api/entries/save-url', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as SaveUrlInput | null;
+    const rawUrl = body?.url?.trim() || '';
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      return c.json({ error: '请输入有效的网页链接' }, 400);
+    }
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      return c.json({ error: '仅支持 http/https 网页链接' }, 400);
+    }
+
+    parsedUrl.hash = '';
+    const normalizedUrl = parsedUrl.toString();
+    const feedId = ensureReadLaterFeed(db);
+    const now = Date.now();
+
+    const existing = db.prepare(`
+      SELECT e.id, e.starred, COALESCE(c.extraction_status, 'none') AS extraction_status
+      FROM entries e
+      LEFT JOIN contents c ON c.entry_id = e.id
+      WHERE e.feed_id = ? AND e.guid = ?
+    `).get(feedId, normalizedUrl) as
+      | { id: number; starred: number; extraction_status: string }
+      | undefined;
+
+    if (existing) {
+      if (body?.star && existing.starred === 0) {
+        db.prepare('UPDATE entries SET starred = 1, updated_at = ? WHERE id = ?').run(now, existing.id);
+      }
+      if (existing.extraction_status !== 'ok') {
+        await extractFullArticle(db, config, existing.id);
+      }
+      const detail = loadEntryDetail(db, config.hmacSecret, existing.id);
+      if (!detail) return c.json({ error: 'Entry not found' }, 404);
+      const payload: SaveUrlResponse = { entry: detail, created: false, feedId };
+      return c.json(payload, 200);
+    }
+
+    const extracted = await extractPageFromUrl(normalizedUrl, config, Boolean(body?.use_proxy));
+    const userTitle = body?.title?.trim() || '';
+    const finalTitle = userTitle || (extracted.ok ? extracted.title : undefined) || parsedUrl.hostname;
+    const author = extracted.ok ? (extracted.author ?? null) : null;
+    const plainText = extracted.ok ? extracted.plainText : '';
+    const cleanedSnippet = plainText.replace(/\s+/g, ' ').trim();
+    const snippet = cleanedSnippet.length > 160
+      ? cleanedSnippet.slice(0, 160) + '…'
+      : cleanedSnippet || normalizedUrl;
+    const escapedUrl = escapeHtmlAttr(normalizedUrl);
+    const feedHtml = extracted.ok
+      ? extracted.html
+      : `<p>未能自动抓取正文，可点击 <a href="${escapedUrl}" target="_blank" rel="noopener noreferrer">打开原文链接</a> 浏览。</p>`;
+    const extractedHtml = extracted.ok ? extracted.html : null;
+    const extractionStatus = extracted.ok ? 'ok' : 'failed';
+    const extractionError = extracted.ok ? null : extracted.error.slice(0, 300);
+    const contentHash = crypto
+      .createHash('sha256')
+      .update(`${normalizedUrl}\n${plainText}`)
+      .digest('hex')
+      .slice(0, 32);
+
+    const insertRes = db.prepare(`
+      INSERT INTO entries (
+        feed_id, guid, url, title, author, snippet, published_at, fetched_at, updated_at, content_hash, read, starred
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      feedId,
+      normalizedUrl,
+      normalizedUrl,
+      finalTitle,
+      author,
+      snippet,
+      now,
+      now,
+      now,
+      contentHash,
+      body?.read ? 1 : 0,
+      body?.star ? 1 : 0
+    );
+    const entryId = Number(insertRes.lastInsertRowid);
+    db.prepare(`
+      INSERT INTO contents (entry_id, feed_html, extracted_html, plain_text, extraction_status, extraction_error, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(entryId, feedHtml, extractedHtml, plainText, extractionStatus, extractionError, now);
+    syncEntryFts(db, entryId, finalTitle, plainText);
+
+    const detail = loadEntryDetail(db, config.hmacSecret, entryId);
+    if (!detail) return c.json({ error: 'Entry not found' }, 404);
+    const payload: SaveUrlResponse = { entry: detail, created: true, feedId };
+    return c.json(payload, 201);
+  });
+
+  app.post('/api/entries/batch-state', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as BatchEntryStateInput | null;
+    if (!body || !Array.isArray(body.ids) || body.ids.length === 0) {
+      return c.json({ error: '缺少 ids 数组' }, 400);
+    }
+    if (body.read === undefined && body.starred === undefined) {
+      return c.json({ error: '至少需要提供 read 或 starred 字段' }, 400);
+    }
+    const cleanIds = Array.from(
+      new Set(
+        body.ids
+          .map((n) => Number(n))
+          .filter((n) => Number.isInteger(n) && n > 0)
+      )
+    ).slice(0, 500);
+    if (cleanIds.length === 0) {
+      return c.json({ error: '没有有效的文章 ID' }, 400);
+    }
+
+    const sets: string[] = ['updated_at = ?'];
+    const baseParams: Array<number> = [Date.now()];
+    if (body.read !== undefined) {
+      sets.push('read = ?');
+      baseParams.push(body.read ? 1 : 0);
+    }
+    if (body.starred !== undefined) {
+      sets.push('starred = ?');
+      baseParams.push(body.starred ? 1 : 0);
+    }
+
+    const placeholders = cleanIds.map(() => '?').join(', ');
+    let updated = 0;
+    db.exec('BEGIN');
+    try {
+      const res = db
+        .prepare(`UPDATE entries SET ${sets.join(', ')} WHERE id IN (${placeholders})`)
+        .run(...baseParams, ...cleanIds);
+      updated = Number(res.changes);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    const payload: BatchEntryStateResponse = { updated, ids: cleanIds };
+    return c.json(payload);
   });
 
   app.post('/api/entries/:id/extract', async (c) => {

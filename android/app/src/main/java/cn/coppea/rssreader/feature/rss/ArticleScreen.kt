@@ -55,9 +55,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -69,7 +71,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.ClipboardHelper
+import cn.coppea.rssreader.core.ui.CustomTabsHelper
 import cn.coppea.rssreader.core.ui.MochiPill
+import cn.coppea.rssreader.core.ui.rememberCustomTabsWarmup
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import kotlinx.collections.immutable.persistentListOf
@@ -113,6 +117,7 @@ private class RssWebBridge(
     private val onImageFallbackCb: (host: String) -> Unit,
     private val onScrollCb: (progress: Float, hideBar: Boolean) -> Unit,
     private val onBlocksReadyCb: (blocksJson: String) -> Unit,
+    private val onHorizontalSwipeCb: (direction: Int) -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -135,6 +140,11 @@ private class RssWebBridge(
     fun onBlocksReady(blocksJson: String) {
         mainHandler.post { onBlocksReadyCb(blocksJson) }
     }
+
+    @JavascriptInterface
+    fun onHorizontalSwipe(direction: Int) {
+        mainHandler.post { onHorizontalSwipeCb(direction) }
+    }
 }
 
 private fun attachRssBridge(webView: WebView, bridge: RssWebBridge) {
@@ -156,6 +166,7 @@ fun ArticleScreen(
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val cs = MochiTheme.colorScheme
     val isDark = cs.isDark
     val orange = appTone(AppTone.Orange)
@@ -331,20 +342,24 @@ fun ArticleScreen(
         }
     }
 
-    val openExternal: (String) -> Unit = { rawUrl ->
+    val openWithBrowser: (String, Boolean) -> Unit = { rawUrl, useCustomTabs ->
         if (rawUrl.isNotBlank()) {
-            try {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    },
-                )
-            } catch (_: ActivityNotFoundException) {
+            val ok = CustomTabsHelper.openUrl(context, rawUrl, isDark, useCustomTabs = useCustomTabs)
+            if (!ok) {
                 clipboardHelper.copy("rss_url", rawUrl)
                 toast.show("未能打开浏览器，已复制链接")
             }
         }
     }
+
+    val openExternal: (String) -> Unit = { rawUrl ->
+        openWithBrowser(rawUrl, state.prefs.useCustomTabsForLinks)
+    }
+
+    rememberCustomTabsWarmup(
+        url = detail?.url,
+        enabled = state.prefs.useCustomTabsForLinks || state.prefs.originalPageInCustomTabs,
+    )
 
     val navIds = state.articleNavIds.ifEmpty { state.navigableIds }
     val activeIdx = navIds.indexOf(activeEntryId)
@@ -440,6 +455,13 @@ fun ArticleScreen(
     }
 
     val bgInt = if (isDark) AndroidColor.BLACK else AndroidColor.WHITE
+    val latestSwipeNavEnabled = remember { mutableStateOf(state.prefs.swipeArticleNav) }
+    latestSwipeNavEnabled.value = state.prefs.swipeArticleNav
+    val latestPrevId = remember { mutableStateOf(prevId) }
+    latestPrevId.value = prevId
+    val latestNextId = remember { mutableStateOf(nextId) }
+    latestNextId.value = nextId
+
     val bridge: RssWebBridge = remember(store) {
         RssWebBridge(
             onImageClickCb = { urlsJson, idx ->
@@ -462,6 +484,30 @@ fun ArticleScreen(
                 translatableBlocks = blocks
                 if (translateMode != AiTranslateMode.ORIGINAL && translatedBlocks.isNotEmpty()) {
                     pushTranslationToWebView(translateMode)
+                }
+            },
+            onHorizontalSwipeCb = { direction ->
+                if (!latestSwipeNavEnabled.value) return@RssWebBridge
+                if (direction < 0) {
+                    val target = latestPrevId.value
+                    if (target != null) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        hideChrome = false
+                        readProgress = 0f
+                        activeEntryId = target
+                    } else {
+                        toast.show("已是第一篇")
+                    }
+                } else {
+                    val target = latestNextId.value
+                    if (target != null) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        hideChrome = false
+                        readProgress = 0f
+                        activeEntryId = target
+                    } else {
+                        toast.show("已是最后一篇")
+                    }
                 }
             },
         )
@@ -675,9 +721,14 @@ fun ArticleScreen(
 
                     MochiSegmentedControl(
                         selectedIndex = mode,
-                        onSelect = {
-                            mode = it
-                            store.setEntryViewMode(activeEntryId, it)
+                        onSelect = { idx ->
+                            val origUrl = detail?.url.orEmpty()
+                            if (idx == 2 && state.prefs.originalPageInCustomTabs && origUrl.isNotBlank()) {
+                                openWithBrowser(origUrl, true)
+                            } else {
+                                mode = idx
+                                store.setEntryViewMode(activeEntryId, idx)
+                            }
                         },
                         items = persistentListOf("Feed", "全文", "原页"),
                         behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
@@ -1070,10 +1121,17 @@ fun ArticleScreen(
                         },
                     )
                     MochiListButton(
-                        text = "在浏览器打开原文",
+                        text = "在内置浏览器打开原文",
                         onClick = {
                             appearanceSheet.hide()
-                            detail?.url?.let(openExternal)
+                            detail?.url?.let { openWithBrowser(it, true) }
+                        },
+                    )
+                    MochiListButton(
+                        text = "在外部浏览器打开",
+                        onClick = {
+                            appearanceSheet.hide()
+                            detail?.url?.let { openWithBrowser(it, false) }
                         },
                     )
                     MochiListButton(

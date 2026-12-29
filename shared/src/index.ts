@@ -300,3 +300,31 @@ export interface PurgeResult {
   retentionDays: number;
   ranAt: number;
 }
+
+// Read-it-later & Batch Entry State
+export const READ_LATER_FEED_URL = 'internal://read-later';
+
+export interface SaveUrlInput {
+  url: string;
+  title?: string;
+  use_proxy?: boolean;
+  star?: boolean;
+  read?: boolean;
+}
+
+export interface SaveUrlResponse {
+  entry: EntryDetail;
+  created: boolean;
+  feedId: number;
+}
+
+export interface BatchEntryStateInput {
+  ids: number[];
+  read?: boolean;
+  starred?: boolean;
+}
+
+export interface BatchEntryStateResponse {
+  updated: number;
+  ids: number[];
+}

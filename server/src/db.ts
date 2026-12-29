@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { READ_LATER_FEED_URL } from '@rss-reader/shared';
 
 export type RssDatabase = DatabaseSync;
 
@@ -223,4 +224,21 @@ export function seedDefaultFeeds(db: RssDatabase): { added: number; skipped: num
     else skipped += 1;
   }
   return { added, skipped };
+}
+
+export function ensureReadLaterFeed(db: RssDatabase): number {
+  const existing = db.prepare('SELECT id FROM feeds WHERE url = ?').get(READ_LATER_FEED_URL) as
+    | { id: number }
+    | undefined;
+  if (existing) {
+    return Number(existing.id);
+  }
+  const now = Date.now();
+  const res = db.prepare(`
+    INSERT INTO feeds (
+      url, site_url, title, group_name, enabled, poll_interval_sec,
+      fetch_fulltext_on_ingest, use_proxy, next_fetch_at, created_at
+    ) VALUES (?, '', '稍后阅读', '稍后阅读', 0, 86400, 1, 0, 0, ?)
+  `).run(READ_LATER_FEED_URL, now);
+  return Number(res.lastInsertRowid);
 }
