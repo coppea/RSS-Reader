@@ -28,7 +28,6 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    environment: aliyun-docker
     permissions:
       contents: read
     steps:
@@ -49,6 +48,13 @@ jobs:
           if [ -n "$missing" ]; then
             echo "::error::Missing required GitHub Actions variables/secrets:$missing"
             exit 1
+          fi
+          pw_len="$(printf '%s' "$ACR_PASSWORD" | wc -c)"
+          pw_trimmed="$(printf '%s' "$ACR_PASSWORD" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          pw_trimmed_len="$(printf '%s' "$pw_trimmed" | wc -c)"
+          echo "ACR_REGISTRY=$ACR_REGISTRY ACR_NAMESPACE=$ACR_NAMESPACE ACR_USERNAME=$ACR_USERNAME ACR_PASSWORD_LEN=$pw_len"
+          if [ "$pw_len" != "$pw_trimmed_len" ]; then
+            echo "::warning::ACR_PASSWORD contains leading/trailing whitespace or newline (raw=$pw_len, trimmed=$pw_trimmed_len)"
           fi
 
       - uses: actions/checkout@v4
