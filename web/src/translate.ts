@@ -28,6 +28,14 @@ export function annotateTranslatableHtml(html: string): { html: string; blocks: 
     }
   }
 
+  // Decode article images asynchronously; lazy-load all images after the first above-the-fold image
+  doc.body.querySelectorAll('img').forEach((img, idx) => {
+    img.setAttribute('decoding', 'async');
+    if (idx >= 1 && !img.getAttribute('loading')) {
+      img.setAttribute('loading', 'lazy');
+    }
+  });
+
   const candidates = doc.body.querySelectorAll(CANDIDATE_SELECTOR);
   const blocks: TranslatableBlock[] = [];
   let idx = 0;

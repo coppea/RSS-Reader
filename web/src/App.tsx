@@ -526,6 +526,7 @@ export default function App() {
                           src={item.thumbnail_url}
                           alt=""
                           loading="lazy"
+                          decoding="async"
                           className="feed-thumb"
                           referrerPolicy="no-referrer"
                           onError={(e) => {

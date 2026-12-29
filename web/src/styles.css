@@ -12,9 +12,9 @@
   --warn: #b45309;
   --warn-soft: #fef3c7;
   --header-h: 52px;
-  --header-glass: rgba(255, 255, 255, 0.78);
-  --header-glass-top: rgba(255, 255, 255, 0.94);
-  --header-btn-glass: rgba(255, 255, 255, 0.65);
+  --header-glass: rgba(255, 255, 255, 0.96);
+  --header-glass-top: rgba(255, 255, 255, 1);
+  --header-btn-glass: rgba(255, 255, 255, 0.92);
   --reader-font-size: 16px;
   --reader-line-height: 1.78;
 }
@@ -32,8 +32,8 @@
   --danger-soft: #3b1717;
   --warn: #fbbf24;
   --warn-soft: #33260b;
-  --header-glass: rgba(23, 26, 34, 0.78);
-  --header-glass-top: rgba(23, 26, 34, 0.94);
+  --header-glass: rgba(23, 26, 34, 0.96);
+  --header-glass-top: rgba(23, 26, 34, 1);
   --header-btn-glass: rgba(255, 255, 255, 0.08);
 }
 
@@ -51,8 +51,8 @@
     --danger-soft: #3b1717;
     --warn: #fbbf24;
     --warn-soft: #33260b;
-    --header-glass: rgba(23, 26, 34, 0.78);
-    --header-glass-top: rgba(23, 26, 34, 0.94);
+    --header-glass: rgba(23, 26, 34, 0.96);
+    --header-glass-top: rgba(23, 26, 34, 1);
     --header-btn-glass: rgba(255, 255, 255, 0.08);
   }
 }
@@ -362,6 +362,9 @@ body.sheet-open {
   border-radius: 13px;
   padding: 12px 14px;
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 108px;
+  contain: layout style paint;
 }
 
 .feed-item:active {
@@ -457,12 +460,16 @@ body.sheet-open {
   display: flex;
   flex-direction: column;
   transform: translateX(100%);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  visibility: hidden;
+  contain: layout style paint;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.22s;
   pointer-events: none;
 }
 
 .sheet.open {
   transform: translateX(0);
+  visibility: visible;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
   pointer-events: auto;
 }
 
@@ -496,10 +503,11 @@ body.sheet-open {
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
   padding: 16px 16px calc(32px + env(safe-area-inset-bottom, 0px));
 }
 
-/* Immersive floating reading header (article Feed / Fulltext modes only) */
+/* Immersive floating reading header (GPU-friendly solid translucent, zero blur jank) */
 .article-sheet-header.is-floating {
   position: absolute;
   top: 0;
@@ -507,15 +515,15 @@ body.sheet-open {
   right: 0;
   z-index: 20;
   background: var(--header-glass);
-  backdrop-filter: blur(16px) saturate(180%);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.06);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
   will-change: transform, opacity;
 }
 
 .article-sheet-header.is-floating.is-at-top {
   background: var(--header-glass-top);
   border-bottom-color: transparent;
+  box-shadow: none;
 }
 
 .article-sheet-header.is-floating.is-hidden {
@@ -544,9 +552,12 @@ body.sheet-open {
 }
 
 .reading-progress-bar {
+  width: 100%;
   height: 100%;
   background: var(--accent);
-  transition: width 0.08s linear;
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform;
   border-radius: 0 2px 2px 0;
 }
 

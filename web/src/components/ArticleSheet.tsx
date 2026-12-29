@@ -118,9 +118,6 @@ export function ArticleSheet({
   } | null>(null);
   const [showPrefs, setShowPrefs] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [headerHidden, setHeaderHidden] = useState(false);
-  const [atTop, setAtTop] = useState(true);
-  const [readProgress, setReadProgress] = useState(0);
 
   // M3: AI Summary state
   const [summary, setSummary] = useState<AiSummaryPayload | null>(null);
@@ -142,6 +139,11 @@ export function ArticleSheet({
 
   const contentRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const headerHiddenRef = useRef(false);
+  const atTopRef = useRef(true);
+  const scrollRafRef = useRef<number | null>(null);
   const lastScrollTopRef = useRef(0);
   const deltaAccumRef = useRef(0);
   const reportedHostsRef = useRef<Set<string>>(new Set());
@@ -180,39 +182,62 @@ export function ArticleSheet({
     return () => abortAiRequests();
   }, [abortAiRequests]);
 
-  // Reset scroll/header state when switching entries, opening/closing, or changing view mode
+  // Reset scroll/header state via refs & direct DOM ops (zero React re-renders during scroll)
   useEffect(() => {
-    setHeaderHidden(false);
-    setAtTop(true);
-    setReadProgress(0);
+    if (scrollRafRef.current !== null) {
+      cancelAnimationFrame(scrollRafRef.current);
+      scrollRafRef.current = null;
+    }
+    headerHiddenRef.current = false;
+    atTopRef.current = true;
     lastScrollTopRef.current = 0;
     deltaAccumRef.current = 0;
+    headerRef.current?.classList.remove('is-hidden');
+    headerRef.current?.classList.add('is-at-top');
+    if (progressBarRef.current) {
+      progressBarRef.current.style.transform = 'scaleX(0)';
+    }
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [entryId, open, viewMode]);
 
-  // Track scroll progress and auto-hide/show floating header in article reading modes
+  // Track scroll progress (GPU scaleX) and auto-hide/show floating header without re-rendering React
   useEffect(() => {
     const isFloatingMode = viewMode !== 'iframe';
     if (!open || !isFloatingMode) return;
     const el = scrollRef.current;
     if (!el) return;
 
-    function handleScroll() {
+    function applyScrollFrame() {
+      scrollRafRef.current = null;
       const target = scrollRef.current;
       if (!target) return;
       const st = Math.max(0, target.scrollTop);
       const maxScroll = target.scrollHeight - target.clientHeight;
-      setAtTop(st < 16);
+      const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, st / maxScroll)) : 0;
+
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${ratio})`;
+      }
+
+      const nextAtTop = st < 16;
+      if (nextAtTop !== atTopRef.current) {
+        atTopRef.current = nextAtTop;
+        headerRef.current?.classList.toggle('is-at-top', nextAtTop);
+      }
+
+      const setHidden = (nextHidden: boolean) => {
+        if (nextHidden !== headerHiddenRef.current) {
+          headerHiddenRef.current = nextHidden;
+          headerRef.current?.classList.toggle('is-hidden', nextHidden);
+        }
+      };
 
       if (maxScroll <= 0) {
-        setReadProgress(0);
-        setHeaderHidden(false);
+        setHidden(false);
         lastScrollTopRef.current = st;
         deltaAccumRef.current = 0;
         return;
       }
-
-      setReadProgress(Math.min(100, Math.max(0, (st / maxScroll) * 100)));
 
       const delta = st - lastScrollTopRef.current;
       lastScrollTopRef.current = st;
@@ -227,19 +252,30 @@ export function ArticleSheet({
       deltaAccumRef.current += delta;
 
       if (st < 48) {
-        setHeaderHidden(false);
+        setHidden(false);
         deltaAccumRef.current = 0;
       } else if (deltaAccumRef.current >= 24) {
-        setHeaderHidden(true);
+        setHidden(true);
         deltaAccumRef.current = 0;
       } else if (deltaAccumRef.current <= -16) {
-        setHeaderHidden(false);
+        setHidden(false);
         deltaAccumRef.current = 0;
       }
     }
 
+    function handleScroll() {
+      if (scrollRafRef.current !== null) return;
+      scrollRafRef.current = requestAnimationFrame(applyScrollFrame);
+    }
+
     el.addEventListener('scroll', handleScroll, { passive: true });
-    return () => el.removeEventListener('scroll', handleScroll);
+    return () => {
+      el.removeEventListener('scroll', handleScroll);
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
   }, [open, viewMode, loading, Boolean(detail)]);
 
   useEffect(() => {
@@ -703,7 +739,8 @@ export function ArticleSheet({
   return (
     <aside className={`sheet ${open ? 'open' : ''}`} aria-hidden={!open} role="dialog" aria-label="文章详情">
       <header
-        className={`sheet-header article-sheet-header${isFloatingHeader ? ' is-floating' : ''}${isFloatingHeader && atTop ? ' is-at-top' : ''}${isFloatingHeader && headerHidden ? ' is-hidden' : ''}`}
+        ref={headerRef}
+        className={`sheet-header article-sheet-header${isFloatingHeader ? ' is-floating is-at-top' : ''}`}
       >
         <button type="button" className="icon-btn" onClick={onBack}>
           ←
@@ -763,7 +800,7 @@ export function ArticleSheet({
 
       {isFloatingHeader && detail && !loading && (
         <div className="reading-progress-track" aria-hidden="true">
-          <div className="reading-progress-bar" style={{ width: `${readProgress}%` }} />
+          <div ref={progressBarRef} className="reading-progress-bar" />
         </div>
       )}
 
