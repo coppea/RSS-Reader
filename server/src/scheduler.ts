@@ -6,6 +6,7 @@ import { extractFullArticle, sanitizeFeedHtml } from './extractor.js';
 import { purgeExpiredEntries } from './maintenance.js';
 import { fetchWithTransport, formatFetchError } from './net.js';
 import { applyRulesToEntry, loadEnabledRules } from './rules.js';
+import { computeEntryMediaMeta } from './media-meta.js';
 
 const FEED_TIMEOUT_MS = 12_000;
 const MAX_BACKOFF_SEC = 24 * 3600;
@@ -103,8 +104,9 @@ export async function fetchFeedById(
 
     const insertEntry = db.prepare(`
       INSERT OR IGNORE INTO entries (
-        feed_id, guid, url, title, author, snippet, published_at, fetched_at, updated_at, content_hash
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        feed_id, guid, url, title, author, snippet, published_at, fetched_at, updated_at, content_hash,
+        has_video, thumbnail_raw_url, extraction_status, media_meta_synced
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', 1)
     `);
     const insertContent = db.prepare(`
       INSERT INTO contents (entry_id, feed_html, plain_text, extraction_status, updated_at)
@@ -119,6 +121,7 @@ export async function fetchFeedById(
     for (const item of parsed.items) {
       const sanitized = await sanitizeFeedHtml(item.rawHtml, item.url || parsed.siteUrl || feed.url);
       const snippet = makeSnippet(sanitized.plainText);
+      const media = computeEntryMediaMeta(sanitized.html, null);
       const resInsert = insertEntry.run(
         feed.id,
         item.guid,
@@ -129,7 +132,9 @@ export async function fetchFeedById(
         item.publishedAt,
         now,
         now,
-        item.contentHash
+        item.contentHash,
+        media.hasVideo,
+        media.thumbnailRawUrl
       );
 
       if (Number(resInsert.changes) > 0) {

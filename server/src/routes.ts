@@ -25,7 +25,8 @@ import {
   type UpdateRuleInput
 } from '@rss-reader/shared';
 import type { AppConfig } from './config.js';
-import { deleteEntryFts, ensureReadLaterFeed, seedDefaultFeeds, syncEntryFts, type RssDatabase } from './db.js';
+import { deleteEntryFts, ensureReadLaterFeed, seedDefaultFeeds, syncEntryFts, syncEntryMediaMeta, type RssDatabase } from './db.js';
+import { computeEntryMediaMeta } from './media-meta.js';
 import {
   loadEffectiveAiSettings,
   saveAiSettings,
@@ -61,10 +62,10 @@ import {
 } from './auth.js';
 import { extractFullArticle, extractPageFromUrl } from './extractor.js';
 import {
-  extractThumbnailFromHtml,
   getOrigin,
   handleImageProxy,
   reportHostNeedsProxy,
+  resolveThumbnailUrl,
   rewriteHtmlImages
 } from './img-proxy.js';
 import { getRetentionStatus, purgeExpiredEntries, saveRetentionDays } from './maintenance.js';
@@ -115,18 +116,6 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   }
 }
 
-const HAS_VIDEO_SQL = `(
-  LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%bilibili.com/video/%'
-  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%player.bilibili.com%'
-  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%youtube.com/watch%'
-  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%youtu.be/%'
-  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%youtube.com/embed/%'
-  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%vimeo.com/%'
-  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%<video%'
-  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%.mp4%'
-  OR LOWER(COALESCE(c.feed_html, '') || ' ' || COALESCE(c.extracted_html, '')) LIKE '%.webm%'
-) AS has_video`;
-
 function mapEntrySummary(
   row: Record<string, unknown>,
   db: RssDatabase,
@@ -137,10 +126,12 @@ function mapEntrySummary(
   const actions = parseJsonSafe<StoredRuleActions>(row.rule_actions_json, {});
   const displayTitle = applyRewrites(String(row.title), actions.rewrites, 'title');
   const origin = getOrigin(String(row.url || '')) || getOrigin(String(row.feed_site_url || ''));
-  const thumbHtml = String(row.extracted_html || '') || String(row.feed_html || '');
-  const thumb = thumbHtml
-    ? extractThumbnailFromHtml(thumbHtml, origin, db, hmacSecret)
-    : { url: null, proxyUrl: null, host: null };
+  const thumb = resolveThumbnailUrl(
+    row.thumbnail_raw_url ? String(row.thumbnail_raw_url) : null,
+    origin,
+    db,
+    hmacSecret
+  );
 
   return {
     summary: {
@@ -206,12 +197,12 @@ function loadEntryDetail(db: RssDatabase, hmacSecret: string, id: number): Entry
            e.url, e.title, e.author, e.snippet, e.published_at, e.fetched_at,
            e.updated_at, e.read, e.starred, e.rule_state,
            e.rule_hits_json, e.rule_labels_json, e.rule_actions_json,
+           e.has_video, e.thumbnail_raw_url, e.extraction_status, e.media_meta_synced,
            COALESCE(c.feed_html, '') AS feed_html,
            c.extracted_html,
            COALESCE(c.plain_text, '') AS plain_text,
-           COALESCE(c.extraction_status, 'none') AS extraction_status,
-           c.extraction_error,
-           ${HAS_VIDEO_SQL}
+           COALESCE(c.extraction_status, 'none') AS content_extraction_status,
+           c.extraction_error
     FROM entries e
     INNER JOIN feeds f ON f.id = e.feed_id
     LEFT JOIN contents c ON c.entry_id = e.id
@@ -219,6 +210,18 @@ function loadEntryDetail(db: RssDatabase, hmacSecret: string, id: number): Entry
   `).get(id) as Record<string, unknown> | undefined;
 
   if (!row) return null;
+
+  if (Number(row.media_meta_synced) !== 1) {
+    const synced = syncEntryMediaMeta(db, id, {
+      feedHtml: String(row.feed_html || ''),
+      extractedHtml: row.extracted_html ? String(row.extracted_html) : null,
+      extractionStatus: String(row.content_extraction_status || 'none')
+    });
+    row.has_video = synced.has_video;
+    row.thumbnail_raw_url = synced.thumbnail_raw_url;
+    row.extraction_status = synced.extraction_status;
+    row.media_meta_synced = 1;
+  }
 
   const { summary, actions } = mapEntrySummary(row, db, hmacSecret);
   const origin = getOrigin(String(row.url)) || getOrigin(String(row.feed_site_url || ''));
@@ -572,13 +575,9 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
              e.url, e.title, e.author, e.snippet, e.published_at, e.fetched_at,
              e.updated_at, e.read, e.starred, e.rule_state,
              e.rule_hits_json, e.rule_labels_json, e.rule_actions_json,
-             COALESCE(c.feed_html, '') AS feed_html,
-             c.extracted_html,
-             COALESCE(c.extraction_status, 'none') AS extraction_status,
-             ${HAS_VIDEO_SQL}
+             e.has_video, e.thumbnail_raw_url, e.extraction_status, e.media_meta_synced
       FROM entries e
       INNER JOIN feeds f ON f.id = e.feed_id
-      LEFT JOIN contents c ON c.entry_id = e.id
       ${joinFts}
       WHERE ${where.join(' AND ')}
       ORDER BY e.published_at DESC, e.id DESC
@@ -588,6 +587,15 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
     const rows = db.prepare(sql).all(...params, limit + 1) as Record<string, unknown>[];
     const hasMore = rows.length > limit;
     const sliced = hasMore ? rows.slice(0, limit) : rows;
+    for (const r of sliced) {
+      if (Number(r.media_meta_synced) !== 1) {
+        const synced = syncEntryMediaMeta(db, Number(r.id));
+        r.has_video = synced.has_video;
+        r.thumbnail_raw_url = synced.thumbnail_raw_url;
+        r.extraction_status = synced.extraction_status;
+        r.media_meta_synced = 1;
+      }
+    }
     const items = sliced.map((r) => mapEntrySummary(r, db, config.hmacSecret).summary);
     const last = items[items.length - 1];
     const nextCursor = hasMore && last ? `${last.published_at}:${last.id}` : null;
@@ -671,6 +679,11 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
             existing.id
           );
           syncEntryFts(db, existing.id, shouldReplaceTitle ? nextTitle : existing.title, retried.plainText);
+          syncEntryMediaMeta(db, existing.id, {
+            feedHtml: retried.html,
+            extractedHtml: retried.html,
+            extractionStatus: 'ok'
+          });
         }
       }
       const detail = loadEntryDetail(db, config.hmacSecret, existing.id);
@@ -701,10 +714,12 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
       .digest('hex')
       .slice(0, 32);
 
+    const media = computeEntryMediaMeta(feedHtml, extractedHtml);
     const insertRes = db.prepare(`
       INSERT INTO entries (
-        feed_id, guid, url, title, author, snippet, published_at, fetched_at, updated_at, content_hash, read, starred
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        feed_id, guid, url, title, author, snippet, published_at, fetched_at, updated_at, content_hash,
+        has_video, thumbnail_raw_url, extraction_status, media_meta_synced, read, starred
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
     `).run(
       feedId,
       normalizedUrl,
@@ -716,6 +731,9 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
       now,
       now,
       contentHash,
+      media.hasVideo,
+      media.thumbnailRawUrl,
+      extractionStatus,
       body?.read ? 1 : 0,
       body?.star ? 1 : 0
     );

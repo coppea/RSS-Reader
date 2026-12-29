@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { READ_LATER_FEED_URL } from '@rss-reader/shared';
+import { computeEntryMediaMeta } from './media-meta.js';
 
 export type RssDatabase = DatabaseSync;
 
@@ -107,6 +108,10 @@ export function initSchema(db: RssDatabase): void {
       rule_hits_json TEXT NOT NULL DEFAULT '[]',
       rule_labels_json TEXT NOT NULL DEFAULT '[]',
       rule_actions_json TEXT NOT NULL DEFAULT '{}',
+      has_video INTEGER NOT NULL DEFAULT 0,
+      thumbnail_raw_url TEXT,
+      extraction_status TEXT NOT NULL DEFAULT 'none',
+      media_meta_synced INTEGER NOT NULL DEFAULT 0,
       read INTEGER NOT NULL DEFAULT 0,
       starred INTEGER NOT NULL DEFAULT 0,
       UNIQUE(feed_id, guid)
@@ -174,6 +179,7 @@ export function initSchema(db: RssDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_entries_timeline ON entries(published_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_entries_feed_timeline ON entries(feed_id, published_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_entries_state ON entries(read, starred);
+    CREATE INDEX IF NOT EXISTS idx_entries_unread_timeline ON entries(read, rule_state, published_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_entries_updated ON entries(updated_at);
   `);
 
@@ -187,6 +193,10 @@ export function initSchema(db: RssDatabase): void {
   ensureColumn('rules', 'group_name', 'TEXT');
   ensureColumn('entries', 'rule_labels_json', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn('entries', 'rule_actions_json', "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn('entries', 'has_video', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('entries', 'thumbnail_raw_url', 'TEXT');
+  ensureColumn('entries', 'extraction_status', "TEXT NOT NULL DEFAULT 'none'");
+  ensureColumn('entries', 'media_meta_synced', 'INTEGER NOT NULL DEFAULT 0');
 
   const now = Date.now();
   const seedHost = db.prepare(`
@@ -196,6 +206,97 @@ export function initSchema(db: RssDatabase): void {
   for (const h of DEFAULT_PROXY_HOSTS) {
     seedHost.run(h.host, h.referer_mode, h.custom_referer ?? null, now);
   }
+
+  backfillEntryMediaMeta(db);
+}
+
+export function syncEntryMediaMeta(
+  db: RssDatabase,
+  entryId: number,
+  preloaded?: {
+    feedHtml?: string | null;
+    extractedHtml?: string | null;
+    extractionStatus?: string | null;
+  }
+): { has_video: number; thumbnail_raw_url: string | null; extraction_status: string } {
+  let feedHtml: string | null = null;
+  let extractedHtml: string | null = null;
+  let extractionStatus = 'none';
+
+  if (preloaded) {
+    feedHtml = preloaded.feedHtml ?? '';
+    extractedHtml = preloaded.extractedHtml ?? null;
+    extractionStatus = preloaded.extractionStatus ?? 'none';
+  } else {
+    const row = db
+      .prepare('SELECT feed_html, extracted_html, extraction_status FROM contents WHERE entry_id = ?')
+      .get(entryId) as
+      | { feed_html: string | null; extracted_html: string | null; extraction_status: string | null }
+      | undefined;
+    feedHtml = row?.feed_html ?? '';
+    extractedHtml = row?.extracted_html ?? null;
+    extractionStatus = row?.extraction_status ?? 'none';
+  }
+
+  const { hasVideo, thumbnailRawUrl } = computeEntryMediaMeta(feedHtml, extractedHtml);
+  db.prepare(`
+    UPDATE entries
+    SET has_video = ?,
+        thumbnail_raw_url = ?,
+        extraction_status = ?,
+        media_meta_synced = 1
+    WHERE id = ?
+  `).run(hasVideo, thumbnailRawUrl, extractionStatus, entryId);
+
+  return {
+    has_video: hasVideo,
+    thumbnail_raw_url: thumbnailRawUrl,
+    extraction_status: extractionStatus
+  };
+}
+
+export function backfillEntryMediaMeta(db: RssDatabase): number {
+  const rows = db
+    .prepare(`
+      SELECT e.id,
+             COALESCE(c.feed_html, '') AS feed_html,
+             c.extracted_html,
+             COALESCE(c.extraction_status, 'none') AS extraction_status
+      FROM entries e
+      LEFT JOIN contents c ON c.entry_id = e.id
+      WHERE e.media_meta_synced = 0
+    `)
+    .all() as Array<{
+    id: number;
+    feed_html: string;
+    extracted_html: string | null;
+    extraction_status: string;
+  }>;
+
+  if (rows.length === 0) return 0;
+
+  const updateStmt = db.prepare(`
+    UPDATE entries
+    SET has_video = ?,
+        thumbnail_raw_url = ?,
+        extraction_status = ?,
+        media_meta_synced = 1
+    WHERE id = ?
+  `);
+
+  db.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      const { hasVideo, thumbnailRawUrl } = computeEntryMediaMeta(r.feed_html, r.extracted_html);
+      updateStmt.run(hasVideo, thumbnailRawUrl, r.extraction_status || 'none', r.id);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  return rows.length;
 }
 
 export function syncEntryFts(db: RssDatabase, entryId: number, title: string, plainText: string): void {

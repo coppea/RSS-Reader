@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import type { AppConfig } from './config.js';
-import { syncEntryFts, type RssDatabase } from './db.js';
+import { syncEntryFts, syncEntryMediaMeta, type RssDatabase } from './db.js';
 import { decodeBufferWithCharset } from './feed-parser.js';
 import { fetchWithTransport, formatFetchError } from './net.js';
 import { applyRulesToEntry, loadEnabledRules } from './rules.js';
@@ -161,6 +161,7 @@ export async function extractFullArticle(
     `).run(row.id, extracted.html, extracted.plainText, now);
 
     syncEntryFts(db, row.id, row.title, extracted.plainText);
+    syncEntryMediaMeta(db, row.id);
     // Re-evaluate rules now that full plain_text is available
     applyRulesToEntry(db, row.id, loadEnabledRules(db), { applySideEffects: true });
     return { status: 'ok', method: extracted.method };
@@ -174,6 +175,7 @@ export async function extractFullArticle(
         extraction_error = excluded.extraction_error,
         updated_at = excluded.updated_at
     `).run(row.id, message.slice(0, 300), now);
+    db.prepare("UPDATE entries SET extraction_status = 'failed' WHERE id = ?").run(row.id);
     return { status: 'failed', method: 'none', error: message };
   }
 }
