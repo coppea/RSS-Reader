@@ -35,6 +35,14 @@ class RssModelsAndHtmlTest {
         assertTrue(tl.hasMore)
         assertTrue(tl.items[0].hasVideo)
         assertEquals("https://rss.example.com/img?u=abc", RssFormatters.resolveServerUrl("https://rss.example.com", tl.items[0].thumbnailProxyUrl))
+
+        val collapsedTl = json.decodeFromString<TimelineResponseDto>(
+            """{"items":[{"id":11,"feed_id":1,"title":"【推广】测试","rule_state":"collapsed","prefer_iframe":true,"rule_hits":[{"ruleId":3,"ruleName":"折叠推广","summary":["折叠"]}]}],"hasMore":false,"unreadTotal":1}""",
+        )
+        assertEquals("collapsed", collapsedTl.items[0].ruleState)
+        assertTrue(collapsedTl.items[0].preferIframe)
+        assertEquals("折叠推广", collapsedTl.items[0].ruleHits.first().ruleName)
+        assertEquals(EntryFilter.HIDDEN, EntryFilter.fromWire("hidden"))
     }
 
     @Test

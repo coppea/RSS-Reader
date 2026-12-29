@@ -224,7 +224,7 @@ class RssStore(
                     error = null,
                 )
             }
-            if (st.selectedFeedId == null && st.selectedGroup == null && st.searchQuery.isBlank()) {
+            if (st.selectedFeedId == null && st.selectedGroup == null && st.searchQuery.isBlank() && st.filter != EntryFilter.HIDDEN) {
                 persistCacheAsync()
             }
         }.onFailure { err ->

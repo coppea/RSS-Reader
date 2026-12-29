@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -82,6 +83,9 @@ fun TimelineScreen(
     val scope = rememberCoroutineScope()
     var searchInput by rememberSaveable { mutableStateOf(state.searchQuery) }
     var confirmMarkAll by remember { mutableStateOf(false) }
+    var expandedCollapsedIds by remember(state.filter, state.selectedFeedId, state.selectedGroup) {
+        mutableStateOf(setOf<Long>())
+    }
 
     LaunchedEffect(state.config.normalizedBase, state.config.apiToken) {
         if (state.config.isReady) {
@@ -223,7 +227,7 @@ fun TimelineScreen(
                     }
                 }
 
-                if (state.unreadTotal > 0) {
+                if (state.unreadTotal > 0 && state.filter != EntryFilter.HIDDEN) {
                     item(key = "mark-all") {
                         MochiChip(
                             label = "全部已读",
@@ -267,6 +271,7 @@ fun TimelineScreen(
                         state.searchQuery.isNotBlank() -> "换个关键词试试，或切换到「全部」。"
                         state.filter == EntryFilter.UNREAD -> "当前没有未读文章，下拉可刷新。"
                         state.filter == EntryFilter.STARRED -> "左滑或阅读时点星标收藏喜欢的内容。"
+                        state.filter == EntryFilter.HIDDEN -> "当前没有被规则隐藏的文章。"
                         else -> "点击右上角刷新或前往订阅源检查状态。"
                     }
                     MochiEmptyState(
@@ -315,18 +320,29 @@ fun TimelineScreen(
                             },
                         )
 
+                        val isCollapsed = entry.ruleState == "collapsed" && entry.id !in expandedCollapsedIds
                         MochiSwipeRow(actions = listOf(starAction, readAction)) {
-                            TimelineEntryRow(
-                                entry = entry,
-                                serverBase = state.config.normalizedBase,
-                                showThumbnail = state.prefs.showThumbnails,
-                                imageLoader = imageLoader,
-                                orange = orange,
-                                amber = amber,
-                                purple = purple,
-                                onHostFallback = { host -> store.reportImgHost(host) },
-                                onClick = { onOpenArticle(entry.id) },
-                            )
+                            if (isCollapsed) {
+                                CollapsedEntryRow(
+                                    entry = entry,
+                                    slate = slate,
+                                    onExpand = { expandedCollapsedIds = expandedCollapsedIds + entry.id },
+                                )
+                            } else {
+                                TimelineEntryRow(
+                                    entry = entry,
+                                    serverBase = state.config.normalizedBase,
+                                    showThumbnail = state.prefs.showThumbnails,
+                                    showHiddenReason = state.filter == EntryFilter.HIDDEN,
+                                    imageLoader = imageLoader,
+                                    orange = orange,
+                                    blue = blue,
+                                    amber = amber,
+                                    purple = purple,
+                                    onHostFallback = { host -> store.reportImgHost(host) },
+                                    onClick = { onOpenArticle(entry.id) },
+                                )
+                            }
                         }
                     }
 
@@ -378,14 +394,58 @@ fun TimelineScreen(
     )
 }
 
+@Composable
+private fun CollapsedEntryRow(
+    entry: EntrySummaryDto,
+    slate: androidx.compose.ui.graphics.Color,
+    onExpand: () -> Unit,
+) {
+    val cs = MochiTheme.colorScheme
+    val reason = entry.ruleHits.firstOrNull()?.ruleName?.takeIf { it.isNotBlank() } ?: "规则命中"
+    val rowShape = MochiRoundedRectangle(0.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = mochiPressIndication(rowShape),
+                onClick = onExpand,
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MochiPill(text = "折叠", tint = slate)
+        Text(
+            text = entry.title.ifBlank { "无标题" },
+            style = MochiTheme.textStyles.footnote,
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = reason,
+            style = MochiTheme.textStyles.footnote,
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 92.dp),
+        )
+        MochiLucideIcon("chevron-down", size = 14.dp, tint = cs.onSurfaceVariant)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimelineEntryRow(
     entry: EntrySummaryDto,
     serverBase: String,
     showThumbnail: Boolean,
+    showHiddenReason: Boolean,
     imageLoader: ImageLoader,
     orange: androidx.compose.ui.graphics.Color,
+    blue: androidx.compose.ui.graphics.Color,
     amber: androidx.compose.ui.graphics.Color,
     purple: androidx.compose.ui.graphics.Color,
     onHostFallback: (String) -> Unit,
@@ -452,6 +512,9 @@ private fun TimelineEntryRow(
                 if (entry.hasVideo) {
                     MochiPill(text = "视频", tint = purple)
                 }
+                if (entry.preferIframe) {
+                    MochiPill(text = "原页", tint = blue)
+                }
                 if (entry.starred) {
                     MochiLucideIcon("star", size = 13.dp, tint = amber)
                 }
@@ -482,6 +545,20 @@ private fun TimelineEntryRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (showHiddenReason && entry.ruleHits.isNotEmpty()) {
+                val hitNames = entry.ruleHits
+                    .mapNotNull { it.ruleName.takeIf(String::isNotBlank) }
+                    .joinToString("、")
+                if (hitNames.isNotEmpty()) {
+                    Text(
+                        text = "命中规则：$hitNames",
+                        style = MochiTheme.textStyles.footnote,
+                        color = amber,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 

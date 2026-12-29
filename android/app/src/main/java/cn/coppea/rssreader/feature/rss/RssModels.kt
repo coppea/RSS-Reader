@@ -390,6 +390,7 @@ enum class EntryFilter(val wire: String, val label: String) {
     UNREAD("unread", "未读"),
     ALL("all", "全部"),
     STARRED("starred", "星标"),
+    HIDDEN("hidden", "隐藏"),
     ;
 
     companion object {
