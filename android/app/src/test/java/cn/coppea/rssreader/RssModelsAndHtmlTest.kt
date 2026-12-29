@@ -122,6 +122,8 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("--fs: 18px;"))
         assertTrue(html.contains("window.__applyTranslation"))
         assertTrue(html.contains("window.__scrollByViewport"))
+        assertTrue(html.contains("bridge.onScroll(progress, hidden, atBottom)"))
+        assertTrue(html.contains("scheduleReport(true)"))
         assertTrue(html.contains("data-tr-mode=\"original\""))
         assertTrue(html.contains("player.bilibili.com/player.html"))
         assertTrue(html.contains("youtube-nocookie.com/embed/"))
@@ -168,6 +170,46 @@ class RssModelsAndHtmlTest {
         assertEquals(
             0,
             resolveInitialArticleMode(extracted.copy(url = ""), feedFetchFulltext = true, savedMode = 2),
+        )
+        // Per-feed default mode overrides feedFetchFulltext and preferIframe when entry has no override
+        assertEquals(
+            1,
+            resolveInitialArticleMode(
+                extracted.copy(preferIframe = true),
+                feedFetchFulltext = false,
+                savedMode = null,
+                feedDefaultMode = 1,
+            ),
+        )
+        // Explicit per-entry mode overrides per-feed default mode
+        assertEquals(
+            0,
+            resolveInitialArticleMode(
+                extracted,
+                feedFetchFulltext = true,
+                savedMode = 0,
+                feedDefaultMode = 1,
+            ),
+        )
+        // Per-feed iframe default falls back to Feed when URL is blank
+        assertEquals(
+            0,
+            resolveInitialArticleMode(
+                extracted.copy(url = ""),
+                feedFetchFulltext = true,
+                savedMode = null,
+                feedDefaultMode = 2,
+            ),
+        )
+        // Null per-feed default preserves preferIframe > feedFetchFulltext > 0 behavior
+        assertEquals(
+            2,
+            resolveInitialArticleMode(
+                extracted.copy(preferIframe = true),
+                feedFetchFulltext = true,
+                savedMode = null,
+                feedDefaultMode = null,
+            ),
         )
     }
 }

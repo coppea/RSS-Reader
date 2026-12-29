@@ -91,10 +91,23 @@ class RssStore(
 
     private val reportedHosts = HashSet<String>()
     private val entryViewModes: LinkedHashMap<Long, Int> = loadEntryViewModes()
+    private val feedViewModes: LinkedHashMap<Long, Int> = loadFeedViewModes()
 
     private fun loadEntryViewModes(): LinkedHashMap<Long, Int> {
         val out = LinkedHashMap<Long, Int>()
         val raw = prefsStore.getString(KEY_ENTRY_VIEW_MODES, null).orEmpty()
+        if (raw.isBlank()) return out
+        val parsed = runCatching { json.decodeFromString<Map<String, Int>>(raw) }.getOrNull() ?: return out
+        parsed.forEach { (k, v) ->
+            val id = k.toLongOrNull()
+            if (id != null && v in 0..2) out[id] = v
+        }
+        return out
+    }
+
+    private fun loadFeedViewModes(): LinkedHashMap<Long, Int> {
+        val out = LinkedHashMap<Long, Int>()
+        val raw = prefsStore.getString(KEY_FEED_VIEW_MODES, null).orEmpty()
         if (raw.isBlank()) return out
         val parsed = runCatching { json.decodeFromString<Map<String, Int>>(raw) }.getOrNull() ?: return out
         parsed.forEach { (k, v) ->
@@ -124,6 +137,25 @@ class RssStore(
         }
         prefsStore.edit()
             .putString(KEY_ENTRY_VIEW_MODES, json.encodeToString(snapshot))
+            .apply()
+    }
+
+    fun getFeedViewMode(feedId: Long): Int? = synchronized(feedViewModes) {
+        feedViewModes[feedId]
+    }
+
+    fun setFeedViewMode(feedId: Long, mode: Int?) {
+        if (mode != null && mode !in 0..2) return
+        val snapshot = synchronized(feedViewModes) {
+            if (mode == null) {
+                feedViewModes.remove(feedId)
+            } else {
+                feedViewModes[feedId] = mode
+            }
+            feedViewModes.entries.associate { (k, v) -> k.toString() to v }
+        }
+        prefsStore.edit()
+            .putString(KEY_FEED_VIEW_MODES, json.encodeToString(snapshot))
             .apply()
     }
 
@@ -224,7 +256,11 @@ class RssStore(
         runCatching { legacyCacheFile.delete() }
         runCatching { storage.clearAll() }
         synchronized(entryViewModes) { entryViewModes.clear() }
-        prefsStore.edit().remove(KEY_ENTRY_VIEW_MODES).apply()
+        synchronized(feedViewModes) { feedViewModes.clear() }
+        prefsStore.edit()
+            .remove(KEY_ENTRY_VIEW_MODES)
+            .remove(KEY_FEED_VIEW_MODES)
+            .apply()
         _state.update {
             it.copy(
                 config = RssServerConfig(),
@@ -1306,6 +1342,7 @@ class RssStore(
         const val KEY_OFFLINE_WIFI_ONLY = "offline_wifi_only"
         const val KEY_OFFLINE_MAX_ARTICLES = "offline_max_articles"
         const val KEY_ENTRY_VIEW_MODES = "entry_view_modes_json"
+        const val KEY_FEED_VIEW_MODES = "feed_view_modes_json"
         const val MAX_SAVED_VIEW_MODES = 200
         const val LEGACY_CACHE_FILE_NAME = "rss_cache_v1.json"
         const val MAX_ENTRY_CACHE = 24

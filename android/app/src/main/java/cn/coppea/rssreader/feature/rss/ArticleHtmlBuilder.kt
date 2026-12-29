@@ -640,34 +640,54 @@ $extractWarnHtml
     window.scrollBy({ top: down ? step : -step, behavior: 'smooth' });
   };
 
-  // Scroll direction & progress reporting throttled via rAF
+  // Scroll direction, progress, and end-of-article reporting throttled via rAF
   var lastY = 0;
   var hidden = false;
   var ticking = false;
+  var hasScrollEvent = false;
   function report() {
     ticking = false;
+    var allowHide = hasScrollEvent;
+    hasScrollEvent = false;
     var y = window.scrollY || document.documentElement.scrollTop || 0;
-    var maxScroll = Math.max(1, (document.documentElement.scrollHeight || 1) - window.innerHeight);
-    var progress = Math.max(0, Math.min(1, y / maxScroll));
-    var dy = y - lastY;
-    if (y < 60) {
-      hidden = false;
-    } else if (dy > 14) {
-      hidden = true;
-    } else if (dy < -10) {
-      hidden = false;
+    var docEl = document.documentElement;
+    var bodyEl = document.body;
+    var scrollH = Math.max(docEl ? (docEl.scrollHeight || 0) : 0, bodyEl ? (bodyEl.scrollHeight || 0) : 0);
+    var vh = window.innerHeight || (docEl ? docEl.clientHeight : 0) || 1;
+    var maxScroll = Math.max(0, scrollH - vh);
+    var progress = maxScroll <= 4 ? 1 : Math.max(0, Math.min(1, y / maxScroll));
+    var atBottom = maxScroll <= 24 || (y + vh) >= (scrollH - 64);
+    if (allowHide) {
+      var dy = y - lastY;
+      if (y < 60) {
+        hidden = false;
+      } else if (dy > 14) {
+        hidden = true;
+      } else if (dy < -10) {
+        hidden = false;
+      }
+      lastY = y;
     }
-    lastY = y;
     if (bridge) {
-      try { bridge.onScroll(progress, hidden); } catch (e) {}
+      try { bridge.onScroll(progress, hidden, atBottom); } catch (e) {}
     }
   }
-  window.addEventListener('scroll', function() {
+  function scheduleReport(force) {
+    if (!force) hasScrollEvent = true;
     if (!ticking) {
       ticking = true;
       window.requestAnimationFrame(report);
     }
-  }, { passive: true });
+  }
+  window.addEventListener('scroll', function() { scheduleReport(false); }, { passive: true });
+  window.addEventListener('load', function() { scheduleReport(true); }, { passive: true });
+  window.addEventListener('resize', function() { scheduleReport(true); }, { passive: true });
+  if (typeof ResizeObserver !== 'undefined' && document.body) {
+    try {
+      new ResizeObserver(function() { scheduleReport(true); }).observe(document.body);
+    } catch (e) {}
+  }
+  setTimeout(function() { scheduleReport(true); }, 180);
 
   // Horizontal swipe navigation between articles, ignoring edges and scrollable blocks.
   var swStartX = 0, swStartY = 0, swStartTime = 0, swActive = false;
