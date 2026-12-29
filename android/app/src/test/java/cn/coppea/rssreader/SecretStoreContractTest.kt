@@ -42,8 +42,8 @@ class SecretStoreContractTest {
     @Test
     fun roundTripsAndClearsScope() {
         val store = EncryptingSecretStore(FakeCrypto(), FakeBackend())
-        store.writeAtomic("rss", mapOf("base" to "https://rss.o9o.cn", "token" to "secret-123"))
-        assertEquals("https://rss.o9o.cn", store.get("rss", "base"))
+        store.writeAtomic("rss", mapOf("base" to "https://rss.example.com", "token" to "secret-123"))
+        assertEquals("https://rss.example.com", store.get("rss", "base"))
         assertEquals("secret-123", store.get("rss", "token"))
         store.clearScope("rss")
         assertNull(store.get("rss", "base"))

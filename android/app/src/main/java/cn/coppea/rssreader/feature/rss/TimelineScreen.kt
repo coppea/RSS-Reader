@@ -165,7 +165,7 @@ fun TimelineScreen(
             item(key = "unconfigured") {
                 MochiEmptyState(
                     title = state.configError ?: "尚未连接 RSS 服务",
-                    message = "在设置中填写服务地址（如 https://rss.o9o.cn）与 APP_TOKEN 后即可开始阅读。",
+                    message = "在设置中填写服务地址（如 https://rss.example.com）与 APP_TOKEN 后即可开始阅读。",
                     icon = { MochiLucideIcon("rss", size = 34.dp, tint = orange) },
                     action = {
                         MochiButton(onClick = onOpenSettings) {

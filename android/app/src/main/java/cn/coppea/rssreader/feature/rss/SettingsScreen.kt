@@ -53,7 +53,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
 
     var baseInput by remember(state.config.base) {
-        mutableStateOf(state.config.base.ifBlank { "https://rss.o9o.cn" })
+        mutableStateOf(state.config.base)
     }
     var tokenInput by remember(state.config.apiToken) { mutableStateOf(state.config.apiToken) }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -110,7 +110,7 @@ fun SettingsScreen(
                     baseInput = it
                     errorText = null
                 },
-                placeholder = "https://rss.o9o.cn",
+                placeholder = "https://rss.example.com",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
             MochiListTextFieldRow(
@@ -386,7 +386,7 @@ fun SettingsScreen(
                 confirmClear = false
                 store.clearConfig()
                     .onSuccess {
-                        baseInput = "https://rss.o9o.cn"
+                        baseInput = ""
                         tokenInput = ""
                         errorText = null
                         retention = null

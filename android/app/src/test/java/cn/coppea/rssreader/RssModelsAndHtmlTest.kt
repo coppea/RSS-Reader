@@ -34,7 +34,7 @@ class RssModelsAndHtmlTest {
         assertEquals(1, tl.items.size)
         assertTrue(tl.hasMore)
         assertTrue(tl.items[0].hasVideo)
-        assertEquals("https://rss.o9o.cn/img?u=abc", RssFormatters.resolveServerUrl("https://rss.o9o.cn", tl.items[0].thumbnailProxyUrl))
+        assertEquals("https://rss.example.com/img?u=abc", RssFormatters.resolveServerUrl("https://rss.example.com", tl.items[0].thumbnailProxyUrl))
     }
 
     @Test
@@ -89,14 +89,14 @@ class RssModelsAndHtmlTest {
         val html = ArticleHtmlBuilder.buildDocument(
             entry = entry,
             bodyHtml = entry.feedHtml,
-            serverBase = "https://rss.o9o.cn",
+            serverBase = "https://rss.example.com",
             isDark = true,
             fontSizeSp = 18,
             lineHeight = 1.75f,
         )
         assertTrue(html.contains("Hello &quot;World&quot; &amp; &lt;Tag&gt;"))
         assertTrue(html.contains("Test &lt;Feed&gt;"))
-        assertTrue(html.contains("data-proxy=\"https://rss.o9o.cn/img?u=1\""))
+        assertTrue(html.contains("data-proxy=\"https://rss.example.com/img?u=1\""))
         assertTrue(html.contains("--fs: 18px;"))
         assertTrue(html.contains("window.__applyTranslation"))
         assertTrue(html.contains("window.__scrollByViewport"))
