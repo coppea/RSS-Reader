@@ -312,15 +312,6 @@ export default function App() {
     setAuth('out');
   }
 
-  if (auth === 'checking') {
-    return <div className="login-page">加载中…</div>;
-  }
-
-  if (auth === 'out') {
-    return <LoginView onSuccess={() => setAuth('in')} />;
-  }
-
-  const selectedFeed = feeds.find((f) => f.id === selectedFeedId) || null;
   const groupsSummary = useMemo(() => {
     const map = new Map<string, number>();
     for (const f of feeds) {
@@ -334,6 +325,16 @@ export default function App() {
     () => items.filter((it) => it.rule_state !== 'hidden'),
     [items]
   );
+
+  if (auth === 'checking') {
+    return <div className="login-page">加载中…</div>;
+  }
+
+  if (auth === 'out') {
+    return <LoginView onSuccess={() => setAuth('in')} />;
+  }
+
+  const selectedFeed = feeds.find((f) => f.id === selectedFeedId) || null;
   const currentIdx = openArticleId !== null ? navigableItems.findIndex((i) => i.id === openArticleId) : -1;
   const prevEntry =
     currentIdx > 0 ? { id: navigableItems[currentIdx - 1].id, title: navigableItems[currentIdx - 1].title } : null;
