@@ -314,13 +314,11 @@ internal fun resolveRightSwipeVisual(
 internal fun EntryQuickActionSheet(
     state: MochiSheetState,
     entry: EntrySummaryDto?,
-    hasUnreadAbove: Boolean,
-    hasUnreadBelow: Boolean,
+    showBatchRead: Boolean,
     onToggleRead: (EntrySummaryDto) -> Unit,
     onToggleStar: (EntrySummaryDto) -> Unit,
     onMarkAboveRead: (EntrySummaryDto) -> Unit,
     onMarkBelowRead: (EntrySummaryDto) -> Unit,
-    onOpenInBrowser: (EntrySummaryDto) -> Unit,
     onCopyLink: (EntrySummaryDto) -> Unit,
 ) {
     MochiSheet(state = state) {
@@ -359,38 +357,27 @@ internal fun EntryQuickActionSheet(
                         )
                     }
 
-                    if (hasUnreadAbove || hasUnreadBelow) {
+                    if (showBatchRead) {
                         MochiListSection(header = "批量已读") {
-                            if (hasUnreadAbove) {
-                                MochiListButton(
-                                    text = "将以上标为已读",
-                                    onClick = {
-                                        state.hide()
-                                        onMarkAboveRead(target)
-                                    },
-                                )
-                            }
-                            if (hasUnreadBelow) {
-                                MochiListButton(
-                                    text = "将以下标为已读",
-                                    onClick = {
-                                        state.hide()
-                                        onMarkBelowRead(target)
-                                    },
-                                )
-                            }
+                            MochiListButton(
+                                text = "将以上标为已读",
+                                onClick = {
+                                    state.hide()
+                                    onMarkAboveRead(target)
+                                },
+                            )
+                            MochiListButton(
+                                text = "将以下标为已读",
+                                onClick = {
+                                    state.hide()
+                                    onMarkBelowRead(target)
+                                },
+                            )
                         }
                     }
 
                     if (target.url.isNotBlank()) {
                         MochiListSection(header = "原文链接") {
-                            MochiListButton(
-                                text = "在内置浏览器打开原页",
-                                onClick = {
-                                    state.hide()
-                                    onOpenInBrowser(target)
-                                },
-                            )
                             MochiListButton(
                                 text = "复制原文链接",
                                 onClick = {

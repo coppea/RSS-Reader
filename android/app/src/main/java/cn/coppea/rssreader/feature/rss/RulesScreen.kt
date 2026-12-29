@@ -31,6 +31,8 @@ import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
+import ui.feice.mochi.list.MochiListIconTile
+import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
@@ -47,6 +49,7 @@ fun RulesScreen(
     backTitle: (String) -> String,
     onCreateRule: () -> Unit,
     onEditRule: (Long) -> Unit,
+    onOpenHidden: () -> Unit = {},
 ) {
     val state by store.state.collectAsState()
     val rules = state.rules
@@ -114,6 +117,23 @@ fun RulesScreen(
                 row(key = "spin") { MochiListRow(title = "正在加载规则…", loading = true) }
             }
             return@MochiLazyCompactTitleScaffold
+        }
+
+        mochiListSection(key = "rule-hidden") {
+            row(key = "rule-hidden-row") {
+                MochiListRow(
+                    title = "查看规则隐藏的文章",
+                    subtitle = "检查被隐藏规则过滤掉的内容",
+                    leadingStyle = MochiListLeadingStyle.Tile,
+                    leading = {
+                        MochiListIconTile(containerColor = slate) {
+                            MochiLucideIcon("eye-off", size = 16.dp)
+                        }
+                    },
+                    chevron = true,
+                    onClick = onOpenHidden,
+                )
+            }
         }
 
         if (rules.isEmpty()) {

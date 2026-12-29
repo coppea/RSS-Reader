@@ -20,8 +20,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
@@ -36,14 +34,8 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiActivityIndicator
-import ui.feice.mochi.basic.MochiBarIconDropdown
 import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiItem
-import ui.feice.mochi.basic.MochiPageMenuHost
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
@@ -70,7 +62,6 @@ fun TimelineScreen(
     imageLoader: ImageLoader,
     toast: MochiToastState,
     onOpenArticle: (Long) -> Unit,
-    onOpenHidden: () -> Unit,
     onOpenServerSettings: () -> Unit,
 ) {
     val state by store.state.collectAsState()
@@ -81,8 +72,6 @@ fun TimelineScreen(
     val clipboardHelper = remember(context) { ClipboardHelper(context) }
 
     var searchInput by rememberSaveable { mutableStateOf(state.searchQuery) }
-    var confirmMarkAll by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
     var expandedCollapsedIds by remember(state.filter) { mutableStateOf(setOf<Long>()) }
     var actionEntry by remember { mutableStateOf<EntrySummaryDto?>(null) }
     val actionSheet = rememberSaveableMochiSheetState()
@@ -135,19 +124,6 @@ fun TimelineScreen(
     val slate = appTone(AppTone.Slate)
     val purple = appTone(AppTone.Purple)
 
-    val menuItems = remember {
-        persistentListOf(
-            MochiItem(
-                label = "全部标为已读",
-                icon = { tint -> MochiLucideIcon("check-check", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "查看规则隐藏",
-                icon = { tint -> MochiLucideIcon("eye-off", size = 18.dp, tint = tint) },
-            ),
-        )
-    }
-
     fun triggerRightSwipe(entry: EntrySummaryDto) {
         when (state.prefs.rightSwipeAction) {
             SwipeGestureAction.TOGGLE_READ -> {
@@ -181,47 +157,25 @@ fun TimelineScreen(
 
     val selectedFilterIdx = PRIMARY_FILTERS.indexOf(state.filter).coerceAtLeast(0)
 
-    MochiPageMenuHost {
-        MochiLazyCompactTitleScaffold(
-            title = "阅读",
-            actions = {
-                if (state.config.isReady) {
-                    MochiBarIconDropdown(
-                        expanded = menuOpen,
-                        onExpandedChange = { menuOpen = it },
-                        items = menuItems,
-                        onItemClick = { index ->
-                            menuOpen = false
-                            when (index) {
-                                0 -> confirmMarkAll = true
-                                1 -> onOpenHidden()
-                            }
-                        },
-                        navId = "timeline.more",
-                        contentKey = "more",
-                        modifier = Modifier.semantics { contentDescription = "更多操作" },
-                    ) {
-                        MochiLucideIcon("ellipsis", size = 19.dp)
-                    }
-                }
-            },
-            searchBar = if (state.config.isReady) {
-                {
-                    MochiSearchBar(
-                        query = searchInput,
-                        onQueryChange = { searchInput = it },
-                        placeholder = "搜索标题或正文",
-                    )
-                }
-            } else {
-                null
-            },
-            onRefresh = if (state.config.isReady) {
-                { performRefresh() }
-            } else {
-                null
-            },
-        ) {
+    MochiLazyCompactTitleScaffold(
+        title = "阅读",
+        searchBar = if (state.config.isReady) {
+            {
+                MochiSearchBar(
+                    query = searchInput,
+                    onQueryChange = { searchInput = it },
+                    placeholder = "搜索标题或正文",
+                )
+            }
+        } else {
+            null
+        },
+        onRefresh = if (state.config.isReady) {
+            { performRefresh() }
+        } else {
+            null
+        },
+    ) {
             if (!state.config.isReady) {
                 item(key = "unconfigured") {
                     MochiEmptyState(
@@ -470,18 +424,14 @@ fun TimelineScreen(
                 }
             }
         }
-    }
 
     val targetEntry = actionEntry
     val targetIdx = targetEntry?.let { t -> state.entries.indexOfFirst { it.id == t.id } } ?: -1
-    val hasUnreadAbove = targetIdx >= 0 && state.entries.subList(0, targetIdx + 1).any { !it.read }
-    val hasUnreadBelow = targetIdx >= 0 && state.entries.subList(targetIdx, state.entries.size).any { !it.read }
 
     EntryQuickActionSheet(
         state = actionSheet,
         entry = targetEntry,
-        hasUnreadAbove = hasUnreadAbove,
-        hasUnreadBelow = hasUnreadBelow,
+        showBatchRead = targetIdx >= 0,
         onToggleRead = { e ->
             scope.launch {
                 store.setEntryState(e.id, read = !e.read)
@@ -500,10 +450,14 @@ fun TimelineScreen(
             val idx = state.entries.indexOfFirst { it.id == e.id }
             if (idx >= 0) {
                 val ids = state.entries.subList(0, idx + 1).filter { !it.read }.map { it.id }
-                scope.launch {
-                    store.batchSetEntryState(ids, read = true)
-                        .onSuccess { toast.show("已将上方 ${ids.size} 篇标为已读") }
-                        .onFailure { toast.show("操作失败", subtitle = it.message) }
+                if (ids.isEmpty()) {
+                    toast.show("上方暂无未读文章")
+                } else {
+                    scope.launch {
+                        store.batchSetEntryState(ids, read = true)
+                            .onSuccess { toast.show("已将上方 ${ids.size} 篇标为已读") }
+                            .onFailure { toast.show("操作失败", subtitle = it.message) }
+                    }
                 }
             }
         },
@@ -511,43 +465,20 @@ fun TimelineScreen(
             val idx = state.entries.indexOfFirst { it.id == e.id }
             if (idx >= 0) {
                 val ids = state.entries.subList(idx, state.entries.size).filter { !it.read }.map { it.id }
-                scope.launch {
-                    store.batchSetEntryState(ids, read = true)
-                        .onSuccess { toast.show("已将下方 ${ids.size} 篇标为已读") }
-                        .onFailure { toast.show("操作失败", subtitle = it.message) }
+                if (ids.isEmpty()) {
+                    toast.show("下方暂无未读文章")
+                } else {
+                    scope.launch {
+                        store.batchSetEntryState(ids, read = true)
+                            .onSuccess { toast.show("已将下方 ${ids.size} 篇标为已读") }
+                            .onFailure { toast.show("操作失败", subtitle = it.message) }
+                    }
                 }
-            }
-        },
-        onOpenInBrowser = { e ->
-            val ok = CustomTabsHelper.openUrl(context, e.url, isDark, useCustomTabs = true)
-            if (!ok) {
-                clipboardHelper.copy("rss_url", e.url)
-                toast.show("未能打开浏览器，已复制链接")
             }
         },
         onCopyLink = { e ->
             clipboardHelper.copy("rss_url", e.url)
             toast.show("已复制原文链接")
         },
-    )
-
-    MochiDialog(
-        visible = confirmMarkAll,
-        onDismissRequest = { confirmMarkAll = false },
-        title = "全部标为已读？",
-        message = "将所有订阅源的未读文章全部标为已读。",
-        actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
-                confirmMarkAll = false
-            },
-            MochiDialogAction("确认", MochiDialogActionRole.Destructive) {
-                confirmMarkAll = false
-                scope.launch {
-                    store.markAllRead()
-                        .onSuccess { count -> toast.show("已标读 $count 篇文章") }
-                        .onFailure { toast.show("操作失败", subtitle = it.message) }
-                }
-            },
-        ),
     )
 }

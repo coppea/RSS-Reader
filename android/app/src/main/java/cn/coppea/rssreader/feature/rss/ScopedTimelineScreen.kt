@@ -613,14 +613,11 @@ fun ScopedTimelineScreen(
 
     val targetEntry = actionEntry
     val targetIdx = targetEntry?.let { t -> displayedEntries.indexOfFirst { it.id == t.id } } ?: -1
-    val hasUnreadAbove = targetIdx >= 0 && displayedEntries.subList(0, targetIdx + 1).any { !it.read }
-    val hasUnreadBelow = targetIdx >= 0 && displayedEntries.subList(targetIdx, displayedEntries.size).any { !it.read }
 
     EntryQuickActionSheet(
         state = actionSheet,
         entry = targetEntry,
-        hasUnreadAbove = hasUnreadAbove,
-        hasUnreadBelow = hasUnreadBelow,
+        showBatchRead = targetIdx >= 0,
         onToggleRead = { e ->
             scope.launch {
                 store.setEntryState(e.id, read = !e.read)
@@ -639,10 +636,14 @@ fun ScopedTimelineScreen(
             val idx = displayedEntries.indexOfFirst { it.id == e.id }
             if (idx >= 0) {
                 val ids = displayedEntries.subList(0, idx + 1).filter { !it.read }.map { it.id }
-                scope.launch {
-                    store.batchSetEntryState(ids, read = true)
-                        .onSuccess { toast.show("已将上方 ${ids.size} 篇标为已读") }
-                        .onFailure { toast.show("操作失败", subtitle = it.message) }
+                if (ids.isEmpty()) {
+                    toast.show("上方暂无未读文章")
+                } else {
+                    scope.launch {
+                        store.batchSetEntryState(ids, read = true)
+                            .onSuccess { toast.show("已将上方 ${ids.size} 篇标为已读") }
+                            .onFailure { toast.show("操作失败", subtitle = it.message) }
+                    }
                 }
             }
         },
@@ -650,18 +651,15 @@ fun ScopedTimelineScreen(
             val idx = displayedEntries.indexOfFirst { it.id == e.id }
             if (idx >= 0) {
                 val ids = displayedEntries.subList(idx, displayedEntries.size).filter { !it.read }.map { it.id }
-                scope.launch {
-                    store.batchSetEntryState(ids, read = true)
-                        .onSuccess { toast.show("已将下方 ${ids.size} 篇标为已读") }
-                        .onFailure { toast.show("操作失败", subtitle = it.message) }
+                if (ids.isEmpty()) {
+                    toast.show("下方暂无未读文章")
+                } else {
+                    scope.launch {
+                        store.batchSetEntryState(ids, read = true)
+                            .onSuccess { toast.show("已将下方 ${ids.size} 篇标为已读") }
+                            .onFailure { toast.show("操作失败", subtitle = it.message) }
+                    }
                 }
-            }
-        },
-        onOpenInBrowser = { e ->
-            val ok = CustomTabsHelper.openUrl(context, e.url, isDark, useCustomTabs = true)
-            if (!ok) {
-                clipboardHelper.copy("rss_url", e.url)
-                toast.show("未能打开浏览器，已复制链接")
             }
         },
         onCopyLink = { e ->

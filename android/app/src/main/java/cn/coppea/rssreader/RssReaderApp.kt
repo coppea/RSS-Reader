@@ -157,14 +157,6 @@ fun RssReaderApp(container: AppContainer) {
                                 imageLoader = container.imageLoader,
                                 toast = toast,
                                 onOpenArticle = { id -> nav.push(AppRoute.Article(id)) },
-                                onOpenHidden = {
-                                    nav.push(
-                                        AppRoute.ScopedTimeline(
-                                            filterWire = "hidden",
-                                            title = "规则隐藏",
-                                        ),
-                                    )
-                                },
                                 onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
                             )
 
@@ -270,6 +262,14 @@ fun RssReaderApp(container: AppContainer) {
                         backTitle = backTitle,
                         onCreateRule = { nav.push(AppRoute.RuleEditor(null)) },
                         onEditRule = { id -> nav.push(AppRoute.RuleEditor(id)) },
+                        onOpenHidden = {
+                            nav.push(
+                                AppRoute.ScopedTimeline(
+                                    filterWire = "hidden",
+                                    title = "规则隐藏",
+                                ),
+                            )
+                        },
                     )
                 }
 
