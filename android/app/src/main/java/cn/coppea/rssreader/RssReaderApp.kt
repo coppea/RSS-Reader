@@ -168,6 +168,13 @@ fun RssReaderApp(container: AppContainer) {
                                 toast = toast,
                                 onOpenScopedTimeline = { route -> nav.push(route) },
                                 onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
+                                onCreateRuleForFeed = { feedId ->
+                                    nav.push(AppRoute.RuleEditor(presetFeedId = feedId))
+                                },
+                                onCreateRuleForGroup = { groupName ->
+                                    nav.push(AppRoute.RuleEditor(presetGroup = groupName))
+                                },
+                                onOpenRules = { nav.push(AppRoute.Rules) },
                             )
 
                             else -> SettingsScreen(
@@ -192,6 +199,14 @@ fun RssReaderApp(container: AppContainer) {
                         toast = toast,
                         backTitle = backTitle,
                         onOpenArticle = { id -> nav.push(AppRoute.Article(id)) },
+                        onCreateRuleForFeed = { feedId ->
+                            nav.push(AppRoute.RuleEditor(presetFeedId = feedId))
+                        },
+                        onCreateRuleForGroup = { groupName ->
+                            nav.push(AppRoute.RuleEditor(presetGroup = groupName))
+                        },
+                        onOpenRules = { nav.push(AppRoute.Rules) },
+                        onFeedDeleted = { nav.pop() },
                     )
                 }
 
@@ -256,6 +271,8 @@ fun RssReaderApp(container: AppContainer) {
                 entry<AppRoute.RuleEditor> { route ->
                     RuleEditorScreen(
                         ruleId = route.ruleId,
+                        presetFeedId = route.presetFeedId,
+                        presetGroup = route.presetGroup,
                         store = container.rssStore,
                         toast = toast,
                         backTitle = backTitle,

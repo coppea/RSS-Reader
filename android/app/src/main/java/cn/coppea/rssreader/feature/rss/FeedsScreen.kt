@@ -1,6 +1,11 @@
 package cn.coppea.rssreader.feature.rss
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +18,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -20,6 +30,7 @@ import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import kotlin.math.hypot
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarIconButton
@@ -32,13 +43,18 @@ import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiPageMenuHost
 import ui.feice.mochi.basic.MochiSearchBar
+import ui.feice.mochi.basic.MochiSheet
+import ui.feice.mochi.basic.MochiSheetContent
+import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
+import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListIconTile
 import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.list.MochiListStatusChip
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
@@ -47,23 +63,66 @@ import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
+private fun Modifier.onLongPressOverlay(
+    key: Any,
+    onLongPress: () -> Unit,
+): Modifier = pointerInput(key) {
+    val timeoutMs = viewConfiguration.longPressTimeoutMillis
+    val touchSlop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val startPos = down.position
+        val pointerId = down.id
+
+        val releasedOrMoved = withTimeoutOrNull(timeoutMs) {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val activeChanges = event.changes.filter { it.pressed }
+                if (activeChanges.size > 1) return@withTimeoutOrNull true
+                val tracked = event.changes.firstOrNull { it.id == pointerId } ?: return@withTimeoutOrNull true
+                if (tracked.changedToUpIgnoreConsumed()) return@withTimeoutOrNull true
+                val dx = tracked.position.x - startPos.x
+                val dy = tracked.position.y - startPos.y
+                if (hypot(dx, dy) > touchSlop) return@withTimeoutOrNull true
+            }
+        }
+        if (releasedOrMoved == null) {
+            onLongPress()
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+                if (event.changes.none { it.pressed }) break
+            }
+        }
+    }
+}
+
 @Composable
 fun FeedsScreen(
     store: RssStore,
     toast: MochiToastState,
     onOpenScopedTimeline: (AppRoute.ScopedTimeline) -> Unit,
     onOpenServerSettings: () -> Unit,
+    onCreateRuleForFeed: (Long) -> Unit = {},
+    onCreateRuleForGroup: (String) -> Unit = {},
+    onOpenRules: () -> Unit = {},
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
 
     var feedSearch by rememberSaveable { mutableStateOf("") }
     var confirmMarkAll by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var editingFeed by remember { mutableStateOf<FeedDto?>(null) }
+    var actionFeed by remember { mutableStateOf<FeedDto?>(null) }
+    var actionGroup by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteFeed by remember { mutableStateOf<FeedDto?>(null) }
     var initializedExpand by rememberSaveable { mutableStateOf(false) }
     var expandedGroups by remember { mutableStateOf(setOf<String>()) }
     val editorSheet = rememberSaveableMochiSheetState()
+    val feedActionSheet = rememberSaveableMochiSheetState()
+    val groupActionSheet = rememberSaveableMochiSheetState()
 
     val cs = MochiTheme.colorScheme
     val orange = appTone(AppTone.Orange)
@@ -128,6 +187,56 @@ fun FeedsScreen(
                 icon = { tint -> MochiLucideIcon("check-check", size = 18.dp, tint = tint) },
             ),
         )
+    }
+
+    fun openFeedActions(feed: FeedDto) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        actionFeed = feed
+        feedActionSheet.show()
+    }
+
+    fun openGroupActions(groupName: String) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        actionGroup = groupName
+        groupActionSheet.show()
+    }
+
+    fun buildFeedSwipeActions(feed: FeedDto, feedTitle: String): List<MochiSwipeAction> {
+        val deleteAction = MochiSwipeAction(
+            label = "删除",
+            color = red,
+            onClick = { pendingDeleteFeed = feed },
+            icon = { tint -> MochiLucideIcon("trash-2", size = 18.dp, tint = tint) },
+        )
+        val editAction = MochiSwipeAction(
+            label = "编辑",
+            color = amber,
+            onClick = {
+                editingFeed = feed
+                editorSheet.show()
+            },
+            icon = { tint -> MochiLucideIcon("pencil", size = 18.dp, tint = tint) },
+        )
+        val refreshAction = MochiSwipeAction(
+            label = "刷新",
+            color = blue,
+            onClick = {
+                scope.launch {
+                    store.refreshSingleFeed(feed.id)
+                        .onSuccess { res ->
+                            val msg = when (res.status) {
+                                "error" -> res.error ?: "刷新失败"
+                                "not_modified" -> "暂无更新"
+                                else -> if (res.added > 0) "新增 ${res.added} 篇" else "已是最新"
+                            }
+                            toast.show(feedTitle, subtitle = msg)
+                        }
+                        .onFailure { toast.show("刷新失败", subtitle = it.message) }
+                }
+            },
+            icon = { tint -> MochiLucideIcon("refresh-cw", size = 18.dp, tint = tint) },
+        )
+        return listOf(deleteAction, editAction, refreshAction)
     }
 
     MochiPageMenuHost {
@@ -269,52 +378,30 @@ fun FeedsScreen(
                     ) {
                         rows(errorFeeds, key = { "err-${it.id}" }) { feed ->
                             val feedTitle = RssFormatters.displayFeedName(feed.title, feed.siteUrl)
-                            val refreshAction = MochiSwipeAction(
-                                label = "刷新",
-                                color = blue,
-                                onClick = {
-                                    scope.launch {
-                                        store.refreshSingleFeed(feed.id)
-                                            .onSuccess { res ->
-                                                val msg = when (res.status) {
-                                                    "error" -> res.error ?: "刷新失败"
-                                                    "not_modified" -> "暂无更新"
-                                                    else -> if (res.added > 0) "新增 ${res.added} 篇" else "已是最新"
-                                                }
-                                                toast.show(feedTitle, subtitle = msg)
-                                            }
-                                            .onFailure { toast.show("刷新失败", subtitle = it.message) }
-                                    }
-                                },
-                                icon = { tint -> MochiLucideIcon("refresh-cw", size = 18.dp, tint = tint) },
-                            )
-                            val editAction = MochiSwipeAction(
-                                label = "编辑",
-                                color = amber,
-                                onClick = {
-                                    editingFeed = feed
-                                    editorSheet.show()
-                                },
-                                icon = { tint -> MochiLucideIcon("pencil", size = 18.dp, tint = tint) },
-                            )
-                            MochiSwipeRow(actions = listOf(editAction, refreshAction)) {
-                                MochiListRow(
-                                    title = feedTitle,
-                                    subtitle = "错误：${feed.lastError.orEmpty()}",
-                                    status = {
-                                        MochiListStatusChip(
-                                            text = "异常",
-                                            containerColor = softTint(red),
-                                            contentColor = red,
-                                        )
+                            MochiSwipeRow(actions = buildFeedSwipeActions(feed, feedTitle)) {
+                                Box(
+                                    modifier = Modifier.onLongPressOverlay("err-${feed.id}") {
+                                        openFeedActions(feed)
                                     },
-                                    chevron = true,
-                                    onClick = {
-                                        onOpenScopedTimeline(
-                                            AppRoute.ScopedTimeline(feedId = feed.id, title = feedTitle),
-                                        )
-                                    },
-                                )
+                                ) {
+                                    MochiListRow(
+                                        title = feedTitle,
+                                        subtitle = "错误：${feed.lastError.orEmpty()}",
+                                        status = {
+                                            MochiListStatusChip(
+                                                text = "异常",
+                                                containerColor = softTint(red),
+                                                contentColor = red,
+                                            )
+                                        },
+                                        chevron = true,
+                                        onClick = {
+                                            onOpenScopedTimeline(
+                                                AppRoute.ScopedTimeline(feedId = feed.id, title = feedTitle),
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -342,7 +429,7 @@ fun FeedsScreen(
                     mochiListSection(
                         key = "group-$groupName",
                         footer = if (groupName == filteredGroupedFeeds.lastKey()) {
-                            "左滑订阅源可刷新或编辑备注、分组与代理开关；OPML 导入与导出位于「设置」→「数据与存储」。"
+                            "长按或左滑订阅源可刷新、编辑、删除或配置规则；进入订阅源后也可在右上角菜单操作。"
                         } else {
                             null
                         },
@@ -352,34 +439,40 @@ fun FeedsScreen(
                                 targetValue = if (isExpanded) 90f else 0f,
                                 label = "folder-chevron",
                             )
-                            MochiListRow(
-                                title = groupName,
-                                subtitle = "${feeds.size} 个订阅源",
-                                value = if (groupUnread > 0) "$groupUnread" else null,
-                                leadingStyle = MochiListLeadingStyle.Tile,
-                                leading = {
-                                    MochiListIconTile(containerColor = blue) {
-                                        MochiLucideIcon("folder", size = 16.dp)
-                                    }
+                            Box(
+                                modifier = Modifier.onLongPressOverlay("group-$groupName") {
+                                    openGroupActions(groupName)
                                 },
-                                trailing = {
-                                    MochiLucideIcon(
-                                        name = "chevron-right",
-                                        size = 16.dp,
-                                        tint = cs.onSurfaceVariant,
-                                        modifier = Modifier.rotate(chevronRotation),
-                                    )
-                                },
-                                onClick = {
-                                    if (trimmedQuery.isEmpty()) {
-                                        expandedGroups = if (groupName in expandedGroups) {
-                                            expandedGroups - groupName
-                                        } else {
-                                            expandedGroups + groupName
+                            ) {
+                                MochiListRow(
+                                    title = groupName,
+                                    subtitle = "${feeds.size} 个订阅源",
+                                    value = if (groupUnread > 0) "$groupUnread" else null,
+                                    leadingStyle = MochiListLeadingStyle.Tile,
+                                    leading = {
+                                        MochiListIconTile(containerColor = blue) {
+                                            MochiLucideIcon("folder", size = 16.dp)
                                         }
-                                    }
-                                },
-                            )
+                                    },
+                                    trailing = {
+                                        MochiLucideIcon(
+                                            name = "chevron-right",
+                                            size = 16.dp,
+                                            tint = cs.onSurfaceVariant,
+                                            modifier = Modifier.rotate(chevronRotation),
+                                        )
+                                    },
+                                    onClick = {
+                                        if (trimmedQuery.isEmpty()) {
+                                            expandedGroups = if (groupName in expandedGroups) {
+                                                expandedGroups - groupName
+                                            } else {
+                                                expandedGroups + groupName
+                                            }
+                                        }
+                                    },
+                                )
+                            }
                         }
 
                         if (isExpanded) {
@@ -404,35 +497,6 @@ fun FeedsScreen(
 
                             rows(feeds, key = { it.id }) { feed ->
                                 val feedTitle = RssFormatters.displayFeedName(feed.title, feed.siteUrl)
-                                val refreshAction = MochiSwipeAction(
-                                    label = "刷新",
-                                    color = blue,
-                                    onClick = {
-                                        scope.launch {
-                                            store.refreshSingleFeed(feed.id)
-                                                .onSuccess { res ->
-                                                    val msg = when (res.status) {
-                                                        "error" -> res.error ?: "刷新失败"
-                                                        "not_modified" -> "暂无更新"
-                                                        else -> if (res.added > 0) "新增 ${res.added} 篇" else "已是最新"
-                                                    }
-                                                    toast.show(feedTitle, subtitle = msg)
-                                                }
-                                                .onFailure { toast.show("刷新失败", subtitle = it.message) }
-                                        }
-                                    },
-                                    icon = { tint -> MochiLucideIcon("refresh-cw", size = 18.dp, tint = tint) },
-                                )
-                                val editAction = MochiSwipeAction(
-                                    label = "编辑",
-                                    color = amber,
-                                    onClick = {
-                                        editingFeed = feed
-                                        editorSheet.show()
-                                    },
-                                    icon = { tint -> MochiLucideIcon("pencil", size = 18.dp, tint = tint) },
-                                )
-
                                 val subtitleText = when {
                                     !feed.lastError.isNullOrBlank() -> "错误：${feed.lastError}"
                                     !feed.enabled -> "已暂停定时更新"
@@ -440,41 +504,205 @@ fun FeedsScreen(
                                     else -> feed.url
                                 }
 
-                                MochiSwipeRow(actions = listOf(editAction, refreshAction)) {
-                                    MochiListRow(
-                                        title = feedTitle,
-                                        subtitle = subtitleText,
-                                        status = when {
-                                            !feed.lastError.isNullOrBlank() -> {
-                                                {
-                                                    MochiListStatusChip(
-                                                        text = "异常",
-                                                        containerColor = softTint(red),
-                                                        contentColor = red,
-                                                    )
-                                                }
-                                            }
-                                            feed.unreadCount > 0 -> {
-                                                {
-                                                    MochiListStatusChip(
-                                                        text = "${feed.unreadCount}",
-                                                        containerColor = softTint(orange),
-                                                        contentColor = orange,
-                                                    )
-                                                }
-                                            }
-                                            else -> null
+                                MochiSwipeRow(actions = buildFeedSwipeActions(feed, feedTitle)) {
+                                    Box(
+                                        modifier = Modifier.onLongPressOverlay(feed.id) {
+                                            openFeedActions(feed)
                                         },
-                                        chevron = true,
-                                        onClick = {
-                                            onOpenScopedTimeline(
-                                                AppRoute.ScopedTimeline(feedId = feed.id, title = feedTitle),
-                                            )
-                                        },
-                                    )
+                                    ) {
+                                        MochiListRow(
+                                            title = feedTitle,
+                                            subtitle = subtitleText,
+                                            status = when {
+                                                !feed.lastError.isNullOrBlank() -> {
+                                                    {
+                                                        MochiListStatusChip(
+                                                            text = "异常",
+                                                            containerColor = softTint(red),
+                                                            contentColor = red,
+                                                        )
+                                                    }
+                                                }
+                                                feed.unreadCount > 0 -> {
+                                                    {
+                                                        MochiListStatusChip(
+                                                            text = "${feed.unreadCount}",
+                                                            containerColor = softTint(orange),
+                                                            contentColor = orange,
+                                                        )
+                                                    }
+                                                }
+                                                else -> null
+                                            },
+                                            chevron = true,
+                                            onClick = {
+                                                onOpenScopedTimeline(
+                                                    AppRoute.ScopedTimeline(feedId = feed.id, title = feedTitle),
+                                                )
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // Long-press action sheet for a feed
+    MochiSheet(state = feedActionSheet) {
+        val target = actionFeed
+        val title = target?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) } ?: "订阅源操作"
+        MochiSheetHeader(
+            title = title,
+            actions = {
+                MochiBarIconButton(
+                    onClick = { feedActionSheet.hide() },
+                    modifier = Modifier.semantics { contentDescription = "关闭" },
+                ) {
+                    MochiLucideIcon("x")
+                }
+            },
+        )
+        MochiSheetContent {
+            if (target != null) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.padding(bottom = 18.dp),
+                ) {
+                    MochiListSection(header = "订阅操作") {
+                        MochiListButton(
+                            text = "编辑订阅源",
+                            onClick = {
+                                feedActionSheet.hide()
+                                editingFeed = target
+                                editorSheet.show()
+                            },
+                        )
+                        MochiListButton(
+                            text = "刷新此订阅源",
+                            onClick = {
+                                feedActionSheet.hide()
+                                scope.launch {
+                                    store.refreshSingleFeed(target.id)
+                                        .onSuccess { res ->
+                                            val msg = when (res.status) {
+                                                "error" -> res.error ?: "刷新失败"
+                                                "not_modified" -> "暂无更新"
+                                                else -> if (res.added > 0) "新增 ${res.added} 篇" else "已是最新"
+                                            }
+                                            toast.show(title, subtitle = msg)
+                                        }
+                                        .onFailure { toast.show("刷新失败", subtitle = it.message) }
+                                }
+                            },
+                        )
+                        MochiListButton(
+                            text = "全部标为已读",
+                            onClick = {
+                                feedActionSheet.hide()
+                                scope.launch {
+                                    store.markAllRead(feedId = target.id)
+                                        .onSuccess { count -> toast.show("已标读 $count 篇文章") }
+                                        .onFailure { toast.show("操作失败", subtitle = it.message) }
+                                }
+                            },
+                        )
+                    }
+
+                    MochiListSection(header = "内容规则") {
+                        MochiListButton(
+                            text = "为此源新建内容规则",
+                            onClick = {
+                                feedActionSheet.hide()
+                                onCreateRuleForFeed(target.id)
+                            },
+                        )
+                        MochiListButton(
+                            text = "管理全部内容规则",
+                            onClick = {
+                                feedActionSheet.hide()
+                                onOpenRules()
+                            },
+                        )
+                    }
+
+                    MochiListSection {
+                        MochiListButton(
+                            text = "删除此订阅源",
+                            destructive = true,
+                            centered = true,
+                            onClick = {
+                                feedActionSheet.hide()
+                                pendingDeleteFeed = target
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Long-press action sheet for a group folder
+    MochiSheet(state = groupActionSheet) {
+        val group = actionGroup
+        MochiSheetHeader(
+            title = if (!group.isNullOrBlank()) "分组「$group」" else "分组操作",
+            actions = {
+                MochiBarIconButton(
+                    onClick = { groupActionSheet.hide() },
+                    modifier = Modifier.semantics { contentDescription = "关闭" },
+                ) {
+                    MochiLucideIcon("x")
+                }
+            },
+        )
+        MochiSheetContent {
+            if (!group.isNullOrBlank()) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.padding(bottom = 18.dp),
+                ) {
+                    MochiListSection(header = "分组操作") {
+                        MochiListButton(
+                            text = "查看全部文章",
+                            onClick = {
+                                groupActionSheet.hide()
+                                onOpenScopedTimeline(
+                                    AppRoute.ScopedTimeline(group = group, title = group),
+                                )
+                            },
+                        )
+                        MochiListButton(
+                            text = "分组全部标为已读",
+                            onClick = {
+                                groupActionSheet.hide()
+                                scope.launch {
+                                    store.markAllRead(group = group)
+                                        .onSuccess { count -> toast.show("已标读 $count 篇文章") }
+                                        .onFailure { toast.show("操作失败", subtitle = it.message) }
+                                }
+                            },
+                        )
+                    }
+
+                    MochiListSection(header = "内容规则") {
+                        MochiListButton(
+                            text = "为此分组新建内容规则",
+                            onClick = {
+                                groupActionSheet.hide()
+                                onCreateRuleForGroup(group)
+                            },
+                        )
+                        MochiListButton(
+                            text = "管理全部内容规则",
+                            onClick = {
+                                groupActionSheet.hide()
+                                onOpenRules()
+                            },
+                        )
                     }
                 }
             }
@@ -486,6 +714,28 @@ fun FeedsScreen(
         editingFeed = editingFeed,
         store = store,
         toast = toast,
+        onCreateRuleForFeed = onCreateRuleForFeed,
+    )
+
+    MochiDialog(
+        visible = pendingDeleteFeed != null,
+        onDismissRequest = { pendingDeleteFeed = null },
+        title = "删除「${pendingDeleteFeed?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) }.orEmpty()}」？",
+        message = "该订阅源及其关联文章都会从服务端删除，无法恢复。",
+        actions = persistentListOf(
+            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+                pendingDeleteFeed = null
+            },
+            MochiDialogAction("删除", MochiDialogActionRole.Destructive) {
+                val target = pendingDeleteFeed ?: return@MochiDialogAction
+                pendingDeleteFeed = null
+                scope.launch {
+                    store.deleteFeed(target.id)
+                        .onSuccess { toast.show("已删除订阅源") }
+                        .onFailure { toast.show("删除失败", subtitle = it.message) }
+                }
+            },
+        ),
     )
 
     MochiDialog(

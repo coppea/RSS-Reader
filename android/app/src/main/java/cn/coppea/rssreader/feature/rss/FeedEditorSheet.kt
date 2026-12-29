@@ -43,6 +43,8 @@ fun FeedEditorSheet(
     initialUrl: String = "",
     store: RssStore,
     toast: MochiToastState,
+    onCreateRuleForFeed: ((Long) -> Unit)? = null,
+    onDeleted: () -> Unit = {},
     onDone: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
@@ -208,6 +210,18 @@ fun FeedEditorSheet(
                 }
 
                 if (!isNew) {
+                    if (onCreateRuleForFeed != null) {
+                        MochiListSection(header = "内容规则") {
+                            MochiListButton(
+                                text = "为此源新建内容规则",
+                                onClick = {
+                                    val feedId = editingFeed.id
+                                    state.hide()
+                                    onCreateRuleForFeed(feedId)
+                                },
+                            )
+                        }
+                    }
                     MochiListSection {
                         MochiListButton(
                             text = "删除此订阅源",
@@ -238,6 +252,7 @@ fun FeedEditorSheet(
                         .onSuccess {
                             toast.show("已删除订阅源")
                             state.hide()
+                            onDeleted()
                             onDone()
                         }
                         .onFailure { toast.show("删除失败", subtitle = it.message) }

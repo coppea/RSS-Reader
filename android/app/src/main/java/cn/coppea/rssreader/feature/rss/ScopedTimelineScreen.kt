@@ -26,14 +26,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiBarIconDropdown
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
+import ui.feice.mochi.basic.MochiItem
+import ui.feice.mochi.basic.MochiPageMenuHost
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiToastState
+import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListButton
@@ -57,6 +61,10 @@ fun ScopedTimelineScreen(
     toast: MochiToastState,
     backTitle: (String) -> String,
     onOpenArticle: (Long) -> Unit,
+    onCreateRuleForFeed: (Long) -> Unit = {},
+    onCreateRuleForGroup: (String) -> Unit = {},
+    onOpenRules: () -> Unit = {},
+    onFeedDeleted: () -> Unit = {},
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -80,7 +88,14 @@ fun ScopedTimelineScreen(
     var loadingMore by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var confirmMarkAll by remember { mutableStateOf(false) }
+    var confirmDeleteFeed by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     var expandedCollapsedIds by remember(activeFilter) { mutableStateOf(setOf<Long>()) }
+    val editorSheet = rememberSaveableMochiSheetState()
+
+    val currentFeed = route.feedId?.let { id -> state.feeds.firstOrNull { it.id == id } }
+    val screenTitle = currentFeed?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) } ?: route.title
+    val groupName = if (currentFeed == null && !isHiddenLocked) route.group?.takeIf { it.isNotBlank() } else null
 
     suspend fun loadPage(reset: Boolean) {
         if (reset) {
@@ -138,21 +153,130 @@ fun ScopedTimelineScreen(
 
     val selectedFilterIdx = SCOPED_FILTERS.indexOf(activeFilter).coerceAtLeast(0)
 
-    MochiLazyCompactTitleScaffold(
-        title = route.title,
-        navigationIcon = { MochiBackButton(history = backTitle) },
-        actions = {
-            if (!isHiddenLocked && displayedEntries.any { !it.read }) {
-                MochiBarIconButton(
-                    onClick = { confirmMarkAll = true },
-                    navId = "scoped.markall",
-                    contentKey = "markall",
-                    modifier = Modifier.semantics { contentDescription = "全部标为已读" },
-                ) {
-                    MochiLucideIcon("check-check", size = 19.dp)
+    val feedMenuItems = remember {
+        persistentListOf(
+            MochiItem(
+                label = "编辑订阅源",
+                icon = { tint -> MochiLucideIcon("pencil", size = 18.dp, tint = tint) },
+            ),
+            MochiItem(
+                label = "刷新此订阅源",
+                icon = { tint -> MochiLucideIcon("refresh-cw", size = 18.dp, tint = tint) },
+            ),
+            MochiItem(
+                label = "全部标为已读",
+                icon = { tint -> MochiLucideIcon("check-check", size = 18.dp, tint = tint) },
+            ),
+            MochiItem(
+                label = "为此源新建规则",
+                divider = true,
+                icon = { tint -> MochiLucideIcon("filter", size = 18.dp, tint = tint) },
+            ),
+            MochiItem(
+                label = "管理内容规则",
+                icon = { tint -> MochiLucideIcon("sliders-horizontal", size = 18.dp, tint = tint) },
+            ),
+            MochiItem(
+                label = "删除订阅源",
+                divider = true,
+                icon = { tint -> MochiLucideIcon("trash-2", size = 18.dp, tint = tint) },
+            ),
+        )
+    }
+
+    val groupMenuItems = remember {
+        persistentListOf(
+            MochiItem(
+                label = "全部标为已读",
+                icon = { tint -> MochiLucideIcon("check-check", size = 18.dp, tint = tint) },
+            ),
+            MochiItem(
+                label = "为此分组新建规则",
+                divider = true,
+                icon = { tint -> MochiLucideIcon("filter", size = 18.dp, tint = tint) },
+            ),
+            MochiItem(
+                label = "管理内容规则",
+                icon = { tint -> MochiLucideIcon("sliders-horizontal", size = 18.dp, tint = tint) },
+            ),
+        )
+    }
+
+    MochiPageMenuHost {
+        MochiLazyCompactTitleScaffold(
+            title = screenTitle,
+            navigationIcon = { MochiBackButton(history = backTitle) },
+            actions = {
+                when {
+                    currentFeed != null -> {
+                        MochiBarIconDropdown(
+                            expanded = menuOpen,
+                            onExpandedChange = { menuOpen = it },
+                            items = feedMenuItems,
+                            onItemClick = { index ->
+                                menuOpen = false
+                                when (index) {
+                                    0 -> editorSheet.show()
+                                    1 -> scope.launch {
+                                        store.refreshSingleFeed(currentFeed.id)
+                                            .onSuccess { res ->
+                                                val msg = when (res.status) {
+                                                    "error" -> res.error ?: "刷新失败"
+                                                    "not_modified" -> "暂无更新"
+                                                    else -> if (res.added > 0) "新增 ${res.added} 篇" else "已是最新"
+                                                }
+                                                toast.show(screenTitle, subtitle = msg)
+                                                loadPage(reset = true)
+                                            }
+                                            .onFailure { toast.show("刷新失败", subtitle = it.message) }
+                                    }
+                                    2 -> confirmMarkAll = true
+                                    3 -> onCreateRuleForFeed(currentFeed.id)
+                                    4 -> onOpenRules()
+                                    5 -> confirmDeleteFeed = true
+                                }
+                            },
+                            navId = "scoped.feed.menu",
+                            contentKey = "feed-menu",
+                            modifier = Modifier.semantics { contentDescription = "订阅源操作" },
+                        ) {
+                            MochiLucideIcon("ellipsis", size = 19.dp)
+                        }
+                    }
+
+                    groupName != null -> {
+                        MochiBarIconDropdown(
+                            expanded = menuOpen,
+                            onExpandedChange = { menuOpen = it },
+                            items = groupMenuItems,
+                            onItemClick = { index ->
+                                menuOpen = false
+                                when (index) {
+                                    0 -> confirmMarkAll = true
+                                    1 -> onCreateRuleForGroup(groupName)
+                                    2 -> onOpenRules()
+                                }
+                            },
+                            navId = "scoped.group.menu",
+                            contentKey = "group-menu",
+                            modifier = Modifier.semantics { contentDescription = "分组操作" },
+                        ) {
+                            MochiLucideIcon("ellipsis", size = 19.dp)
+                        }
+                    }
+
+                    !isHiddenLocked && displayedEntries.any { !it.read } -> {
+                        MochiBarIconButton(
+                            onClick = { confirmMarkAll = true },
+                            navId = "scoped.markall",
+                            contentKey = "markall",
+                            modifier = Modifier.semantics { contentDescription = "全部标为已读" },
+                        ) {
+                            MochiLucideIcon("check-check", size = 19.dp)
+                        }
+                    }
                 }
-            }
-        },
+            },
         searchBar = {
             MochiSearchBar(
                 query = searchInput,
@@ -333,13 +457,48 @@ fun ScopedTimelineScreen(
             }
         }
     }
+    }
+
+    if (currentFeed != null) {
+        FeedEditorSheet(
+            state = editorSheet,
+            editingFeed = currentFeed,
+            store = store,
+            toast = toast,
+            onCreateRuleForFeed = onCreateRuleForFeed,
+            onDeleted = onFeedDeleted,
+        )
+
+        MochiDialog(
+            visible = confirmDeleteFeed,
+            onDismissRequest = { confirmDeleteFeed = false },
+            title = "删除「$screenTitle」？",
+            message = "该订阅源及其关联文章都会从服务端删除，无法恢复。",
+            actions = persistentListOf(
+                MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+                    confirmDeleteFeed = false
+                },
+                MochiDialogAction("删除", MochiDialogActionRole.Destructive) {
+                    confirmDeleteFeed = false
+                    scope.launch {
+                        store.deleteFeed(currentFeed.id)
+                            .onSuccess {
+                                toast.show("已删除订阅源")
+                                onFeedDeleted()
+                            }
+                            .onFailure { toast.show("删除失败", subtitle = it.message) }
+                    }
+                },
+            ),
+        )
+    }
 
     MochiDialog(
         visible = confirmMarkAll,
         onDismissRequest = { confirmMarkAll = false },
         title = "全部标为已读？",
         message = when {
-            route.feedId != null -> "将「${route.title}」的未读文章全部标为已读。"
+            route.feedId != null -> "将「$screenTitle」的未读文章全部标为已读。"
             !route.group.isNullOrBlank() -> "将分组「${route.group}」下的未读文章全部标为已读。"
             else -> "将所有订阅源的未读文章全部标为已读。"
         },

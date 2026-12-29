@@ -24,6 +24,8 @@ class AppRouteTest {
             AppRoute.Rules,
             AppRoute.RuleEditor(null),
             AppRoute.RuleEditor(7L),
+            AppRoute.RuleEditor(presetFeedId = 3L),
+            AppRoute.RuleEditor(presetGroup = "科技"),
         )
         for (route in routes) {
             val encoded = json.encodeToString<AppRoute>(route)

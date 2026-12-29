@@ -59,6 +59,8 @@ internal fun ruleOpLabel(op: String): String =
 @Composable
 fun RuleEditorScreen(
     ruleId: Long?,
+    presetFeedId: Long? = null,
+    presetGroup: String? = null,
     store: RssStore,
     toast: MochiToastState,
     backTitle: (String) -> String,
@@ -76,9 +78,24 @@ fun RuleEditorScreen(
     var loadingInitial by remember(ruleId) { mutableStateOf(!isNew && initialRule == null) }
 
     var name by remember(ruleId) { mutableStateOf(initialRule?.name.orEmpty()) }
-    var ruleScope by remember(ruleId) { mutableStateOf(initialRule?.scope ?: "global") }
-    var selectedGroup by remember(ruleId) { mutableStateOf(initialRule?.groupName.orEmpty()) }
-    var selectedFeedId by remember(ruleId) { mutableStateOf(initialRule?.feedId) }
+    var ruleScope by remember(ruleId, presetFeedId, presetGroup) {
+        mutableStateOf(
+            when {
+                initialRule != null -> initialRule.scope
+                isNew && presetFeedId != null -> "feed"
+                isNew && !presetGroup.isNullOrBlank() -> "group"
+                else -> "global"
+            },
+        )
+    }
+    var selectedGroup by remember(ruleId, presetGroup) {
+        mutableStateOf(
+            initialRule?.groupName.orEmpty().ifBlank { if (isNew) presetGroup.orEmpty() else "" },
+        )
+    }
+    var selectedFeedId by remember(ruleId, presetFeedId) {
+        mutableStateOf(initialRule?.feedId ?: if (isNew) presetFeedId else null)
+    }
     var priorityText by remember(ruleId) { mutableStateOf((initialRule?.priority ?: 100).toString()) }
     var enabled by remember(ruleId) { mutableStateOf(initialRule?.enabled ?: true) }
 

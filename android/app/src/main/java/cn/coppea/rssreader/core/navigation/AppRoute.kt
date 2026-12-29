@@ -44,5 +44,9 @@ sealed interface AppRoute {
 
     @Serializable
     @SerialName("rule_editor")
-    data class RuleEditor(val ruleId: Long? = null) : AppRoute
+    data class RuleEditor(
+        val ruleId: Long? = null,
+        val presetFeedId: Long? = null,
+        val presetGroup: String? = null,
+    ) : AppRoute
 }
