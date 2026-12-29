@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -355,6 +356,7 @@ fun ArticleScreen(
     val openExternal: (String) -> Unit = { rawUrl ->
         openWithBrowser(rawUrl, state.prefs.useCustomTabsForLinks)
     }
+    val latestOpenExternal by rememberUpdatedState(openExternal)
 
     rememberCustomTabsWarmup(
         url = detail?.url,
@@ -654,7 +656,7 @@ fun ArticleScreen(
                                 return !isHttp
                             }
                             if (isHttp) {
-                                openExternal(target)
+                                latestOpenExternal(target)
                             }
                             return true
                         }

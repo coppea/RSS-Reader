@@ -387,6 +387,8 @@ fun ScopedTimelineScreen(
             },
             onRefresh = {
                 if (isReadLater) {
+                    store.flushPendingMutations()
+                    store.reloadFeeds()
                     loadPage(reset = true)
                 } else {
                     store.refreshScope(route.feedId)

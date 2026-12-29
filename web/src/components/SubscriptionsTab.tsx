@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { EntryFilter, Feed } from '@rss-reader/shared';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { READ_LATER_FEED_URL, type EntryFilter, type Feed } from '@rss-reader/shared';
 import { api, formatRelativeTime } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FeedEditorModal } from './FeedEditorModal';
 import {
   IconAlert,
+  IconBookmark,
   IconCheckCheck,
   IconChevronRight,
   IconChevronsDown,
@@ -53,6 +54,12 @@ export function SubscriptionsTab({
   const [expandInitialized, setExpandInitialized] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmMarkAll, setConfirmMarkAll] = useState(false);
+  const [saveUrlOpen, setSaveUrlOpen] = useState(false);
+  const [saveUrlInput, setSaveUrlInput] = useState('');
+  const [saveTitleInput, setSaveTitleInput] = useState('');
+  const [saveUseProxy, setSaveUseProxy] = useState(false);
+  const [saveStar, setSaveStar] = useState(false);
+  const [savingUrl, setSavingUrl] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -66,31 +73,41 @@ export function SubscriptionsTab({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [menuOpen]);
 
+  const readLaterFeed = useMemo(
+    () => feeds.find((f) => f.url === READ_LATER_FEED_URL) ?? null,
+    [feeds]
+  );
+
+  const regularFeeds = useMemo(
+    () => feeds.filter((f) => f.url !== READ_LATER_FEED_URL),
+    [feeds]
+  );
+
   const grouped = useMemo(() => {
     const map = new Map<string, Feed[]>();
-    for (const f of feeds) {
+    for (const f of regularFeeds) {
       const g = f.group_name?.trim() || '默认';
       const list = map.get(g) ?? [];
       list.push(f);
       map.set(g, list);
     }
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0], 'zh-CN'));
-  }, [feeds]);
+  }, [regularFeeds]);
 
   const errorFeeds = useMemo(
-    () => feeds.filter((f) => Boolean(f.last_error?.trim())),
-    [feeds]
+    () => regularFeeds.filter((f) => Boolean(f.last_error?.trim())),
+    [regularFeeds]
   );
 
   useEffect(() => {
     if (expandInitialized || grouped.length === 0) return;
-    if (feeds.length <= 12 || grouped.length <= 2) {
+    if (regularFeeds.length <= 12 || grouped.length <= 2) {
       setExpandedGroups(new Set(grouped.map(([name]) => name)));
     } else {
       setExpandedGroups(new Set());
     }
     setExpandInitialized(true);
-  }, [expandInitialized, feeds.length, grouped]);
+  }, [expandInitialized, regularFeeds.length, grouped]);
 
   const query = search.trim().toLowerCase();
   const filteredGroups = useMemo(() => {
@@ -150,6 +167,32 @@ export function SubscriptionsTab({
     }
   }
 
+  async function handleSaveUrl(e: FormEvent) {
+    e.preventDefault();
+    const url = saveUrlInput.trim();
+    if (!url || savingUrl) return;
+    setSavingUrl(true);
+    try {
+      const res = await api.saveUrl({
+        url,
+        title: saveTitleInput.trim() || undefined,
+        use_proxy: saveUseProxy,
+        star: saveStar
+      });
+      await onFeedsChanged();
+      setSaveUrlOpen(false);
+      setSaveUrlInput('');
+      setSaveTitleInput('');
+      setSaveUseProxy(false);
+      setSaveStar(false);
+      onToast(res.created ? `已存入稍后阅读：${res.entry.title}` : `已在稍后阅读中：${res.entry.title}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : '保存失败');
+    } finally {
+      setSavingUrl(false);
+    }
+  }
+
   return (
     <div className="tab-page">
       <header className="app-header">
@@ -185,6 +228,18 @@ export function SubscriptionsTab({
                   <button
                     type="button"
                     className="more-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setSaveUrlOpen(true);
+                    }}
+                  >
+                    <IconBookmark size={16} />
+                    <span>保存网页到稍后阅读</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="more-menu-item has-divider"
                     role="menuitem"
                     onClick={() => {
                       setMenuOpen(false);
@@ -269,6 +324,26 @@ export function SubscriptionsTab({
                 <button
                   type="button"
                   className="ios-row ios-row-btn"
+                  onClick={() => {
+                    if (readLaterFeed) {
+                      onOpenScoped({ feedId: readLaterFeed.id, group: null, title: '稍后阅读' });
+                    } else {
+                      setSaveUrlOpen(true);
+                    }
+                  }}
+                >
+                  <span className="ios-icon-tile tone-indigo"><IconBookmark size={16} /></span>
+                  <span className="ios-row-main">
+                    <span className="ios-row-title">稍后阅读</span>
+                  </span>
+                  {readLaterFeed && readLaterFeed.unread_count > 0 && (
+                    <span className="ios-row-value">{readLaterFeed.unread_count}</span>
+                  )}
+                  <IconChevronRight size={16} className="ios-chevron" />
+                </button>
+                <button
+                  type="button"
+                  className="ios-row ios-row-btn"
                   onClick={() => onOpenScoped({ feedId: null, group: null, filter: 'hidden', title: '规则隐藏' })}
                 >
                   <span className="ios-icon-tile tone-slate"><IconEyeOff size={16} /></span>
@@ -329,9 +404,9 @@ export function SubscriptionsTab({
         )}
 
         <section className="ios-section">
-          <div className="ios-section-header">分组与订阅源（{feeds.length}）</div>
+          <div className="ios-section-header">分组与订阅源（{regularFeeds.length}）</div>
 
-          {feeds.length === 0 ? (
+          {regularFeeds.length === 0 ? (
             <div className="state-box">
               <p>还没有任何订阅源</p>
               <div className="row-actions" style={{ justifyContent: 'center', marginTop: 12 }}>
@@ -470,6 +545,98 @@ export function SubscriptionsTab({
         onDeleted={onFeedDeleted}
         onToast={onToast}
       />
+
+      {saveUrlOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="保存网页到稍后阅读"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingUrl) setSaveUrlOpen(false);
+          }}
+        >
+          <div className="modal-sheet">
+            <div className="modal-header">
+              <button
+                type="button"
+                className="modal-text-btn"
+                onClick={() => setSaveUrlOpen(false)}
+                disabled={savingUrl}
+              >
+                取消
+              </button>
+              <h3>稍后阅读</h3>
+              <button
+                type="submit"
+                form="save-url-form"
+                className="modal-text-btn is-primary"
+                disabled={savingUrl}
+              >
+                {savingUrl ? '保存中…' : '保存'}
+              </button>
+            </div>
+            <form id="save-url-form" className="modal-body" onSubmit={handleSaveUrl}>
+              <section className="ios-section">
+                <div className="ios-section-header">网页信息</div>
+                <div className="ios-group-card">
+                  <div className="ios-field-row">
+                    <label className="ios-field-label" htmlFor="rl-url">链接</label>
+                    <input
+                      id="rl-url"
+                      type="url"
+                      className="ios-field-input"
+                      placeholder="https://example.com/article"
+                      value={saveUrlInput}
+                      onChange={(e) => setSaveUrlInput(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="ios-field-row">
+                    <label className="ios-field-label" htmlFor="rl-title">标题</label>
+                    <input
+                      id="rl-title"
+                      type="text"
+                      className="ios-field-input"
+                      placeholder="留空自动提取网页标题"
+                      value={saveTitleInput}
+                      onChange={(e) => setSaveTitleInput(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </section>
+              <section className="ios-section">
+                <div className="ios-section-header">抓取选项</div>
+                <div className="ios-group-card">
+                  <label className="ios-row ios-row-clickable">
+                    <div className="ios-row-main">
+                      <div className="ios-row-title">走海外代理抓取</div>
+                      <div className="ios-row-sub">适用于国内直连超时的网页</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      className="ios-toggle"
+                      checked={saveUseProxy}
+                      onChange={(e) => setSaveUseProxy(e.target.checked)}
+                    />
+                  </label>
+                  <label className="ios-row ios-row-clickable">
+                    <div className="ios-row-main">
+                      <div className="ios-row-title">同时加入星标</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      className="ios-toggle"
+                      checked={saveStar}
+                      onChange={(e) => setSaveStar(e.target.checked)}
+                    />
+                  </label>
+                </div>
+              </section>
+            </form>
+          </div>
+        </div>
+      )}
 
       <ConfirmDialog
         open={confirmMarkAll}

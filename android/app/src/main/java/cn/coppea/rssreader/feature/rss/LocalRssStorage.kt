@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 
 @Serializable
 data class LocalCacheStats(
@@ -68,7 +69,7 @@ data class SaveUrlMutationPayload(
     val star: Boolean = false,
 )
 
-interface LocalRssStorage {
+interface LocalRssStorage : AutoCloseable {
     fun replaceFeeds(feeds: List<FeedDto>)
     fun getFeeds(): List<FeedDto>
     fun upsertEntries(entries: List<EntrySummaryDto>)
@@ -85,6 +86,7 @@ interface LocalRssStorage {
     fun upsertEntryDetail(detail: EntryDetailDto)
     fun getEntryDetail(entryId: Long): EntryDetailDto?
     fun pruneContents(maxArticles: Int)
+    fun pruneEntries(maxEntries: Int = DEFAULT_MAX_CACHED_ENTRIES)
     fun getUncachedUnreadEntryIds(limit: Int): List<Long>
 
     fun upsertAiCache(entryId: Long, sourceMode: String, payload: AiEntryCacheResponseDto)
@@ -102,6 +104,100 @@ interface LocalRssStorage {
     fun getCacheStats(): LocalCacheStats
     fun clearContentCache()
     fun clearAll()
+
+    override fun close() = Unit
+
+    companion object {
+        const val DEFAULT_MAX_CACHED_ENTRIES = 1000
+    }
+}
+
+data class ReplayOutcome(
+    val flushed: Int,
+    val hitOfflineError: Boolean,
+)
+
+object OfflineMutationReplayer {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun isOfflineError(err: Throwable?): Boolean {
+        if (err == null) return false
+        if (err is IOException) return true
+        if (err is HttpStatusException && err.statusCode in 500..599) return true
+        return err.cause is IOException
+    }
+
+    suspend fun replayPending(
+        storage: LocalRssStorage,
+        api: RssClient,
+        base: String,
+        token: String,
+        onSavedEntry: ((EntryDetailDto) -> Unit)? = null,
+    ): ReplayOutcome {
+        val pending = runCatching { storage.listPendingMutations() }.getOrDefault(emptyList())
+        if (pending.isEmpty()) return ReplayOutcome(flushed = 0, hitOfflineError = false)
+
+        var flushed = 0
+        var hitOfflineError = false
+        for (m in pending) {
+            val res = when (m.kind) {
+                PendingMutationKind.SET_STATE -> {
+                    val p = runCatching { json.decodeFromString<SetStateMutationPayload>(m.payloadJson) }.getOrNull()
+                    if (p == null) {
+                        storage.deleteMutation(m.id)
+                        continue
+                    }
+                    api.updateEntryState(base, token, p.entryId, p.read, p.starred).map { Unit }
+                }
+                PendingMutationKind.BATCH_STATE -> {
+                    val p = runCatching { json.decodeFromString<BatchStateMutationPayload>(m.payloadJson) }.getOrNull()
+                    if (p == null) {
+                        storage.deleteMutation(m.id)
+                        continue
+                    }
+                    api.batchEntryState(base, token, p.ids, p.read, p.starred).map { Unit }
+                }
+                PendingMutationKind.MARK_ALL_READ -> {
+                    val p = runCatching { json.decodeFromString<MarkAllReadMutationPayload>(m.payloadJson) }.getOrNull()
+                    if (p == null) {
+                        storage.deleteMutation(m.id)
+                        continue
+                    }
+                    api.markAllRead(base, token, p.feedId, p.group).map { Unit }
+                }
+                PendingMutationKind.SAVE_URL -> {
+                    val p = runCatching { json.decodeFromString<SaveUrlMutationPayload>(m.payloadJson) }.getOrNull()
+                    if (p == null) {
+                        storage.deleteMutation(m.id)
+                        continue
+                    }
+                    api.saveUrl(base, token, p.url, p.title, p.useProxy, p.star)
+                        .onSuccess { saved ->
+                            runCatching { storage.upsertEntryDetail(saved.entry) }
+                            onSavedEntry?.invoke(saved.entry)
+                        }
+                        .map { Unit }
+                }
+            }
+
+            if (res.isSuccess) {
+                storage.deleteMutation(m.id)
+                flushed += 1
+            } else {
+                val err = res.exceptionOrNull()
+                if (err is HttpStatusException && err.statusCode in 400..499) {
+                    storage.deleteMutation(m.id)
+                } else {
+                    storage.incrementRetry(m.id)
+                    if (isOfflineError(err)) {
+                        hitOfflineError = true
+                        break
+                    }
+                }
+            }
+        }
+        return ReplayOutcome(flushed = flushed, hitOfflineError = hitOfflineError)
+    }
 }
 
 private val storageJson = Json {
@@ -307,13 +403,14 @@ class SqliteLocalRssStorage(
             where.add("starred = 1")
         }
         if (!label.isNullOrBlank()) {
-            where.add("labels_json LIKE ?")
-            args.add("%\"${label.trim().replace("\"", "")}\"%")
+            val escapedLabel = escapeLike(label.trim().replace("\"", ""))
+            where.add("""labels_json LIKE ? ESCAPE '\'""")
+            args.add("%\"$escapedLabel\"%")
         }
         val cleanQuery = query.trim()
         if (cleanQuery.isNotEmpty()) {
-            val like = "%$cleanQuery%"
-            where.add("(title LIKE ? OR snippet LIKE ?)")
+            val like = "%${escapeLike(cleanQuery)}%"
+            where.add("""(title LIKE ? ESCAPE '\' OR snippet LIKE ? ESCAPE '\')""")
             args.add(like)
             args.add(like)
         }
@@ -323,20 +420,33 @@ class SqliteLocalRssStorage(
         val sql = buildString {
             append("SELECT summary_json FROM entries WHERE ")
             append(where.joinToString(" AND "))
-            append(" ORDER BY published_at DESC, id DESC LIMIT ? OFFSET ?")
+            append(" ORDER BY published_at DESC, id DESC")
+            if (label.isNullOrBlank()) {
+                append(" LIMIT ? OFFSET ?")
+            }
         }
-        val queryArgs = (args + (safeLimit + 1).toString() + safeOffset.toString()).toTypedArray()
+        val queryArgs = if (label.isNullOrBlank()) {
+            (args + (safeLimit + 1).toString() + safeOffset.toString()).toTypedArray()
+        } else {
+            args.toTypedArray()
+        }
 
         val rows = mutableListOf<EntrySummaryDto>()
+        val labelFilter = label?.trim().orEmpty()
+        var matchedCount = 0
         db.rawQuery(sql, queryArgs).use { c ->
             while (c.moveToNext()) {
                 val raw = c.getString(0) ?: continue
-                runCatching { storageJson.decodeFromString<EntrySummaryDto>(raw) }
-                    .onSuccess { dto ->
-                        if (label.isNullOrBlank() || dto.labels.any { it == label.trim() }) {
-                            rows.add(dto)
-                        }
+                val dto = runCatching { storageJson.decodeFromString<EntrySummaryDto>(raw) }.getOrNull() ?: continue
+                if (labelFilter.isEmpty()) {
+                    rows.add(dto)
+                } else if (dto.labels.any { it == labelFilter }) {
+                    if (matchedCount >= safeOffset && rows.size < safeLimit + 1) {
+                        rows.add(dto)
                     }
+                    matchedCount += 1
+                    if (rows.size >= safeLimit + 1) break
+                }
             }
         }
         val hasMore = rows.size > safeLimit
@@ -434,6 +544,21 @@ class SqliteLocalRssStorage(
             WHERE entry_id NOT IN (
                 SELECT entry_id FROM entry_contents ORDER BY cached_at DESC LIMIT ?
             )
+            """.trimIndent(),
+            arrayOf(safeMax),
+        )
+    }
+
+    override fun pruneEntries(maxEntries: Int) {
+        val safeMax = maxEntries.coerceAtLeast(100)
+        val db = helper.writableDatabase
+        db.execSQL(
+            """
+            DELETE FROM entries
+            WHERE starred = 0
+              AND id NOT IN (
+                  SELECT id FROM entries ORDER BY published_at DESC, id DESC LIMIT ?
+              )
             """.trimIndent(),
             arrayOf(safeMax),
         )
@@ -681,6 +806,13 @@ class SqliteLocalRssStorage(
             db.endTransaction()
         }
     }
+
+    override fun close() {
+        runCatching { helper.close() }
+    }
+
+    private fun escapeLike(raw: String): String =
+        raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     private fun queryInt(db: SQLiteDatabase, sql: String): Int =
         db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }

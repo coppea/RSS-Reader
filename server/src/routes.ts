@@ -241,7 +241,9 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
   // Public health check
   app.get('/api/health', (c) => {
     const now = Date.now();
-    const feedCount = Number((db.prepare('SELECT COUNT(*) AS c FROM feeds').get() as { c: number }).c);
+    const feedCount = Number(
+      (db.prepare('SELECT COUNT(*) AS c FROM feeds WHERE url != ?').get(READ_LATER_FEED_URL) as { c: number }).c
+    );
     const entryCount = Number((db.prepare('SELECT COUNT(*) AS c FROM entries').get() as { c: number }).c);
     const unreadCount = Number((db.prepare('SELECT COUNT(*) AS c FROM entries WHERE read = 0').get() as { c: number }).c);
     const dueFeedCount = Number((db.prepare('SELECT COUNT(*) AS c FROM feeds WHERE enabled = 1 AND next_fetch_at <= ?').get(now) as { c: number }).c);
@@ -368,8 +370,13 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
     const body = (await c.req.json().catch(() => null)) as UpdateFeedInput | null;
     if (!body) return c.json({ error: 'Invalid JSON' }, 400);
 
-    const existing = db.prepare('SELECT id FROM feeds WHERE id = ?').get(id);
+    const existing = db.prepare('SELECT id, url FROM feeds WHERE id = ?').get(id) as
+      | { id: number; url: string }
+      | undefined;
     if (!existing) return c.json({ error: 'Feed not found' }, 404);
+    if (existing.url === READ_LATER_FEED_URL) {
+      return c.json({ error: '稍后阅读为内置列表，不可修改' }, 400);
+    }
 
     if (body.title !== undefined) {
       const trimmedTitle = body.title.trim();
@@ -613,12 +620,12 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
     const now = Date.now();
 
     const existing = db.prepare(`
-      SELECT e.id, e.starred, COALESCE(c.extraction_status, 'none') AS extraction_status
+      SELECT e.id, e.title, e.starred, COALESCE(c.extraction_status, 'none') AS extraction_status
       FROM entries e
       LEFT JOIN contents c ON c.entry_id = e.id
       WHERE e.feed_id = ? AND e.guid = ?
     `).get(feedId, normalizedUrl) as
-      | { id: number; starred: number; extraction_status: string }
+      | { id: number; title: string; starred: number; extraction_status: string }
       | undefined;
 
     if (existing) {
@@ -626,7 +633,41 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
         db.prepare('UPDATE entries SET starred = 1, updated_at = ? WHERE id = ?').run(now, existing.id);
       }
       if (existing.extraction_status !== 'ok') {
-        await extractFullArticle(db, config, existing.id);
+        const retried = await extractPageFromUrl(normalizedUrl, config, Boolean(body?.use_proxy));
+        if (retried.ok) {
+          const userTitle = body?.title?.trim() || '';
+          const shouldReplaceTitle = Boolean(userTitle) || existing.title === parsedUrl.hostname;
+          const nextTitle = userTitle || retried.title || existing.title;
+          const cleanedSnippet = retried.plainText.replace(/\s+/g, ' ').trim();
+          const nextSnippet = cleanedSnippet.length > 160
+            ? cleanedSnippet.slice(0, 160) + '…'
+            : cleanedSnippet || normalizedUrl;
+          db.prepare(`
+            UPDATE contents
+            SET feed_html = ?,
+                extracted_html = ?,
+                plain_text = ?,
+                extraction_status = 'ok',
+                extraction_error = NULL,
+                updated_at = ?
+            WHERE entry_id = ?
+          `).run(retried.html, retried.html, retried.plainText, now, existing.id);
+          db.prepare(`
+            UPDATE entries
+            SET title = ?,
+                author = COALESCE(?, author),
+                snippet = ?,
+                updated_at = ?
+            WHERE id = ?
+          `).run(
+            shouldReplaceTitle ? nextTitle : existing.title,
+            retried.author ?? null,
+            nextSnippet,
+            now,
+            existing.id
+          );
+          syncEntryFts(db, existing.id, shouldReplaceTitle ? nextTitle : existing.title, retried.plainText);
+        }
       }
       const detail = loadEntryDetail(db, config.hmacSecret, existing.id);
       if (!detail) return c.json({ error: 'Entry not found' }, 404);

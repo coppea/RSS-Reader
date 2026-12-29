@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,7 +97,7 @@ fun QuickRightSwipeContainer(
     val maxOffsetPx = remember(density) { with(density) { 84.dp.toPx() } }
     val triggerPx = remember(density) { with(density) { 68.dp.toPx() } }
     val offset = remember { Animatable(0f) }
-    var armed by remember { mutableStateOf(false) }
+    val latestOnTriggered by rememberUpdatedState(onTriggered)
 
     Box(modifier = modifier.fillMaxWidth()) {
         if (offset.value > 4f) {
@@ -168,18 +169,15 @@ fun QuickRightSwipeContainer(
                                 val nowArmed = target >= triggerPx
                                 if (nowArmed && !didFireHaptic) {
                                     didFireHaptic = true
-                                    armed = true
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 } else if (!nowArmed && didFireHaptic) {
                                     didFireHaptic = false
-                                    armed = false
                                 }
                             }
                         }
 
                         if (draggingRight) {
                             val shouldTrigger = offset.value >= triggerPx
-                            armed = false
                             scope.launch {
                                 offset.animateTo(
                                     0f,
@@ -187,10 +185,9 @@ fun QuickRightSwipeContainer(
                                 )
                             }
                             if (shouldTrigger) {
-                                onTriggered()
+                                latestOnTriggered()
                             }
                         } else if (offset.value != 0f) {
-                            armed = false
                             scope.launch { offset.animateTo(0f) }
                         }
                     }

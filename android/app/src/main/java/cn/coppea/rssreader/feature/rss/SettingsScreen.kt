@@ -84,7 +84,8 @@ fun SettingsScreen(
                     "连接 RSS 服务"
                 },
                 subtitle = if (state.config.isReady) {
-                    "${state.feeds.size} 个订阅源，${state.unreadTotal} 篇未读"
+                    val regularFeedCount = state.feeds.count { it.url != READ_LATER_FEED_URL }
+                    "$regularFeedCount 个订阅源，${state.unreadTotal} 篇未读"
                 } else {
                     "配置服务器地址与 Token 开始阅读"
                 },

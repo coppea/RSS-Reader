@@ -120,7 +120,7 @@ fun RssReaderApp(container: AppContainer) {
             container.sharedEvents.collect { event ->
                 if (event == null) return@collect
                 container.consumeSharedText(event.id)
-                if (!rssState.config.isReady) {
+                if (!container.rssStore.state.value.config.isReady) {
                     toast.show("请先配置服务器与 Token")
                     nav.push(AppRoute.ServerSettings)
                     return@collect
@@ -300,6 +300,7 @@ fun RssReaderApp(container: AppContainer) {
                     nav.push(AppRoute.Article(entryId))
                 },
                 onDone = {
+                    sharedUrl = ""
                     sharedTitle = ""
                 },
             )

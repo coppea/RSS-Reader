@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { READ_LATER_FEED_URL } from '@rss-reader/shared';
 import { parseHTML } from 'linkedom';
+import { api } from '../src/api.js';
 import { parseVideoUrl, transformArticleVideos } from '../src/video.js';
 import { annotateTranslatableHtml, applyTranslationsToContainer } from '../src/translate.js';
 import {
@@ -237,5 +239,54 @@ describe('web reader prefs', () => {
     expect(loadDefaultFilter()).toBe('all');
     storage.set('rss_reader_default_filter_v1', 'invalid');
     expect(loadDefaultFilter()).toBe('unread');
+  });
+});
+
+describe('web read-it-later & batch-state api client', () => {
+  it('calls save-url and batch-state endpoints with expected payloads', async () => {
+    const calls: Array<{ url: string; method: string; body: string }> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = String(init?.body ?? '');
+      calls.push({ url, method, body });
+      if (url === '/api/entries/save-url') {
+        return new Response(
+          JSON.stringify({
+            created: true,
+            feedId: 7,
+            entry: { id: 42, feed_id: 7, title: 'Saved', url: 'https://example.com/p', feed_html: '<p>ok</p>' }
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ updated: 2, ids: [1, 2] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    });
+
+    try {
+      const saved = await api.saveUrl({ url: 'https://example.com/p', title: 'Saved', use_proxy: true, star: true });
+      expect(saved.created).toBe(true);
+      expect(saved.entry.id).toBe(42);
+      expect(calls[0]).toEqual({
+        url: '/api/entries/save-url',
+        method: 'POST',
+        body: JSON.stringify({ url: 'https://example.com/p', title: 'Saved', use_proxy: true, star: true })
+      });
+
+      const batch = await api.batchEntryState({ ids: [1, 2], read: true });
+      expect(batch.updated).toBe(2);
+      expect(calls[1]).toEqual({
+        url: '/api/entries/batch-state',
+        method: 'POST',
+        body: JSON.stringify({ ids: [1, 2], read: true })
+      });
+
+      expect(READ_LATER_FEED_URL).toBe('internal://read-later');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

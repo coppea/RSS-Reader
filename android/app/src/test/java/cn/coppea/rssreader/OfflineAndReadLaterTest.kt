@@ -1,5 +1,6 @@
 package cn.coppea.rssreader
 
+import cn.coppea.rssreader.core.ui.ScrollReadTracker
 import cn.coppea.rssreader.feature.rss.AiEntryCacheResponseDto
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
 import cn.coppea.rssreader.feature.rss.BatchStateMutationPayload
@@ -10,6 +11,8 @@ import cn.coppea.rssreader.feature.rss.FeedDto
 import cn.coppea.rssreader.feature.rss.HttpStatusException
 import cn.coppea.rssreader.feature.rss.LocalCacheStats
 import cn.coppea.rssreader.feature.rss.LocalRssStorage
+import cn.coppea.rssreader.feature.rss.MarkAllReadMutationPayload
+import cn.coppea.rssreader.feature.rss.OfflineMutationReplayer
 import cn.coppea.rssreader.feature.rss.PendingMutationKind
 import cn.coppea.rssreader.feature.rss.PendingMutationRecord
 import cn.coppea.rssreader.feature.rss.READ_LATER_FEED_URL
@@ -21,7 +24,10 @@ import cn.coppea.rssreader.feature.rss.SwipeGestureAction
 import cn.coppea.rssreader.feature.rss.TimelineResponseDto
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -32,6 +38,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 private class InMemoryLocalRssStorage : LocalRssStorage {
@@ -94,6 +101,15 @@ private class InMemoryLocalRssStorage : LocalRssStorage {
         while (contents.size > maxArticles) {
             val first = contents.keys.firstOrNull() ?: break
             contents.remove(first)
+        }
+    }
+
+    override fun pruneEntries(maxEntries: Int) {
+        val nonStarred = entries.values
+            .filter { !it.starred }
+            .sortedWith(compareByDescending<EntrySummaryDto> { it.publishedAt }.thenByDescending { it.id })
+        if (nonStarred.size > maxEntries) {
+            nonStarred.drop(maxEntries).forEach { entries.remove(it.id) }
         }
     }
 
@@ -320,5 +336,135 @@ class OfflineAndReadLaterTest {
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test
+    fun offlineMutationReplayerHandlesSuccess4xxAnd5xxRetry() = runBlocking {
+        val storage = InMemoryLocalRssStorage()
+        val calls = CopyOnWriteArrayList<String>()
+        val statusOverride = AtomicInteger(200)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex: HttpExchange ->
+            ex.requestBody.use { it.readBytes() }
+            val path = ex.requestURI.path
+            calls.add(path)
+            val overrideCode = statusOverride.get()
+            val (code, resp) = when {
+                overrideCode >= 500 -> overrideCode to """{"error":"server busy"}"""
+                path == "/api/entries/1/state" -> 200 to """{"id":1,"read":true,"starred":true,"updated_at":1}"""
+                path == "/api/entries/404/state" -> 404 to """{"error":"missing"}"""
+                path == "/api/entries/batch-state" -> 200 to """{"updated":2,"ids":[2,3]}"""
+                path == "/api/entries/mark-all-read" -> 200 to """{"updated":5}"""
+                path == "/api/entries/save-url" -> 201 to """{"created":true,"feedId":9,"entry":{"id":55,"feed_id":9,"title":"离线保存","url":"https://example.com/off","feed_html":"<p>ok</p>","extraction_status":"ok"}}"""
+                else -> 404 to """{"error":"not found"}"""
+            }
+            val bytes = resp.toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.set("Content-Type", "application/json")
+            ex.sendResponseHeaders(code, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val client = RssClient(OkHttpClient())
+
+            storage.enqueueMutation(
+                PendingMutationKind.SET_STATE,
+                1L,
+                json.encodeToString(SetStateMutationPayload(entryId = 1L, read = true, starred = true)),
+            )
+            storage.enqueueMutation(
+                PendingMutationKind.SET_STATE,
+                404L,
+                json.encodeToString(SetStateMutationPayload(entryId = 404L, read = true)),
+            )
+            storage.enqueueMutation(
+                PendingMutationKind.BATCH_STATE,
+                null,
+                json.encodeToString(BatchStateMutationPayload(ids = listOf(2L, 3L), read = true)),
+            )
+            storage.enqueueMutation(
+                PendingMutationKind.MARK_ALL_READ,
+                null,
+                json.encodeToString(MarkAllReadMutationPayload(feedId = 1L)),
+            )
+            storage.enqueueMutation(
+                PendingMutationKind.SAVE_URL,
+                null,
+                json.encodeToString(SaveUrlMutationPayload(url = "https://example.com/off", star = true)),
+            )
+
+            val outcome = OfflineMutationReplayer.replayPending(storage, client, base, "tok")
+            assertFalse(outcome.hitOfflineError)
+            assertEquals(4, outcome.flushed)
+            assertTrue(storage.listPendingMutations().isEmpty())
+            assertEquals(55L, storage.getEntryDetail(55L)?.id)
+
+            // 5xx keeps mutation in queue and increments retry count
+            statusOverride.set(503)
+            storage.enqueueMutation(
+                PendingMutationKind.SET_STATE,
+                9L,
+                json.encodeToString(SetStateMutationPayload(entryId = 9L, read = true)),
+            )
+            val failOutcome = OfflineMutationReplayer.replayPending(storage, client, base, "tok")
+            assertTrue(failOutcome.hitOfflineError)
+            assertEquals(0, failOutcome.flushed)
+            assertEquals(1, storage.listPendingMutations().size)
+            assertEquals(1, storage.listPendingMutations().first().retryCount)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun scrollReadTrackerBatchesAndCancelsOnReset() = runTest {
+        val dispatched = mutableListOf<List<Long>>()
+        val tracker = ScrollReadTracker(scope = this, debounceMs = 500L) { batch ->
+            dispatched.add(batch)
+        }
+
+        // Entry 1 & 2 become visible, entry 3 is already read
+        tracker.onRowPositioned(entryId = 1L, unread = true, topY = 200f, bottomY = 300f, topThresholdPx = 100f)
+        tracker.onRowPositioned(entryId = 2L, unread = true, topY = 320f, bottomY = 420f, topThresholdPx = 100f)
+        tracker.onRowPositioned(entryId = 3L, unread = false, topY = 440f, bottomY = 540f, topThresholdPx = 100f)
+
+        // Scroll past top threshold
+        tracker.onRowPositioned(entryId = 1L, unread = true, topY = -50f, bottomY = 50f, topThresholdPx = 100f)
+        tracker.onRowPositioned(entryId = 2L, unread = true, topY = -20f, bottomY = 80f, topThresholdPx = 100f)
+        tracker.onRowPositioned(entryId = 3L, unread = false, topY = -10f, bottomY = 90f, topThresholdPx = 100f)
+
+        assertTrue(dispatched.isEmpty())
+        advanceTimeBy(550L)
+        assertEquals(listOf(listOf(1L, 2L)), dispatched)
+
+        // Duplicate scroll doesn't re-dispatch
+        tracker.onRowPositioned(entryId = 1L, unread = true, topY = -50f, bottomY = 50f, topThresholdPx = 100f)
+        advanceTimeBy(600L)
+        assertEquals(1, dispatched.size)
+
+        // Reset cancels pending batch
+        tracker.onRowPositioned(entryId = 4L, unread = true, topY = 200f, bottomY = 300f, topThresholdPx = 100f)
+        tracker.onRowPositioned(entryId = 4L, unread = true, topY = -20f, bottomY = 80f, topThresholdPx = 100f)
+        tracker.reset()
+        advanceTimeBy(600L)
+        assertEquals(1, dispatched.size)
+    }
+
+    @Test
+    fun pruneEntriesPreservesStarredItems() {
+        val storage = InMemoryLocalRssStorage()
+        storage.upsertEntries(
+            listOf(
+                EntrySummaryDto(id = 1L, feedId = 1L, title = "Old Starred", publishedAt = 10L, starred = true),
+                EntrySummaryDto(id = 2L, feedId = 1L, title = "Old Normal", publishedAt = 20L, starred = false),
+                EntrySummaryDto(id = 3L, feedId = 1L, title = "Mid Normal", publishedAt = 30L, starred = false),
+                EntrySummaryDto(id = 4L, feedId = 1L, title = "New Normal", publishedAt = 40L, starred = false),
+            ),
+        )
+        storage.pruneEntries(maxEntries = 2)
+        val remainingIds = storage.queryTimeline(EntryFilter.ALL, limit = 10).items.map { it.id }.toSet()
+        assertEquals(setOf(1L, 3L, 4L), remainingIds)
     }
 }

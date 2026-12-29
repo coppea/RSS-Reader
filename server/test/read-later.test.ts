@@ -104,12 +104,25 @@ describe('read-it-later & batch entry state', () => {
     const searchBody = (await searchRes.json()) as { items: Array<{ id: number }> };
     expect(searchBody.items.some((i) => i.id === body1.entry.id)).toBe(true);
 
-    // 4. Built-in feed cannot be deleted
+    // 4. Built-in feed cannot be deleted or modified
     const delRes = await app.request(`/api/feeds/${body1.feedId}`, {
       method: 'DELETE',
       headers: { Authorization: 'Bearer secret-token' }
     });
     expect(delRes.status).toBe(400);
+
+    const patchRes = await app.request(`/api/feeds/${body1.feedId}`, {
+      method: 'PATCH',
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ enabled: true, title: '被修改' })
+    });
+    expect(patchRes.status).toBe(400);
+
+    // Health check excludes built-in read-later virtual feed
+    const healthRes = await app.request('/api/health');
+    expect(healthRes.status).toBe(200);
+    const healthBody = (await healthRes.json()) as { feedCount: number };
+    expect(healthBody.feedCount).toBe(0);
 
     // 5. Scheduler refresh is a no-op for read-later feed
     const refreshRes = await fetchFeedById(db, config, body1.feedId);
@@ -148,6 +161,72 @@ describe('read-it-later & batch entry state', () => {
     expect(data.entry.title).toBe('自定义标题');
     expect(data.entry.extraction_status).toBe('failed');
     expect(data.entry.feed_html).toContain('打开原文链接');
+
+    // Retry the same URL with use_proxy: true and verify proxy option + content upgrade + FTS sync
+    mockFetchWithTransport.mockImplementationOnce(async (_url: unknown, opts: unknown) => {
+      const useProxy = Boolean((opts as { useProxy?: boolean } | undefined)?.useProxy);
+      expect(useProxy).toBe(true);
+      const html = `
+        <!doctype html>
+        <html lang="zh-CN">
+          <head><title>重试成功标题</title></head>
+          <body><article><h1>代理重试正文</h1><p>通过海外中继成功抓取到完整文章内容，替换掉了原有的回退占位链接卡片。</p><p>这一段确保正文抽取长度达到阈值并通过校验。</p></article></body>
+        </html>
+      `;
+      return new Response(html, {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' }
+      });
+    });
+
+    const retryRes = await app.request('/api/entries/save-url', {
+      method: 'POST',
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({
+        url: 'https://example.com/blocked-page',
+        use_proxy: true
+      })
+    });
+    expect(retryRes.status).toBe(200);
+    const retryData = (await retryRes.json()) as {
+      created: boolean;
+      entry: { id: number; extraction_status: string; feed_html: string };
+    };
+    expect(retryData.created).toBe(false);
+    expect(retryData.entry.extraction_status).toBe('ok');
+    expect(retryData.entry.feed_html).toContain('代理重试正文');
+
+    const searchAfterRetry = await app.request(`/api/timeline?q=${encodeURIComponent('海外中继')}`, {
+      headers: { Authorization: 'Bearer secret-token' }
+    });
+    expect(searchAfterRetry.status).toBe(200);
+    const searchJson = (await searchAfterRetry.json()) as { items: Array<{ id: number }> };
+    expect(searchJson.items.some((i) => i.id === retryData.entry.id)).toBe(true);
+  });
+
+  it('validates batch-state payloads strictly', async () => {
+    const { app } = createTestHarness();
+
+    const emptyIds = await app.request('/api/entries/batch-state', {
+      method: 'POST',
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ ids: [], read: true })
+    });
+    expect(emptyIds.status).toBe(400);
+
+    const missingPatch = await app.request('/api/entries/batch-state', {
+      method: 'POST',
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ ids: [1, 2] })
+    });
+    expect(missingPatch.status).toBe(400);
+
+    const invalidIds = await app.request('/api/entries/batch-state', {
+      method: 'POST',
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ ids: [-1, 0, 'bad'], read: true })
+    });
+    expect(invalidIds.status).toBe(400);
   });
 
   it('rejects non-http URLs for save-url', async () => {

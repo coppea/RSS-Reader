@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
-import type { AiTranslateProvider, EntryFilter, EntrySummary, Feed, Rule } from '@rss-reader/shared';
+import { READ_LATER_FEED_URL, type AiTranslateProvider, type EntryFilter, type EntrySummary, type Feed, type Rule } from '@rss-reader/shared';
 import { api, ApiError, formatRelativeTime } from './api';
 import {
   applyReaderPrefs,
@@ -378,7 +378,12 @@ export default function App() {
     setRefreshing(true);
     try {
       let added = 0;
-      if (effectiveFeedId) {
+      const isReadLaterView =
+        effectiveFeedId !== null &&
+        feeds.some((f) => f.id === effectiveFeedId && f.url === READ_LATER_FEED_URL);
+      if (isReadLaterView) {
+        // Read-later is a virtual list; just reload latest items.
+      } else if (effectiveFeedId) {
         const res = await api.refreshFeed(effectiveFeedId);
         added = res.added;
       } else {
@@ -467,9 +472,14 @@ export default function App() {
     return () => observer.disconnect();
   }, [isTimelineView, openArticleId, activeSheet, hasMore, loadingMore, loading, nextCursor, loadTimeline]);
 
-  const hasFeedError = useMemo(
-    () => feeds.some((f) => Boolean(f.last_error?.trim())),
+  const regularFeeds = useMemo(
+    () => feeds.filter((f) => f.url !== READ_LATER_FEED_URL),
     [feeds]
+  );
+
+  const hasFeedError = useMemo(
+    () => regularFeeds.some((f) => Boolean(f.last_error?.trim())),
+    [regularFeeds]
   );
 
   const enabledRulesCount = useMemo(
@@ -808,7 +818,7 @@ export default function App() {
 
       {!scopedView && activeTab === 'settings' && (
         <SettingsTab
-          feedsCount={feeds.length}
+          feedsCount={regularFeeds.length}
           unreadTotal={unreadTotal}
           prefs={prefs}
           enabledRulesCount={enabledRulesCount}
