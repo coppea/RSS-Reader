@@ -2,7 +2,8 @@ package cn.coppea.rssreader.feature.rss
 
 /**
  * Builds self-contained HTML for the article WebView matching the app's OLED dark/light theme
- * and connecting images, videos, link clicks, and scroll progress to the native Compose shell.
+ * and connecting images, videos, bilingual translation, volume scrolling, and scroll progress
+ * to the native Compose shell.
  */
 object ArticleHtmlBuilder {
 
@@ -37,6 +38,7 @@ object ArticleHtmlBuilder {
     ): String {
         val bg = if (isDark) "#000000" else "#FFFFFF"
         val fg = if (isDark) "#F2F2F7" else "#1C1C1E"
+        val trFg = if (isDark) "#D1D1D6" else "#3A3A3C"
         val muted = if (isDark) "#98989D" else "#6E6E73"
         val accent = if (isDark) "#FF9F0A" else "#E67700"
         val quoteBg = if (isDark) "#1C1C1E" else "#F2F2F7"
@@ -68,6 +70,7 @@ object ArticleHtmlBuilder {
 :root {
   --bg: $bg;
   --fg: $fg;
+  --tr-fg: $trFg;
   --muted: $muted;
   --accent: $accent;
   --quote-bg: $quoteBg;
@@ -110,15 +113,50 @@ body {
   color: var(--muted);
 }
 h1.article-title {
-  margin: 0 0 18px 0;
+  margin: 0 0 10px 0;
   font-size: 1.45em;
   line-height: 1.32;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
+.article-title-tr {
+  margin: 0 0 16px 0;
+  font-size: 1.15em;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--tr-fg);
+  display: none;
+}
+body[data-tr-mode="bilingual"] .article-title-tr[data-has="1"],
+body[data-tr-mode="translated"] .article-title-tr[data-has="1"] {
+  display: block;
+}
+body[data-tr-mode="translated"] h1.article-title[data-tr-hide="1"] {
+  display: none;
+}
+body[data-tr-mode="original"] .tr-text {
+  display: none !important;
+}
+body[data-tr-mode="translated"] [data-tr-has="1"] > .tr-orig {
+  display: none !important;
+}
+.tr-text {
+  display: block;
+  margin-top: 6px;
+  color: var(--tr-fg);
+  border-left: 2px solid ${if (isDark) "rgba(255,159,10,0.45)" else "rgba(230,119,0,0.45)"};
+  padding-left: 10px;
+}
+body[data-tr-mode="translated"] .tr-text {
+  margin-top: 0;
+  border-left: none;
+  padding-left: 0;
+  color: var(--fg);
+}
 .article-body {
   font-size: 1em;
   line-height: var(--lh);
+  margin-top: 12px;
 }
 .article-body h1, .article-body h2, .article-body h3, .article-body h4 {
   line-height: 1.35;
@@ -227,9 +265,10 @@ h1.article-title {
 }
 </style>
 </head>
-<body>
+<body data-tr-mode="original">
 <div class="article-meta">$metaHtml</div>
-<h1 class="article-title">$safeTitle</h1>
+<h1 class="article-title" id="article-title">$safeTitle</h1>
+<div class="article-title-tr" id="title-tr"></div>
 <article class="article-body" id="content">${processedBody.ifBlank { "<p class=\"empty-hint\">当前内容为空，可切换「全文」或「原页」查看。</p>" }}</article>
 <script>
 (function() {
@@ -292,6 +331,87 @@ h1.article-title {
     v.parentNode.replaceChild(btn, v);
   });
 
+  // Annotate translatable leaf blocks matching web/src/translate.ts
+  var MEDIA_TAGS = { IMG: 1, PICTURE: 1, VIDEO: 1, IFRAME: 1, FIGURE: 1, AUDIO: 1 };
+  var PURE_SYMBOL = /^[\d\s.,:%$€¥£+\-*/=<>()[\]{}|\\/_~!?@#&^'"`·—–…]+$/;
+  var PURE_URL = /^https?:\/\/\S+$/i;
+  var candidates = document.querySelectorAll('#content p, #content h1, #content h2, #content h3, #content h4, #content h5, #content h6, #content li, #content blockquote, #content figcaption, #content td, #content th');
+  var blocks = [];
+  var bIdx = 0;
+  for (var i = 0; i < candidates.length; i++) {
+    var el = candidates[i];
+    if (el.closest('pre, code, script, style, svg, .video-chip')) continue;
+    if (el.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, table, pre, .video-chip')) continue;
+    var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length < 4 || PURE_URL.test(text) || PURE_SYMBOL.test(text)) continue;
+    var id = 'b' + (bIdx++);
+    el.setAttribute('data-tr-id', id);
+    blocks.push({ id: id, text: text.slice(0, 4000) });
+  }
+  if (bridge) {
+    try { bridge.onBlocksReady(JSON.stringify(blocks)); } catch (e) {}
+  }
+
+  window.__applyTranslation = function(titleTr, blocksMap, mode) {
+    document.body.setAttribute('data-tr-mode', mode || 'original');
+    var titleEl = document.getElementById('article-title');
+    var titleTrEl = document.getElementById('title-tr');
+    if (titleTrEl) {
+      if (titleTr) {
+        titleTrEl.textContent = titleTr;
+        titleTrEl.setAttribute('data-has', '1');
+        if (titleEl) titleEl.setAttribute('data-tr-hide', '1');
+      } else {
+        titleTrEl.textContent = '';
+        titleTrEl.removeAttribute('data-has');
+        if (titleEl) titleEl.removeAttribute('data-tr-hide');
+      }
+    }
+    var map = blocksMap || {};
+    var nodes = document.querySelectorAll('[data-tr-id]');
+    for (var j = 0; j < nodes.length; j++) {
+      var node = nodes[j];
+      var tid = node.getAttribute('data-tr-id');
+      var tr = tid ? map[tid] : null;
+      if (!tr) {
+        node.removeAttribute('data-tr-has');
+        var oldTr = node.querySelector(':scope > .tr-text');
+        if (oldTr) oldTr.remove();
+        continue;
+      }
+      node.setAttribute('data-tr-has', '1');
+      var origWrap = node.querySelector(':scope > .tr-orig');
+      if (!origWrap) {
+        origWrap = document.createElement('span');
+        origWrap.className = 'tr-orig';
+        var toMove = [];
+        for (var k = 0; k < node.childNodes.length; k++) {
+          var ch = node.childNodes[k];
+          if (ch.nodeType === 1 && (MEDIA_TAGS[ch.tagName] || ch.classList.contains('tr-text'))) continue;
+          toMove.push(ch);
+        }
+        if (toMove.length > 0) {
+          node.insertBefore(origWrap, toMove[0]);
+          for (var m = 0; m < toMove.length; m++) origWrap.appendChild(toMove[m]);
+        } else {
+          node.appendChild(origWrap);
+        }
+      }
+      var trEl = node.querySelector(':scope > .tr-text');
+      if (!trEl) {
+        trEl = document.createElement('span');
+        trEl.className = 'tr-text';
+        node.appendChild(trEl);
+      }
+      trEl.textContent = tr;
+    }
+  };
+
+  window.__scrollByViewport = function(down) {
+    var step = Math.round(window.innerHeight * 0.8);
+    window.scrollBy({ top: down ? step : -step, behavior: 'smooth' });
+  };
+
   // Scroll direction & progress reporting throttled via rAF
   var lastY = 0;
   var hidden = false;
@@ -329,6 +449,7 @@ h1.article-title {
     fun buildStyleUpdateJs(isDark: Boolean, fontSizeSp: Int, lineHeight: Float): String {
         val bg = if (isDark) "#000000" else "#FFFFFF"
         val fg = if (isDark) "#F2F2F7" else "#1C1C1E"
+        val trFg = if (isDark) "#D1D1D6" else "#3A3A3C"
         val muted = if (isDark) "#98989D" else "#6E6E73"
         val accent = if (isDark) "#FF9F0A" else "#E67700"
         val quoteBg = if (isDark) "#1C1C1E" else "#F2F2F7"
@@ -337,6 +458,7 @@ h1.article-title {
         return "(function(){var r=document.documentElement.style;" +
             "r.setProperty('--bg','$bg');" +
             "r.setProperty('--fg','$fg');" +
+            "r.setProperty('--tr-fg','$trFg');" +
             "r.setProperty('--muted','$muted');" +
             "r.setProperty('--accent','$accent');" +
             "r.setProperty('--quote-bg','$quoteBg');" +

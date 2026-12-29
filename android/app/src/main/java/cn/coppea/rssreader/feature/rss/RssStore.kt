@@ -88,6 +88,7 @@ class RssStore(
             lineHeight = prefsStore.getFloat(KEY_LINE_HEIGHT, 1.75f).coerceIn(1.4f, 2.2f),
             showThumbnails = prefsStore.getBoolean(KEY_SHOW_THUMBNAILS, true),
             defaultFilter = EntryFilter.fromWire(prefsStore.getString(KEY_DEFAULT_FILTER, "unread")),
+            volumeKeyScroll = prefsStore.getBoolean(KEY_VOLUME_SCROLL, false),
         )
 
         val cached = runCatching {
@@ -158,6 +159,7 @@ class RssStore(
             .putFloat(KEY_LINE_HEIGHT, next.lineHeight)
             .putBoolean(KEY_SHOW_THUMBNAILS, next.showThumbnails)
             .putString(KEY_DEFAULT_FILTER, next.defaultFilter.wire)
+            .putBoolean(KEY_VOLUME_SCROLL, next.volumeKeyScroll)
             .apply()
         _state.update { it.copy(prefs = next) }
     }
@@ -292,6 +294,176 @@ class RssStore(
                     reloadTimeline(showSpinner = false)
                 }
             }
+    }
+
+    suspend fun createFeed(
+        url: String,
+        title: String? = null,
+        groupName: String = "",
+        useProxy: Boolean = false,
+        fetchFulltext: Boolean = false,
+    ): Result<CreateFeedResponseDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.createFeed(cfg.normalizedBase, cfg.apiToken, url, title, groupName, useProxy, fetchFulltext)
+            .onSuccess {
+                reloadFeeds()
+                reloadTimeline(showSpinner = false)
+            }
+    }
+
+    suspend fun updateFeed(
+        feedId: Long,
+        title: String? = null,
+        groupName: String? = null,
+        enabled: Boolean? = null,
+        useProxy: Boolean? = null,
+        fetchFulltext: Boolean? = null,
+    ): Result<FeedDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.updateFeed(cfg.normalizedBase, cfg.apiToken, feedId, title, groupName, enabled, useProxy, fetchFulltext)
+            .onSuccess { reloadFeeds() }
+    }
+
+    suspend fun deleteFeed(feedId: Long): Result<Unit> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.deleteFeed(cfg.normalizedBase, cfg.apiToken, feedId)
+            .onSuccess {
+                if (_state.value.selectedFeedId == feedId) {
+                    _state.update { it.copy(selectedFeedId = null) }
+                }
+                reloadFeeds()
+                reloadTimeline(showSpinner = false)
+            }
+    }
+
+    suspend fun importOpml(xml: String): Result<OpmlImportResultDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.importOpml(cfg.normalizedBase, cfg.apiToken, xml)
+            .onSuccess { reloadFeeds() }
+    }
+
+    suspend fun exportOpml(): Result<String> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.exportOpml(cfg.normalizedBase, cfg.apiToken)
+    }
+
+    suspend fun loadRetention(): Result<RetentionStatusDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.getRetention(cfg.normalizedBase, cfg.apiToken)
+    }
+
+    suspend fun saveRetentionDays(days: Int): Result<RetentionStatusDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.saveRetentionDays(cfg.normalizedBase, cfg.apiToken, days)
+    }
+
+    suspend fun purgeExpired(days: Int? = null): Result<PurgeResultDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.purgeExpired(cfg.normalizedBase, cfg.apiToken, days)
+            .onSuccess {
+                reloadFeeds()
+                reloadTimeline(showSpinner = false)
+            }
+    }
+
+    suspend fun loadRules(): Result<List<RuleDto>> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.getRules(cfg.normalizedBase, cfg.apiToken)
+    }
+
+    suspend fun toggleRuleEnabled(ruleId: Long, enabled: Boolean): Result<RuleMutateResponseDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.setRuleEnabled(cfg.normalizedBase, cfg.apiToken, ruleId, enabled, replayAfter = true)
+            .onSuccess { reloadTimeline(showSpinner = false) }
+    }
+
+    suspend fun deleteRule(ruleId: Long): Result<RuleMutateResponseDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.deleteRule(cfg.normalizedBase, cfg.apiToken, ruleId, replay = true)
+            .onSuccess { reloadTimeline(showSpinner = false) }
+    }
+
+    suspend fun replayRules(): Result<RuleReplayResultDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.replayRules(cfg.normalizedBase, cfg.apiToken)
+            .onSuccess { reloadTimeline(showSpinner = false) }
+    }
+
+    suspend fun loadAiSettings(): Result<AiSettingsPublicDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.getAiSettings(cfg.normalizedBase, cfg.apiToken)
+    }
+
+    suspend fun saveAiSettings(input: UpdateAiSettingsInput): Result<AiSettingsPublicDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.saveAiSettings(cfg.normalizedBase, cfg.apiToken, input)
+    }
+
+    suspend fun testAiChannel(channel: String): Result<AiTestResultDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.testAiChannel(cfg.normalizedBase, cfg.apiToken, channel)
+    }
+
+    suspend fun getEntryAiCache(entryId: Long, sourceMode: String): Result<AiEntryCacheResponseDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.getEntryAiCache(cfg.normalizedBase, cfg.apiToken, entryId, sourceMode)
+    }
+
+    suspend fun streamEntrySummary(
+        entryId: Long,
+        sourceMode: String,
+        force: Boolean,
+        onMeta: (SseMetaDto) -> Unit,
+        onDelta: (String) -> Unit,
+        onDone: (AiSummaryPayloadDto) -> Unit,
+    ): Result<AiSummaryPayloadDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.streamEntrySummary(cfg.normalizedBase, cfg.apiToken, entryId, sourceMode, force, onMeta, onDelta, onDone)
+    }
+
+    suspend fun streamEntryTranslate(
+        entryId: Long,
+        sourceMode: String,
+        title: String,
+        blocks: List<TranslatableBlockDto>,
+        force: Boolean,
+        onStart: (SseTranslateStartDto) -> Unit,
+        onTitle: (SseTranslateTitleDto) -> Unit,
+        onBlock: (SseTranslateBlockDto) -> Unit,
+        onDone: (AiTranslationPayloadDto) -> Unit,
+    ): Result<AiTranslationPayloadDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.streamEntryTranslate(
+            cfg.normalizedBase,
+            cfg.apiToken,
+            entryId,
+            sourceMode,
+            title,
+            blocks,
+            force,
+            onStart,
+            onTitle,
+            onBlock,
+            onDone,
+        )
     }
 
     suspend fun selectFilter(filter: EntryFilter) {
@@ -502,6 +674,7 @@ class RssStore(
         const val KEY_LINE_HEIGHT = "line_height"
         const val KEY_SHOW_THUMBNAILS = "show_thumbnails"
         const val KEY_DEFAULT_FILTER = "default_filter"
+        const val KEY_VOLUME_SCROLL = "volume_key_scroll"
         const val CACHE_FILE_NAME = "rss_cache_v1.json"
         const val MAX_ENTRY_CACHE = 24
     }

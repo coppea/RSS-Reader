@@ -1,9 +1,14 @@
 package cn.coppea.rssreader
 
+import cn.coppea.rssreader.feature.rss.AiEntryCacheResponseDto
+import cn.coppea.rssreader.feature.rss.AiSettingsPublicDto
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
 import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.FeedDto
+import cn.coppea.rssreader.feature.rss.OpmlImportResultDto
+import cn.coppea.rssreader.feature.rss.RetentionStatusDto
 import cn.coppea.rssreader.feature.rss.RssFormatters
+import cn.coppea.rssreader.feature.rss.RuleDto
 import cn.coppea.rssreader.feature.rss.TimelineResponseDto
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -33,6 +38,40 @@ class RssModelsAndHtmlTest {
     }
 
     @Test
+    fun parsesPhase2AiRulesRetentionAndOpmlShapes() {
+        val ai = json.decodeFromString<AiSettingsPublicDto>(
+            """{"summaryBaseUrl":"https://api.openai.com/v1","summaryHasApiKey":true,"summaryApiKeyPreview":"sk-***ab","summaryModels":"gpt-4o-mini","translateProvider":"bilibili","translateModel":"Index-Translate-9B","targetLang":"zh-CN","defaultTranslateDisplay":"bilingual"}""",
+        )
+        assertTrue(ai.summaryHasApiKey)
+        assertEquals("bilibili", ai.translateProvider)
+
+        val cache = json.decodeFromString<AiEntryCacheResponseDto>(
+            """{"summary":{"markdown":"要点一","provider":"openai","model":"gpt-4o-mini","cached":true,"createdAt":1},"translation":{"title":"你好","blocks":{"b0":"译文"},"provider":"bilibili","model":"Index-Translate-9B","lang":"zh-CN","cached":true,"createdAt":2}}""",
+        )
+        assertEquals("要点一", cache.summary?.markdown)
+        assertEquals("译文", cache.translation?.blocks?.get("b0"))
+
+        val rule = json.decodeFromString<RuleDto>(
+            """{"id":5,"name":"跳过AI","scope":"feed","feed_id":1,"enabled":true,"match":{"mode":"all","conditions":[{"field":"title","op":"contains","value":"广告"}]},"actions":{"hide":true,"skip_ai":true,"label":"水帖"}}""",
+        )
+        assertTrue(rule.actions.hide)
+        assertTrue(rule.actions.skipAi)
+        assertEquals("水帖", rule.actions.label)
+
+        val ret = json.decodeFromString<RetentionStatusDto>("""{"retentionDays":90,"totalEntries":500,"starredEntries":12,"expirableEntries":30}""")
+        assertEquals(90, ret.retentionDays)
+        assertEquals(30, ret.expirableEntries)
+
+        val opml = json.decodeFromString<OpmlImportResultDto>("""{"added":4,"skipped":1,"total":5,"errors":[]}""")
+        assertEquals(4, opml.added)
+
+        assertEquals(
+            "https://weekly.tw93.fun/rss.xml",
+            RssFormatters.extractFirstUrl("推荐这个订阅 https://weekly.tw93.fun/rss.xml。很好看"),
+        )
+    }
+
+    @Test
     fun formatsRelativeTimeAndBuildsSafeHtml() {
         val now = 1_700_000_000_000L
         assertEquals("刚刚", RssFormatters.relativeTime(now - 20_000L, now))
@@ -59,5 +98,8 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("Test &lt;Feed&gt;"))
         assertTrue(html.contains("data-proxy=\"https://rss.o9o.cn/img?u=1\""))
         assertTrue(html.contains("--fs: 18px;"))
+        assertTrue(html.contains("window.__applyTranslation"))
+        assertTrue(html.contains("window.__scrollByViewport"))
+        assertTrue(html.contains("data-tr-mode=\"original\""))
     }
 }

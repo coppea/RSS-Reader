@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +44,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,21 +59,27 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.ClipboardHelper
+import cn.coppea.rssreader.core.ui.MochiPill
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarGroup
 import ui.feice.mochi.basic.MochiBarGroupItem
 import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiSheet
@@ -105,6 +113,7 @@ private class RssWebBridge(
     private val onImageFallbackCb: (host: String) -> Unit,
     private val onVideoClickCb: (url: String, isDirect: Boolean) -> Unit,
     private val onScrollCb: (progress: Float, hideBar: Boolean) -> Unit,
+    private val onBlocksReadyCb: (blocksJson: String) -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -127,6 +136,11 @@ private class RssWebBridge(
     fun onScroll(progress: Float, hideBar: Boolean) {
         mainHandler.post { onScrollCb(progress.coerceIn(0f, 1f), hideBar) }
     }
+
+    @JavascriptInterface
+    fun onBlocksReady(blocksJson: String) {
+        mainHandler.post { onBlocksReadyCb(blocksJson) }
+    }
 }
 
 private fun attachRssBridge(webView: WebView, bridge: RssWebBridge) {
@@ -142,6 +156,7 @@ fun ArticleScreen(
     clipboardHelper: ClipboardHelper,
     toast: MochiToastState,
     backTitle: (String) -> String,
+    onRegisterVolumeScroll: (((Boolean) -> Unit)?) -> Unit = {},
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -150,6 +165,9 @@ fun ArticleScreen(
     val isDark = cs.isDark
     val orange = appTone(AppTone.Orange)
     val amber = appTone(AppTone.Amber)
+    val blue = appTone(AppTone.Blue)
+    val purple = appTone(AppTone.Purple)
+    val jsonCodec = remember { Json { ignoreUnknownKeys = true } }
 
     var activeEntryId by remember(initialEntryId) { mutableStateOf(initialEntryId) }
     var detail by remember(activeEntryId) { mutableStateOf(state.entryCache[activeEntryId]) }
@@ -163,9 +181,150 @@ fun ArticleScreen(
     var hideChrome by remember(activeEntryId) { mutableStateOf(false) }
     var lastLoadedKey by remember { mutableStateOf("") }
 
+    // AI Summary & Bilingual Translation state
+    var summaryText by remember(activeEntryId, mode) { mutableStateOf("") }
+    var summaryModel by remember(activeEntryId, mode) { mutableStateOf("") }
+    var summaryCached by remember(activeEntryId, mode) { mutableStateOf(false) }
+    var summaryLoading by remember(activeEntryId, mode) { mutableStateOf(false) }
+    var summaryError by remember(activeEntryId, mode) { mutableStateOf<String?>(null) }
+    var summaryJob by remember { mutableStateOf<Job?>(null) }
+
+    var translateMode by remember(activeEntryId, mode) { mutableStateOf(AiTranslateMode.ORIGINAL) }
+    var translatedTitle by remember(activeEntryId, mode) { mutableStateOf<String?>(null) }
+    val translatedBlocks = remember(activeEntryId, mode) { mutableStateMapOf<String, String>() }
+    var translatableBlocks by remember(activeEntryId, mode) { mutableStateOf<List<TranslatableBlockDto>>(emptyList()) }
+    var translating by remember(activeEntryId, mode) { mutableStateOf(false) }
+    var translateDone by remember(activeEntryId, mode) { mutableIntStateOf(0) }
+    var translateTotal by remember(activeEntryId, mode) { mutableIntStateOf(0) }
+    var translateError by remember(activeEntryId, mode) { mutableStateOf<String?>(null) }
+    var translateJob by remember { mutableStateOf<Job?>(null) }
+    var autoTrTriggered by remember(activeEntryId, mode) { mutableStateOf(false) }
+
     var lightbox by remember { mutableStateOf<LightboxState?>(null) }
     var videoModal by remember { mutableStateOf<VideoModalState?>(null) }
     val appearanceSheet = rememberSaveableMochiSheetState()
+    val aiSheet = rememberSaveableMochiSheetState()
+
+    val sourceMode = if (mode == 1) "extracted" else "feed"
+
+    val webViewRef = remember { mutableStateOf<WebView?>(null) }
+
+    fun pushTranslationToWebView(targetMode: AiTranslateMode = translateMode, titleOverride: String? = translatedTitle) {
+        val wv = webViewRef.value ?: return
+        if (mode == 2) return
+        val titleArg = if (titleOverride != null) jsonCodec.encodeToString(titleOverride) else "null"
+        val mapJson = jsonCodec.encodeToString<Map<String, String>>(translatedBlocks.toMap())
+        val modeArg = jsonCodec.encodeToString(targetMode.wire)
+        wv.evaluateJavascript(
+            "window.__applyTranslation && window.__applyTranslation($titleArg, $mapJson, $modeArg);",
+            null,
+        )
+    }
+
+    fun startSummary(force: Boolean) {
+        val d = detail ?: return
+        if (mode == 2) {
+            toast.show("原页模式不支持 AI 总结，请切回 Feed 或全文")
+            return
+        }
+        summaryJob?.cancel()
+        summaryLoading = true
+        summaryError = null
+        summaryCached = false
+        if (force) summaryText = ""
+        val buf = StringBuilder()
+        summaryJob = scope.launch {
+            store.streamEntrySummary(
+                entryId = d.id,
+                sourceMode = sourceMode,
+                force = force,
+                onMeta = { meta ->
+                    summaryModel = meta.model
+                },
+                onDelta = { delta ->
+                    buf.append(delta)
+                    summaryText = buf.toString()
+                },
+                onDone = { done ->
+                    summaryText = done.markdown
+                    summaryModel = done.model
+                    summaryCached = done.cached
+                },
+            ).onFailure { err ->
+                if (err !is kotlinx.coroutines.CancellationException) {
+                    summaryError = err.message ?: "总结失败"
+                }
+            }
+            summaryLoading = false
+        }
+    }
+
+    fun startTranslate(targetMode: AiTranslateMode, force: Boolean = false) {
+        val d = detail ?: return
+        if (mode == 2) {
+            toast.show("原页模式不支持翻译，请切回 Feed 或全文")
+            return
+        }
+        if (translatableBlocks.isEmpty()) {
+            toast.show("当前文章暂无可翻译段落")
+            return
+        }
+        translateMode = targetMode
+        if (!force && translatedBlocks.isNotEmpty()) {
+            pushTranslationToWebView(targetMode)
+            return
+        }
+        translateJob?.cancel()
+        translating = true
+        translateError = null
+        translateDone = 0
+        translateTotal = translatableBlocks.size
+        if (force) {
+            translatedBlocks.clear()
+            translatedTitle = null
+        }
+        translateJob = scope.launch {
+            store.streamEntryTranslate(
+                entryId = d.id,
+                sourceMode = sourceMode,
+                title = d.title,
+                blocks = translatableBlocks,
+                force = force,
+                onStart = { start ->
+                    translateTotal = start.total
+                },
+                onTitle = { ev ->
+                    translatedTitle = ev.text
+                    translateDone = ev.done
+                    translateTotal = ev.total
+                    pushTranslationToWebView(translateMode, ev.text)
+                },
+                onBlock = { ev ->
+                    translatedBlocks[ev.id] = ev.text
+                    translateDone = ev.done
+                    translateTotal = ev.total
+                    pushTranslationToWebView(translateMode)
+                },
+                onDone = { done ->
+                    if (done.skippedSameLang) {
+                        toast.show("当前文章已是目标语言")
+                        translateMode = AiTranslateMode.ORIGINAL
+                    } else {
+                        if (done.title != null) translatedTitle = done.title
+                        translatedBlocks.clear()
+                        translatedBlocks.putAll(done.blocks)
+                        pushTranslationToWebView(translateMode)
+                    }
+                },
+            ).onFailure { err ->
+                if (err !is kotlinx.coroutines.CancellationException) {
+                    translateError = err.message ?: "翻译失败"
+                    toast.show("翻译失败", subtitle = translateError)
+                }
+            }
+            translating = false
+        }
+    }
 
     val openExternal: (String) -> Unit = { rawUrl ->
         if (rawUrl.isNotBlank()) {
@@ -187,10 +346,30 @@ fun ArticleScreen(
     val prevId = if (activeIdx > 0) navIds[activeIdx - 1] else null
     val nextId = if (activeIdx >= 0 && activeIdx < navIds.lastIndex) navIds[activeIdx + 1] else null
 
-    // Sync cached detail updates (star/read/extract)
     LaunchedEffect(activeEntryId, state.entryCache[activeEntryId]) {
         val cached = state.entryCache[activeEntryId]
         if (cached != null) detail = cached
+    }
+
+    // Cancel running streams when switching article or mode
+    LaunchedEffect(activeEntryId, mode) {
+        summaryJob?.cancel()
+        translateJob?.cancel()
+    }
+
+    // Register volume-key scrolling callback while ArticleScreen is active
+    DisposableEffect(Unit) {
+        onRegisterVolumeScroll { down ->
+            webViewRef.value?.evaluateJavascript(
+                "window.__scrollByViewport && window.__scrollByViewport(${if (down) "true" else "false"});",
+                null,
+            )
+        }
+        onDispose {
+            onRegisterVolumeScroll(null)
+            summaryJob?.cancel()
+            translateJob?.cancel()
+        }
     }
 
     // Load entry from API when activeEntryId changes
@@ -222,9 +401,40 @@ fun ArticleScreen(
             }
     }
 
-    // Single remembered WebView instance for smooth prev/next switching
+    // Hydrate AI cache for current article + mode, honoring lazy rule auto-triggers
+    LaunchedEffect(detail?.id, mode) {
+        val d = detail ?: return@LaunchedEffect
+        if (mode == 2) return@LaunchedEffect
+        store.getEntryAiCache(d.id, sourceMode)
+            .onSuccess { cache ->
+                val sum = cache.summary
+                if (sum != null && sum.markdown.isNotBlank()) {
+                    summaryText = sum.markdown
+                    summaryModel = sum.model
+                    summaryCached = true
+                } else if (!d.skipAi && d.autoSummary && !summaryLoading) {
+                    startSummary(force = false)
+                }
+                val tr = cache.translation
+                if (tr != null && tr.blocks.isNotEmpty()) {
+                    translatedTitle = tr.title
+                    translatedBlocks.clear()
+                    translatedBlocks.putAll(tr.blocks)
+                }
+            }
+    }
+
+    // Auto-translate once blocks are ready if rule requested it
+    LaunchedEffect(translatableBlocks.size, detail?.id, mode) {
+        val d = detail ?: return@LaunchedEffect
+        if (mode == 2 || autoTrTriggered || translatableBlocks.isEmpty()) return@LaunchedEffect
+        if (!d.skipAi && d.autoTranslate && translatedBlocks.isEmpty() && !translating) {
+            autoTrTriggered = true
+            startTranslate(AiTranslateMode.BILINGUAL, force = false)
+        }
+    }
+
     val bgInt = if (isDark) AndroidColor.BLACK else AndroidColor.WHITE
-    val webViewRef = remember { mutableStateOf<WebView?>(null) }
     val bridge: RssWebBridge = remember(store) {
         RssWebBridge(
             onImageClickCb = { urlsJson, idx ->
@@ -243,13 +453,21 @@ fun ArticleScreen(
                 readProgress = progress
                 hideChrome = hidden
             },
+            onBlocksReadyCb = { blocksJson ->
+                val blocks = runCatching {
+                    jsonCodec.decodeFromString<List<TranslatableBlockDto>>(blocksJson)
+                }.getOrDefault(emptyList())
+                translatableBlocks = blocks
+                if (translateMode != AiTranslateMode.ORIGINAL && translatedBlocks.isNotEmpty()) {
+                    pushTranslationToWebView(translateMode)
+                }
+            },
         )
     }
 
     val currentModeRef = remember { mutableIntStateOf(mode) }
     currentModeRef.intValue = mode
 
-    // Render HTML or load original URL when entry/mode changes
     LaunchedEffect(detail?.id, detail?.extractedHtml, mode, state.config.normalizedBase) {
         val d = detail ?: return@LaunchedEffect
         val wv = webViewRef.value ?: return@LaunchedEffect
@@ -305,7 +523,6 @@ fun ArticleScreen(
         }
     }
 
-    // Live CSS variable update when font size, line height, or dark mode changes (no reload)
     LaunchedEffect(isDark, state.prefs.fontSizeSp, state.prefs.lineHeight, mode) {
         val wv = webViewRef.value ?: return@LaunchedEffect
         wv.setBackgroundColor(bgInt)
@@ -423,7 +640,7 @@ fun ArticleScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -433,11 +650,23 @@ fun ArticleScreen(
                         selectedIndex = mode,
                         onSelect = { mode = it },
                         items = persistentListOf("Feed", "全文", "原页"),
-                        behavior = MochiSegmentedDefaults.behavior(height = 32.dp),
-                        modifier = Modifier.padding(horizontal = 6.dp),
+                        behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
 
                     MochiBarGroup(navId = "article.actions") {
+                        MochiBarGroupItem(
+                            onClick = { aiSheet.show() },
+                            navId = "article.ai",
+                            contentKey = "ai",
+                            modifier = Modifier.semantics { contentDescription = "AI 总结与翻译" },
+                        ) {
+                            MochiLucideIcon(
+                                name = "sparkles",
+                                size = 18.dp,
+                                tint = if (summaryText.isNotBlank() || translating || translateMode != AiTranslateMode.ORIGINAL) purple else cs.onSurface,
+                            )
+                        }
                         MochiBarGroupItem(
                             onClick = {
                                 scope.launch {
@@ -454,7 +683,7 @@ fun ArticleScreen(
                         ) {
                             MochiLucideIcon(
                                 name = "star",
-                                size = 19.dp,
+                                size = 18.dp,
                                 tint = if (isStarred) amber else cs.onSurface,
                             )
                         }
@@ -464,7 +693,7 @@ fun ArticleScreen(
                             contentKey = "aa",
                             modifier = Modifier.semantics { contentDescription = "排版设置" },
                         ) {
-                            MochiLucideIcon("type", size = 19.dp)
+                            MochiLucideIcon("type", size = 18.dp)
                         }
                     }
                 }
@@ -538,6 +767,159 @@ fun ArticleScreen(
                         ) {
                             Text("下一篇", style = MochiTheme.textStyles.footnote)
                             MochiLucideIcon("chevron-right", size = 16.dp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // AI Summary & Bilingual Translation Sheet
+    MochiSheet(state = aiSheet) {
+        MochiSheetHeader(
+            title = "AI 总结与翻译",
+            actions = {
+                MochiBarIconButton(
+                    onClick = { aiSheet.hide() },
+                    modifier = Modifier.semantics { contentDescription = "关闭" },
+                ) {
+                    MochiLucideIcon("x")
+                }
+            },
+        )
+        MochiSheetContent {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.padding(bottom = 20.dp),
+            ) {
+                MochiListSection(header = "双语阅读") {
+                    MochiListRow(
+                        title = "显示模式",
+                        subtitle = if (translating) {
+                            "正在翻译 $translateDone / $translateTotal"
+                        } else if (translatedBlocks.isNotEmpty()) {
+                            "已缓存 ${translatedBlocks.size} 段译文，切换瞬时生效"
+                        } else {
+                            "切换双语或译文后将流式回填正文"
+                        },
+                        trailing = {
+                            MochiSegmentedControl(
+                                selectedIndex = AiTranslateMode.entries.indexOf(translateMode),
+                                onSelect = { idx ->
+                                    val target = AiTranslateMode.entries.getOrElse(idx) { AiTranslateMode.ORIGINAL }
+                                    if (target == AiTranslateMode.ORIGINAL) {
+                                        translateMode = AiTranslateMode.ORIGINAL
+                                        pushTranslationToWebView(AiTranslateMode.ORIGINAL)
+                                    } else {
+                                        startTranslate(target, force = false)
+                                    }
+                                },
+                                items = AiTranslateMode.entries.map { it.label }.toImmutableList(),
+                                behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
+                            )
+                        },
+                    )
+                    if (translatedBlocks.isNotEmpty()) {
+                        MochiListButton(
+                            text = "重新翻译全文",
+                            onClick = { startTranslate(if (translateMode == AiTranslateMode.ORIGINAL) AiTranslateMode.BILINGUAL else translateMode, force = true) },
+                        )
+                    }
+                }
+
+                if (!translateError.isNullOrBlank()) {
+                    Text(
+                        text = translateError.orEmpty(),
+                        style = MochiTheme.textStyles.footnote,
+                        color = cs.error,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+
+                MochiListSection(
+                    header = "AI 文章总结",
+                ) {
+                    if (summaryText.isBlank() && !summaryLoading && summaryError == null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "点击生成当前文章的结构化中文总结，结果会缓存在服务端。",
+                                style = MochiTheme.textStyles.footnote,
+                                color = cs.onSurfaceVariant,
+                            )
+                            MochiButton(
+                                onClick = { startSummary(force = false) },
+                                style = MochiButtonStyle.Filled,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("生成 AI 总结")
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (summaryLoading) {
+                                    MochiActivityIndicator(size = 16.dp, color = purple)
+                                    Text(
+                                        text = "流式生成中…",
+                                        style = MochiTheme.textStyles.footnote,
+                                        color = purple,
+                                    )
+                                } else if (summaryModel.isNotBlank()) {
+                                    MochiPill(text = summaryModel, tint = purple, maxWidth = 180.dp)
+                                }
+                                if (summaryCached && !summaryLoading) {
+                                    MochiPill(text = "已缓存", tint = blue)
+                                }
+                            }
+
+                            if (!summaryError.isNullOrBlank()) {
+                                Text(
+                                    text = summaryError.orEmpty(),
+                                    style = MochiTheme.textStyles.footnote,
+                                    color = cs.error,
+                                )
+                            }
+
+                            if (summaryText.isNotBlank()) {
+                                SelectionContainer {
+                                    Text(
+                                        text = summaryText,
+                                        style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Normal),
+                                        color = cs.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                        if (summaryText.isNotBlank() && !summaryLoading) {
+                            MochiListButton(
+                                text = "复制总结内容",
+                                onClick = {
+                                    clipboardHelper.copy("rss_summary", summaryText)
+                                    toast.show("已复制总结")
+                                },
+                            )
+                            MochiListButton(
+                                text = "重新生成总结",
+                                onClick = { startSummary(force = true) },
+                            )
+                        } else if (!summaryLoading && summaryError != null) {
+                            MochiListButton(
+                                text = "重试生成总结",
+                                onClick = { startSummary(force = true) },
+                            )
                         }
                     }
                 }
@@ -647,7 +1029,6 @@ fun ArticleScreen(
         }
     }
 
-    // Native fullscreen image lightbox with pinch & double-tap zoom
     lightbox?.let { lb ->
         BackHandler { lightbox = null }
         ImageLightboxOverlay(
@@ -658,7 +1039,6 @@ fun ArticleScreen(
         )
     }
 
-    // Frameless modal video player (zero header/close buttons; tap outside or back to dismiss)
     videoModal?.let { vm ->
         BackHandler { videoModal = null }
         FramelessVideoOverlay(

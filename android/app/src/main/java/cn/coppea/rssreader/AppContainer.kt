@@ -9,19 +9,37 @@ import cn.coppea.rssreader.core.security.AndroidKeystoreSecretStore
 import cn.coppea.rssreader.core.security.SecretStore
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.feature.rss.RssClient
+import cn.coppea.rssreader.feature.rss.RssFormatters
 import cn.coppea.rssreader.feature.rss.RssStore
 import cn.coppea.rssreader.feature.update.AppUpdater
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.OkHttpClient
+import java.util.concurrent.atomic.AtomicLong
+
+data class SharedUrlEvent(
+    val id: Long,
+    val url: String,
+    val rawText: String,
+)
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
+    private val nextSharedEventId = AtomicLong(1L)
+    private val _sharedEvents = MutableStateFlow<SharedUrlEvent?>(null)
+    val sharedEvents: StateFlow<SharedUrlEvent?> = _sharedEvents.asStateFlow()
+
+    @Volatile
+    var volumeScrollHandler: ((down: Boolean) -> Unit)? = null
 
     val secretStore: SecretStore = AndroidKeystoreSecretStore(appContext)
     val clipboardHelper: ClipboardHelper = ClipboardHelper(appContext)
     val httpClient: OkHttpClient = HttpClientFactory.createDefaultClient()
+    val streamHttpClient: OkHttpClient = HttpClientFactory.createStreamClient(httpClient)
     val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
         .okHttpClient { httpClient }
         .memoryCache {
@@ -41,7 +59,7 @@ class AppContainer(context: Context) {
     val rssStore: RssStore = RssStore(
         context = appContext,
         secretStore = secretStore,
-        api = RssClient(httpClient),
+        api = RssClient(httpClient, streamHttpClient),
     )
 
     private val appVersion: Pair<String, Int> = readAppVersion(appContext)
@@ -51,6 +69,22 @@ class AppContainer(context: Context) {
         localTag = appVersion.first,
         localVersionCode = appVersion.second,
     )
+
+    fun publishSharedText(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val extracted = RssFormatters.extractFirstUrl(clean) ?: clean
+        _sharedEvents.value = SharedUrlEvent(
+            id = nextSharedEventId.getAndIncrement(),
+            url = extracted,
+            rawText = clean,
+        )
+    }
+
+    fun consumeSharedText(id: Long) {
+        val cur = _sharedEvents.value ?: return
+        if (cur.id == id) _sharedEvents.value = null
+    }
 
     private fun readAppVersion(context: Context): Pair<String, Int> {
         val pkgInfo = runCatching {

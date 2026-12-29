@@ -20,4 +20,12 @@ sealed interface AppRoute {
     @Serializable
     @SerialName("settings")
     data object Settings : AppRoute
+
+    @Serializable
+    @SerialName("ai_settings")
+    data object AiSettings : AppRoute
+
+    @Serializable
+    @SerialName("rules")
+    data object Rules : AppRoute
 }

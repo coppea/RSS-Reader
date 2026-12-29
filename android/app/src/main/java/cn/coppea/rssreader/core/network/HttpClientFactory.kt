@@ -24,4 +24,9 @@ object HttpClientFactory {
             }
         }
         .build()
+
+    fun createStreamClient(base: OkHttpClient): OkHttpClient = base.newBuilder()
+        .readTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(180, TimeUnit.SECONDS)
+        .build()
 }

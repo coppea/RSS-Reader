@@ -3,6 +3,7 @@ package cn.coppea.rssreader.feature.rss
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,11 +29,15 @@ import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
+import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.theme.MochiTheme
+
+private val RETENTION_OPTIONS = listOf(30, 90, 180, 0)
+private val RETENTION_LABELS = persistentListOf("30天", "90天", "180天", "永久")
 
 @Composable
 fun SettingsScreen(
@@ -40,6 +45,8 @@ fun SettingsScreen(
     updater: AppUpdater,
     toast: MochiToastState,
     backTitle: (String) -> String,
+    onOpenAiSettings: () -> Unit,
+    onOpenRules: () -> Unit,
     onSaved: () -> Unit,
 ) {
     val state by store.state.collectAsState()
@@ -53,8 +60,17 @@ fun SettingsScreen(
     var testing by remember { mutableStateOf(false) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmPurge by remember { mutableStateOf(false) }
+    var retention by remember { mutableStateOf<RetentionStatusDto?>(null) }
+    var purging by remember { mutableStateOf(false) }
 
-    val fontLabels = remember { ReaderPrefs.FONT_SIZES.map { "${it}" }.toImmutableList() }
+    LaunchedEffect(state.config.isReady) {
+        if (state.config.isReady) {
+            store.loadRetention().onSuccess { retention = it }
+        }
+    }
+
+    val fontLabels = remember { ReaderPrefs.FONT_SIZES.map { "$it" }.toImmutableList() }
     val selectedFontIdx = ReaderPrefs.FONT_SIZES.indexOf(state.prefs.fontSizeSp).coerceAtLeast(0)
     val lineHeightLabels = remember { ReaderPrefs.LINE_HEIGHT_LABELS.toImmutableList() }
     val selectedLhIdx = ReaderPrefs.LINE_HEIGHTS
@@ -148,6 +164,23 @@ fun SettingsScreen(
             )
         }
 
+        if (state.config.isReady) {
+            MochiListSection(header = "功能管理") {
+                MochiListRow(
+                    title = "AI 总结与翻译",
+                    subtitle = "配置双通道模型与测试连通性",
+                    trailing = { MochiLucideIcon("chevron-right", size = 16.dp) },
+                    onClick = onOpenAiSettings,
+                )
+                MochiListRow(
+                    title = "内容规则",
+                    subtitle = "启停、回放与删除自动规则",
+                    trailing = { MochiLucideIcon("chevron-right", size = 16.dp) },
+                    onClick = onOpenRules,
+                )
+            }
+        }
+
         MochiListSection(header = "阅读偏好") {
             MochiListRow(
                 title = "列表显示缩略图",
@@ -156,6 +189,18 @@ fun SettingsScreen(
                         checked = state.prefs.showThumbnails,
                         onCheckedChange = { checked ->
                             store.updatePrefs { it.copy(showThumbnails = checked) }
+                        },
+                    )
+                },
+            )
+            MochiListRow(
+                title = "音量键翻页",
+                subtitle = "阅读文章时用音量键上下翻屏",
+                trailing = {
+                    MochiSwitch(
+                        checked = state.prefs.volumeKeyScroll,
+                        onCheckedChange = { checked ->
+                            store.updatePrefs { it.copy(volumeKeyScroll = checked) }
                         },
                     )
                 },
@@ -202,6 +247,52 @@ fun SettingsScreen(
                     )
                 },
             )
+        }
+
+        if (state.config.isReady) {
+            val ret = retention
+            val selectedRetIdx = ret?.let { r ->
+                RETENTION_OPTIONS.indexOf(r.retentionDays).takeIf { it >= 0 } ?: 1
+            } ?: 1
+            MochiListSection(
+                header = "数据清理与留存",
+                footer = "自动清理仅删除超期且未加星标的旧文章，加星收藏会永久保留。",
+            ) {
+                MochiListRow(
+                    title = "文章保留天数",
+                    subtitle = if (ret != null) {
+                        "共 ${ret.totalEntries} 篇，星标 ${ret.starredEntries} 篇，可清理 ${ret.expirableEntries} 篇"
+                    } else {
+                        "正在读取统计…"
+                    },
+                    trailing = {
+                        MochiSegmentedControl(
+                            selectedIndex = selectedRetIdx,
+                            onSelect = { idx ->
+                                val days = RETENTION_OPTIONS.getOrElse(idx) { 90 }
+                                scope.launch {
+                                    store.saveRetentionDays(days)
+                                        .onSuccess {
+                                            retention = it
+                                            toast.show(if (days == 0) "已设为永久保留" else "已设为保留 $days 天")
+                                        }
+                                        .onFailure { toast.show("保存失败", subtitle = it.message) }
+                                }
+                            },
+                            items = RETENTION_LABELS,
+                            behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
+                        )
+                    },
+                )
+                MochiListButton(
+                    text = if (purging) "正在清理…" else "立即清理过期未星标文章",
+                    destructive = true,
+                    onClick = {
+                        if (purging) return@MochiListButton
+                        confirmPurge = true
+                    },
+                )
+            }
         }
 
         MochiListSection(header = "关于与更新") {
@@ -258,6 +349,31 @@ fun SettingsScreen(
     }
 
     MochiDialog(
+        visible = confirmPurge,
+        onDismissRequest = { confirmPurge = false },
+        title = "清理过期文章？",
+        message = "将立即删除超过当前留存天数且未加星标的旧文章，星标文章不受影响。",
+        actions = persistentListOf(
+            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+                confirmPurge = false
+            },
+            MochiDialogAction("清理", MochiDialogActionRole.Destructive) {
+                confirmPurge = false
+                purging = true
+                scope.launch {
+                    store.purgeExpired()
+                        .onSuccess { res ->
+                            toast.show("已清理 ${res.deleted} 篇旧文章", subtitle = "剩余 ${res.remaining} 篇")
+                            store.loadRetention().onSuccess { retention = it }
+                        }
+                        .onFailure { toast.show("清理失败", subtitle = it.message) }
+                    purging = false
+                }
+            },
+        ),
+    )
+
+    MochiDialog(
         visible = confirmClear,
         onDismissRequest = { confirmClear = false },
         title = "清空服务配置？",
@@ -273,6 +389,7 @@ fun SettingsScreen(
                         baseInput = "https://rss.o9o.cn"
                         tokenInput = ""
                         errorText = null
+                        retention = null
                         toast.show("已清空配置")
                     }
                     .onFailure { err ->

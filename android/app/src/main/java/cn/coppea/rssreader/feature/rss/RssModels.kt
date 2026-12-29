@@ -159,6 +159,220 @@ data class SessionResponseDto(
 )
 
 @Serializable
+data class CreateFeedResponseDto(
+    val feed: FeedDto,
+    val refresh: RefreshFeedResultDto? = null,
+)
+
+@Serializable
+data class OpmlImportResultDto(
+    val added: Int = 0,
+    val skipped: Int = 0,
+    val total: Int = 0,
+    val errors: List<String> = emptyList(),
+)
+
+@Serializable
+data class RetentionStatusDto(
+    val retentionDays: Int = 90,
+    val lastPurgeAt: Long? = null,
+    val totalEntries: Int = 0,
+    val starredEntries: Int = 0,
+    val expirableEntries: Int = 0,
+)
+
+@Serializable
+data class PurgeResultDto(
+    val deleted: Int = 0,
+    val remaining: Int = 0,
+    val retentionDays: Int = 90,
+    val ranAt: Long = 0L,
+)
+
+@Serializable
+data class RuleConditionDto(
+    val field: String = "title",
+    val op: String = "contains",
+    val value: String = "",
+    val caseSensitive: Boolean = false,
+)
+
+@Serializable
+data class RuleMatchDto(
+    val mode: String = "all",
+    val conditions: List<RuleConditionDto> = emptyList(),
+)
+
+@Serializable
+data class RuleActionsDto(
+    val hide: Boolean = false,
+    val collapse: Boolean = false,
+    @SerialName("mark_read") val markRead: Boolean = false,
+    val star: Boolean = false,
+    val label: String? = null,
+    @SerialName("prefer_iframe") val preferIframe: Boolean = false,
+    @SerialName("auto_extract") val autoExtract: Boolean = false,
+    @SerialName("skip_ai") val skipAi: Boolean = false,
+    @SerialName("auto_summary") val autoSummary: Boolean = false,
+    @SerialName("auto_translate") val autoTranslate: Boolean = false,
+)
+
+@Serializable
+data class RuleDto(
+    val id: Long,
+    val name: String = "",
+    val scope: String = "global",
+    @SerialName("feed_id") val feedId: Long? = null,
+    @SerialName("group_name") val groupName: String? = null,
+    val priority: Int = 0,
+    val enabled: Boolean = true,
+    val match: RuleMatchDto = RuleMatchDto(),
+    val actions: RuleActionsDto = RuleActionsDto(),
+    @SerialName("updated_at") val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class RuleReplayResultDto(
+    val processed: Int = 0,
+    val hidden: Int = 0,
+    val collapsed: Int = 0,
+    val labeled: Int = 0,
+    val preferIframe: Int = 0,
+    val durationMs: Long = 0L,
+)
+
+@Serializable
+data class RuleMutateResponseDto(
+    val rule: RuleDto? = null,
+    val replay: RuleReplayResultDto? = null,
+    val ok: Boolean = true,
+)
+
+// M3 AI DTOs
+@Serializable
+data class AiSettingsPublicDto(
+    val summaryBaseUrl: String = "",
+    val summaryHasApiKey: Boolean = false,
+    val summaryApiKeyPreview: String = "",
+    val summaryModels: String = "",
+    val summaryPromptExtra: String = "",
+    val translateProvider: String = "bilibili",
+    val translateBaseUrl: String = "https://index-translate.bilibili.com/v1",
+    val translateHasApiKey: Boolean = false,
+    val translateApiKeyPreview: String = "",
+    val translateModel: String = "Index-Translate-9B",
+    val targetLang: String = "zh-CN",
+    val defaultTranslateDisplay: String = "bilingual",
+)
+
+@Serializable
+data class UpdateAiSettingsInput(
+    val summaryBaseUrl: String? = null,
+    val summaryApiKey: String? = null,
+    val clearSummaryApiKey: Boolean? = null,
+    val summaryModels: String? = null,
+    val summaryPromptExtra: String? = null,
+    val translateProvider: String? = null,
+    val translateBaseUrl: String? = null,
+    val translateApiKey: String? = null,
+    val clearTranslateApiKey: Boolean? = null,
+    val translateModel: String? = null,
+    val targetLang: String? = null,
+    val defaultTranslateDisplay: String? = null,
+)
+
+@Serializable
+data class AiTestResultDto(
+    val ok: Boolean = false,
+    val channel: String = "summary",
+    val model: String? = null,
+    val latencyMs: Long = 0L,
+    val sample: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class AiSummaryPayloadDto(
+    val markdown: String = "",
+    val provider: String = "",
+    val model: String = "",
+    val cached: Boolean = false,
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class AiTranslationPayloadDto(
+    val title: String? = null,
+    val blocks: Map<String, String> = emptyMap(),
+    val provider: String = "",
+    val model: String = "",
+    val lang: String = "zh-CN",
+    val cached: Boolean = false,
+    val skippedSameLang: Boolean = false,
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class AiEntryCacheResponseDto(
+    val summary: AiSummaryPayloadDto? = null,
+    val translation: AiTranslationPayloadDto? = null,
+)
+
+@Serializable
+data class TranslatableBlockDto(
+    val id: String,
+    val text: String,
+)
+
+@Serializable
+data class SseMetaDto(
+    val provider: String = "",
+    val model: String = "",
+    val lang: String = "",
+)
+
+@Serializable
+data class SseDeltaDto(
+    val text: String = "",
+)
+
+@Serializable
+data class SseTranslateStartDto(
+    val total: Int = 0,
+    val skipped: Int = 0,
+    val lang: String = "",
+    val provider: String = "",
+    val model: String = "",
+)
+
+@Serializable
+data class SseTranslateTitleDto(
+    val text: String = "",
+    val done: Int = 0,
+    val total: Int = 0,
+)
+
+@Serializable
+data class SseTranslateBlockDto(
+    val id: String = "",
+    val text: String = "",
+    val done: Int = 0,
+    val total: Int = 0,
+)
+
+enum class AiTranslateMode(val wire: String, val label: String) {
+    ORIGINAL("original", "原文"),
+    BILINGUAL("bilingual", "双语"),
+    TRANSLATED("translated", "译文"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): AiTranslateMode =
+            entries.firstOrNull { it.wire == value } ?: BILINGUAL
+    }
+}
+
+@Serializable
 data class ErrorResponseDto(
     val error: String? = null,
 )
@@ -189,6 +403,7 @@ data class ReaderPrefs(
     val lineHeight: Float = 1.75f,
     val showThumbnails: Boolean = true,
     val defaultFilter: EntryFilter = EntryFilter.UNREAD,
+    val volumeKeyScroll: Boolean = false,
 ) {
     companion object {
         val FONT_SIZES = listOf(14, 16, 18, 20)
@@ -248,4 +463,9 @@ object RssFormatters {
         if (clean.isNotEmpty()) return clean
         return hostOf(feedSiteUrl).ifEmpty { "订阅源" }
     }
+
+    private val URL_RE = Regex("""https?://[^\s<>"'，。；！？、）)]+""", RegexOption.IGNORE_CASE)
+
+    fun extractFirstUrl(text: String): String? =
+        URL_RE.find(text)?.value?.trimEnd('.', ',', ';', ')', ']')
 }

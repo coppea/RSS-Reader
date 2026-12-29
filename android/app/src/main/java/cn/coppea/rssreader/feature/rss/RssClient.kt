@@ -1,10 +1,14 @@
 package cn.coppea.rssreader.feature.rss
 
 import cn.coppea.rssreader.core.network.BaseUrl
+import cn.coppea.rssreader.core.network.SseParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -13,9 +17,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import kotlin.coroutines.coroutineContext
 
 class RssClient(
     private val httpClient: OkHttpClient,
+    private val streamHttpClient: OkHttpClient = httpClient,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -38,10 +44,70 @@ class RssClient(
             }
         }
 
+    // Feeds & OPML
     suspend fun getFeeds(base: String, token: String): Result<List<FeedDto>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 executeJson(authRequest("$base/api/feeds", token).get().build())
+            }
+        }
+
+    suspend fun createFeed(
+        base: String,
+        token: String,
+        url: String,
+        title: String? = null,
+        groupName: String = "",
+        useProxy: Boolean = false,
+        fetchFulltext: Boolean = false,
+    ): Result<CreateFeedResponseDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildJsonObject {
+                put("url", url.trim())
+                if (!title.isNullOrBlank()) put("title", title.trim())
+                put("group_name", groupName.trim())
+                put("use_proxy", useProxy)
+                put("fetch_fulltext_on_ingest", fetchFulltext)
+            }
+            executeJson(
+                authRequest("$base/api/feeds", token)
+                    .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
+
+    suspend fun updateFeed(
+        base: String,
+        token: String,
+        feedId: Long,
+        title: String? = null,
+        groupName: String? = null,
+        enabled: Boolean? = null,
+        useProxy: Boolean? = null,
+        fetchFulltext: Boolean? = null,
+    ): Result<FeedDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildJsonObject {
+                if (title != null) put("title", title.trim())
+                if (groupName != null) put("group_name", groupName.trim())
+                if (enabled != null) put("enabled", enabled)
+                if (useProxy != null) put("use_proxy", useProxy)
+                if (fetchFulltext != null) put("fetch_fulltext_on_ingest", fetchFulltext)
+            }
+            executeJson(
+                authRequest("$base/api/feeds/$feedId", token)
+                    .patch(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
+
+    suspend fun deleteFeed(base: String, token: String, feedId: Long): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                executeRaw(authRequest("$base/api/feeds/$feedId", token).delete().build())
+                Unit
             }
         }
 
@@ -67,6 +133,120 @@ class RssClient(
             }
         }
 
+    suspend fun importOpml(base: String, token: String, xml: String): Result<OpmlImportResultDto> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = buildJsonObject { put("xml", xml) }
+                executeJson(
+                    authRequest("$base/api/feeds/import-opml", token)
+                        .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                        .build(),
+                )
+            }
+        }
+
+    suspend fun exportOpml(base: String, token: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                executeRaw(
+                    authRequest("$base/api/feeds/export-opml", token)
+                        .header("Accept", "application/xml,text/xml,*/*")
+                        .get()
+                        .build(),
+                )
+            }
+        }
+
+    // Maintenance / Retention
+    suspend fun getRetention(base: String, token: String): Result<RetentionStatusDto> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                executeJson(authRequest("$base/api/maintenance/retention", token).get().build())
+            }
+        }
+
+    suspend fun saveRetentionDays(base: String, token: String, days: Int): Result<RetentionStatusDto> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = buildJsonObject { put("retentionDays", days) }
+                executeJson(
+                    authRequest("$base/api/maintenance/retention", token)
+                        .put(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                        .build(),
+                )
+            }
+        }
+
+    suspend fun purgeExpired(base: String, token: String, days: Int? = null): Result<PurgeResultDto> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = buildJsonObject {
+                    if (days != null) put("retentionDays", days)
+                }
+                executeJson(
+                    authRequest("$base/api/maintenance/purge", token)
+                        .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                        .build(),
+                )
+            }
+        }
+
+    // Rules
+    suspend fun getRules(base: String, token: String): Result<List<RuleDto>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                executeJson(authRequest("$base/api/rules", token).get().build())
+            }
+        }
+
+    suspend fun setRuleEnabled(
+        base: String,
+        token: String,
+        ruleId: Long,
+        enabled: Boolean,
+        replayAfter: Boolean = true,
+    ): Result<RuleMutateResponseDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildJsonObject {
+                put("enabled", enabled)
+                put("replayAfter", replayAfter)
+            }
+            executeJson(
+                authRequest("$base/api/rules/$ruleId", token)
+                    .patch(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
+
+    suspend fun deleteRule(
+        base: String,
+        token: String,
+        ruleId: Long,
+        replay: Boolean = true,
+    ): Result<RuleMutateResponseDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val suffix = if (replay) "?replay=1" else ""
+            executeJson(
+                authRequest("$base/api/rules/$ruleId$suffix", token)
+                    .delete()
+                    .build(),
+            )
+        }
+    }
+
+    suspend fun replayRules(base: String, token: String): Result<RuleReplayResultDto> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                executeJson(
+                    authRequest("$base/api/rules/replay", token)
+                        .post("{}".toRequestBody(jsonMediaType))
+                        .build(),
+                )
+            }
+        }
+
+    // Timeline & Entries
     suspend fun getTimeline(
         base: String,
         token: String,
@@ -161,13 +341,239 @@ class RssClient(
             }
         }
 
+    // M3 AI Settings, Cache & SSE Streaming
+    suspend fun getAiSettings(base: String, token: String): Result<AiSettingsPublicDto> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                executeJson(authRequest("$base/api/ai/settings", token).get().build())
+            }
+        }
+
+    suspend fun saveAiSettings(
+        base: String,
+        token: String,
+        input: UpdateAiSettingsInput,
+    ): Result<AiSettingsPublicDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            executeJson(
+                authRequest("$base/api/ai/settings", token)
+                    .put(json.encodeToString(input).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
+
+    suspend fun testAiChannel(
+        base: String,
+        token: String,
+        channel: String,
+    ): Result<AiTestResultDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildJsonObject { put("channel", channel) }
+            executeJson(
+                authRequest("$base/api/ai/test", token)
+                    .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
+
+    suspend fun getEntryAiCache(
+        base: String,
+        token: String,
+        entryId: Long,
+        sourceMode: String,
+    ): Result<AiEntryCacheResponseDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val mode = if (sourceMode == "extracted") "extracted" else "feed"
+            executeJson(authRequest("$base/api/entries/$entryId/ai/cache?sourceMode=$mode", token).get().build())
+        }
+    }
+
+    suspend fun streamEntrySummary(
+        base: String,
+        token: String,
+        entryId: Long,
+        sourceMode: String,
+        force: Boolean,
+        onMeta: (SseMetaDto) -> Unit,
+        onDelta: (String) -> Unit,
+        onDone: (AiSummaryPayloadDto) -> Unit,
+    ): Result<AiSummaryPayloadDto> {
+        val parentJob = coroutineContext[Job]
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = buildJsonObject {
+                    put("sourceMode", if (sourceMode == "extracted") "extracted" else "feed")
+                    put("force", force)
+                }
+                val request = authRequest("$base/api/entries/$entryId/ai/summary", token)
+                    .header("Accept", "text/event-stream")
+                    .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build()
+
+                val call = streamHttpClient.newCall(request)
+                val cancelHandle = parentJob?.invokeOnCompletion { if (it != null) call.cancel() }
+                try {
+                    val response = try {
+                        call.execute()
+                    } catch (e: IOException) {
+                        throw IOException(BaseUrl.classifyNetworkError(e), e)
+                    }
+                    response.use { res ->
+                        if (!res.isSuccessful) {
+                            val raw = res.body?.string().orEmpty()
+                            throw IllegalStateException(parseErrorMessage(res.code, raw))
+                        }
+                        val reader = res.body?.byteStream()?.bufferedReader(Charsets.UTF_8)
+                            ?: error("AI 响应为空")
+                        var finalPayload: AiSummaryPayloadDto? = null
+                        var streamError: String? = null
+                        reader.useLines { lines ->
+                            SseParser.parseSseSequence(lines) { ev ->
+                                when (ev.event) {
+                                    "meta" -> runCatching {
+                                        json.decodeFromString<SseMetaDto>(ev.data)
+                                    }.onSuccess(onMeta)
+                                    "delta" -> runCatching {
+                                        json.decodeFromString<SseDeltaDto>(ev.data).text
+                                    }.onSuccess(onDelta)
+                                    "done" -> {
+                                        val done = json.decodeFromString<AiSummaryPayloadDto>(ev.data)
+                                        finalPayload = done
+                                        onDone(done)
+                                    }
+                                    "error" -> {
+                                        streamError = runCatching {
+                                            json.decodeFromString<ErrorResponseDto>(ev.data).error
+                                        }.getOrNull()?.takeIf { it.isNotBlank() } ?: ev.data
+                                    }
+                                }
+                            }
+                        }
+                        if (streamError != null) error(streamError!!)
+                        finalPayload ?: error("AI 总结流意外结束")
+                    }
+                } finally {
+                    cancelHandle?.dispose()
+                }
+            }
+        }
+    }
+
+    suspend fun streamEntryTranslate(
+        base: String,
+        token: String,
+        entryId: Long,
+        sourceMode: String,
+        title: String,
+        blocks: List<TranslatableBlockDto>,
+        force: Boolean,
+        onStart: (SseTranslateStartDto) -> Unit,
+        onTitle: (SseTranslateTitleDto) -> Unit,
+        onBlock: (SseTranslateBlockDto) -> Unit,
+        onDone: (AiTranslationPayloadDto) -> Unit,
+    ): Result<AiTranslationPayloadDto> {
+        val parentJob = coroutineContext[Job]
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = buildJsonObject {
+                    put("sourceMode", if (sourceMode == "extracted") "extracted" else "feed")
+                    put("force", force)
+                    put("title", title)
+                    put(
+                        "blocks",
+                        buildJsonArray {
+                            blocks.forEach { b ->
+                                add(
+                                    buildJsonObject {
+                                        put("id", b.id)
+                                        put("text", b.text)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
+                val request = authRequest("$base/api/entries/$entryId/ai/translate", token)
+                    .header("Accept", "text/event-stream")
+                    .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build()
+
+                val call = streamHttpClient.newCall(request)
+                val cancelHandle = parentJob?.invokeOnCompletion { if (it != null) call.cancel() }
+                try {
+                    val response = try {
+                        call.execute()
+                    } catch (e: IOException) {
+                        throw IOException(BaseUrl.classifyNetworkError(e), e)
+                    }
+                    response.use { res ->
+                        if (!res.isSuccessful) {
+                            val raw = res.body?.string().orEmpty()
+                            throw IllegalStateException(parseErrorMessage(res.code, raw))
+                        }
+                        val reader = res.body?.byteStream()?.bufferedReader(Charsets.UTF_8)
+                            ?: error("翻译响应为空")
+                        var finalPayload: AiTranslationPayloadDto? = null
+                        var streamError: String? = null
+                        reader.useLines { lines ->
+                            SseParser.parseSseSequence(lines) { ev ->
+                                when (ev.event) {
+                                    "start" -> runCatching {
+                                        json.decodeFromString<SseTranslateStartDto>(ev.data)
+                                    }.onSuccess(onStart)
+                                    "title" -> runCatching {
+                                        json.decodeFromString<SseTranslateTitleDto>(ev.data)
+                                    }.onSuccess(onTitle)
+                                    "block" -> runCatching {
+                                        json.decodeFromString<SseTranslateBlockDto>(ev.data)
+                                    }.onSuccess(onBlock)
+                                    "done" -> {
+                                        val done = json.decodeFromString<AiTranslationPayloadDto>(ev.data)
+                                        finalPayload = done
+                                        onDone(done)
+                                    }
+                                    "error" -> {
+                                        streamError = runCatching {
+                                            json.decodeFromString<ErrorResponseDto>(ev.data).error
+                                        }.getOrNull()?.takeIf { it.isNotBlank() } ?: ev.data
+                                    }
+                                }
+                            }
+                        }
+                        if (streamError != null) error(streamError!!)
+                        finalPayload ?: error("翻译流意外结束")
+                    }
+                } finally {
+                    cancelHandle?.dispose()
+                }
+            }
+        }
+    }
+
     private fun authRequest(url: String, token: String): Request.Builder =
         Request.Builder()
             .url(url)
             .header("Authorization", "Bearer ${token.trim()}")
             .header("Accept", "application/json")
 
-    private inline fun <reified T> executeJson(request: Request): T {
+    private fun parseErrorMessage(code: Int, raw: String): String {
+        val apiMsg = runCatching {
+            json.decodeFromString<ErrorResponseDto>(raw).error
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        val fallback = when (code) {
+            401 -> "Token 无效或已过期"
+            403 -> "无权限访问"
+            404 -> "资源不存在"
+            429 -> "请求过于频繁，请稍后重试"
+            in 500..599 -> "服务端错误 ($code)"
+            else -> "请求失败 ($code)"
+        }
+        return apiMsg ?: fallback
+    }
+
+    private fun executeRaw(request: Request): String {
         val response = try {
             httpClient.newCall(request).execute()
         } catch (e: IOException) {
@@ -176,20 +582,14 @@ class RssClient(
         response.use { res ->
             val raw = res.body?.string().orEmpty()
             if (!res.isSuccessful) {
-                val apiMsg = runCatching {
-                    json.decodeFromString<ErrorResponseDto>(raw).error
-                }.getOrNull()?.takeIf { it.isNotBlank() }
-                val fallback = when (res.code) {
-                    401 -> "Token 无效或已过期"
-                    403 -> "无权限访问"
-                    404 -> "资源不存在"
-                    429 -> "请求过于频繁，请稍后重试"
-                    in 500..599 -> "服务端错误 (${res.code})"
-                    else -> "请求失败 (${res.code})"
-                }
-                error(apiMsg ?: fallback)
+                error(parseErrorMessage(res.code, raw))
             }
-            return json.decodeFromString(raw)
+            return raw
         }
+    }
+
+    private inline fun <reified T> executeJson(request: Request): T {
+        val raw = executeRaw(request)
+        return json.decodeFromString(raw)
     }
 }
