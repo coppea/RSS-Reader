@@ -7,6 +7,8 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -20,15 +22,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -104,15 +103,9 @@ private data class LightboxState(
     val index: Int,
 )
 
-private data class VideoModalState(
-    val url: String,
-    val isDirect: Boolean,
-)
-
 private class RssWebBridge(
     private val onImageClickCb: (urlsJson: String, index: Int) -> Unit,
     private val onImageFallbackCb: (host: String) -> Unit,
-    private val onVideoClickCb: (url: String, isDirect: Boolean) -> Unit,
     private val onScrollCb: (progress: Float, hideBar: Boolean) -> Unit,
     private val onBlocksReadyCb: (blocksJson: String) -> Unit,
 ) {
@@ -126,11 +119,6 @@ private class RssWebBridge(
     @JavascriptInterface
     fun onImageFallback(host: String) {
         mainHandler.post { onImageFallbackCb(host) }
-    }
-
-    @JavascriptInterface
-    fun onVideoClick(url: String, isDirect: Boolean) {
-        mainHandler.post { onVideoClickCb(url, isDirect) }
     }
 
     @JavascriptInterface
@@ -211,7 +199,8 @@ fun ArticleScreen(
     var autoTrTriggered by remember(activeEntryId, mode) { mutableStateOf(false) }
 
     var lightbox by remember { mutableStateOf<LightboxState?>(null) }
-    var videoModal by remember { mutableStateOf<VideoModalState?>(null) }
+    var customVideoView by remember { mutableStateOf<View?>(null) }
+    var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     val appearanceSheet = rememberSaveableMochiSheetState()
     val aiSheet = rememberSaveableMochiSheetState()
 
@@ -456,9 +445,6 @@ fun ArticleScreen(
                 }
             },
             onImageFallbackCb = { host -> store.reportImgHost(host) },
-            onVideoClickCb = { url, isDirect ->
-                if (url.isNotBlank()) videoModal = VideoModalState(url = url, isDirect = isDirect)
-            },
             onScrollCb = { progress, hidden ->
                 readProgress = progress
                 hideChrome = hidden
@@ -583,7 +569,23 @@ fun ArticleScreen(
                     settings.displayZoomControls = false
                     settings.setSupportZoom(false)
                     attachRssBridge(this, bridge)
-                    webChromeClient = WebChromeClient()
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                            if (view == null) {
+                                callback?.onCustomViewHidden()
+                                return
+                            }
+                            customVideoView?.let { customVideoCallback?.onCustomViewHidden() }
+                            customVideoView = view
+                            customVideoCallback = callback
+                        }
+
+                        override fun onHideCustomView() {
+                            customVideoCallback?.onCustomViewHidden()
+                            customVideoCallback = null
+                            customVideoView = null
+                        }
+                    }
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
@@ -1061,13 +1063,25 @@ fun ArticleScreen(
         )
     }
 
-    videoModal?.let { vm ->
-        BackHandler { videoModal = null }
-        FramelessVideoOverlay(
-            url = vm.url,
-            isDirect = vm.isDirect,
-            onDismiss = { videoModal = null },
-        )
+    customVideoView?.let { fsView ->
+        BackHandler {
+            customVideoCallback?.onCustomViewHidden()
+            customVideoCallback = null
+            customVideoView = null
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            AndroidView(
+                factory = {
+                    (fsView.parent as? ViewGroup)?.removeView(fsView)
+                    fsView
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
@@ -1166,68 +1180,6 @@ private fun ImageLightboxOverlay(
                     }
                 }
             }
-        }
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun FramelessVideoOverlay(
-    url: String,
-    isDirect: Boolean,
-    onDismiss: () -> Unit,
-) {
-    val playerHtml = remember(url, isDirect) {
-        ArticleHtmlBuilder.buildVideoModalHtml(url, isDirect)
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xE6000000))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .aspectRatio(16f / 9f)
-                .clip(MochiRoundedRectangle(14.dp))
-                .background(Color.Black),
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        setBackgroundColor(AndroidColor.BLACK)
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                        webChromeClient = WebChromeClient()
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                            ): Boolean {
-                                val target = request?.url?.toString().orEmpty()
-                                val isHttp = target.startsWith("http://") || target.startsWith("https://")
-                                return !isHttp
-                            }
-                        }
-                        loadDataWithBaseURL("https://rss.localhost/", playerHtml, "text/html", "UTF-8", null)
-                    }
-                },
-                onRelease = { wv ->
-                    wv.stopLoading()
-                    wv.destroy()
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
         }
     }
 }

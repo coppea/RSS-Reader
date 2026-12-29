@@ -79,9 +79,14 @@ describe('web video detection', () => {
     `;
     const res = transformArticleVideos(html);
     expect(res.videos).toHaveLength(4);
-    expect(res.html).toContain('video-facade');
-    expect(res.html).toContain('页内播放');
-    expect(res.html).toContain('弹窗播');
+    expect(res.html).toContain('video-inline-player');
+    expect(res.html).toContain('player.bilibili.com/player.html');
+    expect(res.html).toContain('youtube-nocookie.com/embed/');
+    expect(res.html).toContain('<video');
+    expect(res.html).toContain('preload="metadata"');
+    expect(res.html).not.toContain('video-facade');
+    expect(res.html).not.toContain('页内播放');
+    expect(res.html).not.toContain('弹窗播');
     expect(res.videos.map((v) => v.platform)).toEqual(['vimeo', 'direct', 'bilibili', 'youtube']);
   });
 });
@@ -97,7 +102,7 @@ describe('web translation annotation & application', () => {
       <p>https://example.com/only-url</p>
       <p>12345 !!!</p>
       <pre><p>code block should be ignored</p></pre>
-      <div class="video-facade"><p>video card label ignored</p></div>
+      <div class="video-inline-player"><p>video player label ignored</p></div>
       <p><a href="https://example.com">External Link</a></p>
       <img src="https://cdn.example.com/1.jpg">
       <img src="https://cdn.example.com/2.jpg">

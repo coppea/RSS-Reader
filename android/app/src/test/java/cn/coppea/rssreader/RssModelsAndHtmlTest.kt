@@ -115,9 +115,11 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("data-tr-mode=\"original\""))
         assertTrue(html.contains("player.bilibili.com/player.html"))
         assertTrue(html.contains("youtube-nocookie.com/embed/"))
-        assertTrue(html.contains("video-facade"))
         assertTrue(html.contains("video-inline-player"))
+        assertTrue(html.contains("preload = 'metadata'"))
         assertTrue(html.contains("#content a[href]"))
+        assertTrue(!html.contains("video-facade"))
+        assertTrue(!html.contains("弹窗播放"))
 
         val styleJs = ArticleHtmlBuilder.buildStyleUpdateJs(isDark = false, fontSizeSp = 20, lineHeight = 1.95f)
         assertTrue(styleJs.contains("#FFFFFF"))
@@ -126,14 +128,6 @@ class RssModelsAndHtmlTest {
 
         assertEquals("渤海拾贝", RssFormatters.displayFeedName("渤海拾贝", "https://www.bohaishibei.com/"))
         assertEquals("www.bohaishibei.com", RssFormatters.displayFeedName("   ", "https://www.bohaishibei.com/"))
-
-        val modalIframe = ArticleHtmlBuilder.buildVideoModalHtml("https://player.bilibili.com/player.html?bvid=BV1xx", isDirect = false)
-        assertTrue(modalIframe.contains("<iframe"))
-        assertTrue(modalIframe.contains("player.bilibili.com/player.html?bvid=BV1xx"))
-
-        val modalDirect = ArticleHtmlBuilder.buildVideoModalHtml("https://cdn.example.com/demo.mp4", isDirect = true)
-        assertTrue(modalDirect.contains("<video"))
-        assertTrue(modalDirect.contains("cdn.example.com/demo.mp4"))
     }
 
     @Test

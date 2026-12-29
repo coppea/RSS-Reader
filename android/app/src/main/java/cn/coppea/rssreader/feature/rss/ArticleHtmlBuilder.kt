@@ -231,91 +231,6 @@ body[data-tr-mode="translated"] .tr-text {
   border-top: 1px solid var(--border);
   margin: 20px 0;
 }
-.video-facade {
-  margin: 14px 0;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--quote-bg);
-  border: 1px solid var(--border);
-}
-.video-facade-info {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  cursor: pointer;
-}
-.video-play-circle {
-  flex: 0 0 40px;
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #FFFFFF;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  padding-left: 2px;
-}
-.video-facade-text {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.video-facade-badge {
-  display: inline-block;
-  align-self: flex-start;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.4;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: ${if (isDark) "rgba(255,159,10,0.20)" else "rgba(230,119,0,0.12)"};
-  color: var(--accent);
-}
-.video-facade-title {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--fg);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.video-facade-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-}
-.video-act-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 5px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--fg);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-  text-decoration: none;
-  cursor: pointer;
-}
-.video-act-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #FFFFFF;
-}
-.article-body a.video-act-btn {
-  color: var(--fg);
-  border-bottom: 1px solid var(--border);
-}
 .video-inline-player {
   position: relative;
   width: 100%;
@@ -366,13 +281,6 @@ body[data-tr-mode="translated"] .tr-text {
     'player.youku.com': 1,
     'www.ixigua.com': 1
   };
-  function escVideoHtml(str) {
-    return String(str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
   function normalizeEmbedSrc(rawUrl) {
     try {
       var u = new URL(rawUrl);
@@ -506,7 +414,7 @@ body[data-tr-mode="translated"] .tr-text {
     return null;
   }
 
-  function mountInlinePlayer(facade, info) {
+  function createVideoPlayer(info) {
     var wrap = document.createElement('div');
     wrap.className = 'video-inline-player';
     if (info.embedType === 'video') {
@@ -514,65 +422,19 @@ body[data-tr-mode="translated"] .tr-text {
       el.src = info.embedUrl;
       el.controls = true;
       el.playsInline = true;
-      el.autoplay = true;
+      el.preload = 'metadata';
       wrap.appendChild(el);
     } else {
       var fr = document.createElement('iframe');
       fr.src = info.embedUrl;
       fr.title = info.title || info.platformLabel;
+      fr.loading = 'lazy';
       fr.allowFullscreen = true;
       fr.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
       fr.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
       wrap.appendChild(fr);
     }
-    if (facade.parentNode) facade.parentNode.replaceChild(wrap, facade);
-  }
-
-  function createVideoFacade(info) {
-    var wrapper = document.createElement('div');
-    wrapper.className = 'video-facade';
-    wrapper.setAttribute('role', 'group');
-    wrapper.innerHTML =
-      '<div class="video-facade-info" data-video-action="inline">' +
-        '<span class="video-play-circle">&#9654;</span>' +
-        '<div class="video-facade-text">' +
-          '<span class="video-facade-badge">' + escVideoHtml(info.platformLabel) + '</span>' +
-          '<span class="video-facade-title">' + escVideoHtml(info.title) + '</span>' +
-        '</div>' +
-      '</div>' +
-      '<div class="video-facade-actions">' +
-        '<button type="button" class="video-act-btn video-act-primary" data-video-action="inline">页内播放</button>' +
-        '<button type="button" class="video-act-btn" data-video-action="modal">弹窗播放</button>' +
-        '<a href="' + escVideoHtml(info.sourceUrl) + '" class="video-act-btn">原站 &#8599;</a>' +
-      '</div>';
-
-    var infoEl = wrapper.querySelector('.video-facade-info');
-    if (infoEl) {
-      infoEl.addEventListener('click', function(ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        mountInlinePlayer(wrapper, info);
-      });
-    }
-    var inlineBtn = wrapper.querySelector('button[data-video-action="inline"]');
-    if (inlineBtn) {
-      inlineBtn.addEventListener('click', function(ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        mountInlinePlayer(wrapper, info);
-      });
-    }
-    var modalBtn = wrapper.querySelector('button[data-video-action="modal"]');
-    if (modalBtn) {
-      modalBtn.addEventListener('click', function(ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (bridge) {
-          try { bridge.onVideoClick(info.embedUrl, info.embedType === 'video'); } catch (e) {}
-        }
-      });
-    }
-    return wrapper;
+    return wrap;
   }
 
   var seenEmbedUrls = {};
@@ -588,7 +450,7 @@ body[data-tr-mode="translated"] .tr-text {
     var parsed = parseVideoUrl(src, frame.getAttribute('title') || '');
     if (!parsed) return;
     if (registerVideo(parsed)) {
-      if (frame.parentNode) frame.parentNode.replaceChild(createVideoFacade(parsed), frame);
+      if (frame.parentNode) frame.parentNode.replaceChild(createVideoPlayer(parsed), frame);
     } else if (frame.parentNode) {
       frame.parentNode.removeChild(frame);
     }
@@ -607,37 +469,37 @@ body[data-tr-mode="translated"] .tr-text {
       sourceUrl: src
     };
     if (registerVideo(parsed) && v.parentNode) {
-      v.parentNode.replaceChild(createVideoFacade(parsed), v);
+      v.parentNode.replaceChild(createVideoPlayer(parsed), v);
     }
   });
 
   var links = Array.prototype.slice.call(document.querySelectorAll('#content a[href]'));
   links.forEach(function(a) {
-    if (a.closest('.video-facade')) return;
+    if (a.closest('.video-inline-player')) return;
     var href = a.getAttribute('href') || '';
     var linkText = (a.textContent || '').trim();
     var labelHint = isUrlLikeText(linkText) ? '' : linkText;
     var parsed = parseVideoUrl(href, labelHint);
     if (!parsed || !registerVideo(parsed)) return;
-    var facade = createVideoFacade(parsed);
+    var player = createVideoPlayer(parsed);
     var parent = a.parentElement;
     var parentText = (parent && parent.textContent ? parent.textContent : '').trim();
     var blockTags = { P: 1, DIV: 1, LI: 1, BLOCKQUOTE: 1 };
     var isStandaloneInBlock = Boolean(parent && blockTags[parent.tagName] && parentText === linkText);
     if (isStandaloneInBlock && parent.parentNode) {
-      parent.parentNode.replaceChild(facade, parent);
+      parent.parentNode.replaceChild(player, parent);
     } else if (isUrlLikeText(linkText) && a.parentNode) {
-      a.parentNode.replaceChild(facade, a);
+      a.parentNode.replaceChild(player, a);
     } else {
       var container = a.closest('p, li, blockquote, div') || a;
       if (container.parentNode) {
-        container.parentNode.insertBefore(facade, container.nextSibling);
+        container.parentNode.insertBefore(player, container.nextSibling);
       }
     }
   });
 
   var imgs = Array.prototype.slice.call(document.querySelectorAll('#content img')).filter(function(im) {
-    return !im.closest('.video-facade');
+    return !im.closest('.video-inline-player');
   });
   imgs.forEach(function(img, idx) {
     img.setAttribute('decoding', 'async');
@@ -672,8 +534,8 @@ body[data-tr-mode="translated"] .tr-text {
   var bIdx = 0;
   for (var i = 0; i < candidates.length; i++) {
     var el = candidates[i];
-    if (el.closest('pre, code, script, style, svg, .video-facade, .video-inline-player')) continue;
-    if (el.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, table, pre, .video-facade, .video-inline-player')) continue;
+    if (el.closest('pre, code, script, style, svg, .video-inline-player')) continue;
+    if (el.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, table, pre, .video-inline-player')) continue;
     var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
     if (text.length < 4 || PURE_URL.test(text) || PURE_SYMBOL.test(text)) continue;
     var id = 'b' + (bIdx++);
@@ -799,23 +661,5 @@ body[data-tr-mode="translated"] .tr-text {
             "r.setProperty('--fs','${fontSizeSp}px');" +
             "r.setProperty('--lh','$lineHeight');" +
             "})();"
-    }
-
-    fun buildVideoModalHtml(url: String, isDirect: Boolean): String {
-        val safeUrl = escapeHtml(url)
-        val playerHtml = if (isDirect) {
-            """<video src="$safeUrl" controls playsinline autoplay style="width:100%;height:100%;background:#000;object-fit:contain;"></video>"""
-        } else {
-            """<iframe src="$safeUrl" allowfullscreen allow="autoplay; fullscreen; picture-in-picture; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0;background:#000;"></iframe>"""
-        }
-        return """<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}</style>
-</head>
-<body>$playerHtml</body>
-</html>"""
     }
 }

@@ -160,34 +160,27 @@ export function parseVideoUrl(rawUrl: string, fallbackTitle = ''): Omit<Detected
   return null;
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function createFacadeElement(doc: Document, video: DetectedVideo): HTMLElement {
+function createPlayerElement(doc: Document, video: DetectedVideo): HTMLElement {
   const wrapper = doc.createElement('div');
-  wrapper.className = 'video-facade';
+  wrapper.className = 'video-inline-player';
   wrapper.setAttribute('data-video-id', video.id);
-  wrapper.setAttribute('role', 'group');
-  wrapper.setAttribute('aria-label', `${video.platformLabel} 视频`);
-  wrapper.innerHTML = `
-    <div class="video-facade-info" data-video-action="inline">
-      <span class="video-play-circle" aria-hidden="true">▶</span>
-      <div class="video-facade-text">
-        <span class="video-facade-badge">${escapeHtml(video.platformLabel)}</span>
-        <span class="video-facade-title">${escapeHtml(video.title)}</span>
-      </div>
-    </div>
-    <div class="video-facade-actions">
-      <button type="button" class="video-act-btn video-act-primary" data-video-action="inline">页内播放</button>
-      <button type="button" class="video-act-btn" data-video-action="modal">弹窗播</button>
-      <a href="${escapeHtml(video.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="video-act-btn">原站 ↗</a>
-    </div>
-  `;
+  if (video.embedType === 'video') {
+    const vid = doc.createElement('video');
+    vid.setAttribute('src', video.embedUrl);
+    vid.setAttribute('controls', '');
+    vid.setAttribute('playsinline', '');
+    vid.setAttribute('preload', 'metadata');
+    wrapper.appendChild(vid);
+  } else {
+    const iframe = doc.createElement('iframe');
+    iframe.setAttribute('src', video.embedUrl);
+    iframe.setAttribute('title', video.title || `${video.platformLabel} 视频`);
+    iframe.setAttribute('loading', 'lazy');
+    iframe.setAttribute('allowfullscreen', '');
+    iframe.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
+    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    wrapper.appendChild(iframe);
+  }
   return wrapper;
 }
 
@@ -221,13 +214,13 @@ export function transformArticleVideos(html: string): { html: string; videos: De
     if (!parsed) continue;
     const video = registerVideo(parsed);
     if (video) {
-      iframe.replaceWith(createFacadeElement(doc, video));
+      iframe.replaceWith(createPlayerElement(doc, video));
     } else {
       iframe.remove();
     }
   }
 
-  // 2. Replace <video> tags with facade cards
+  // 2. Replace <video> tags with native inline players
   const videoEls = Array.from(doc.querySelectorAll('video'));
   for (const el of videoEls) {
     const src = el.getAttribute('src') || el.querySelector('source')?.getAttribute('src') || '';
@@ -242,7 +235,7 @@ export function transformArticleVideos(html: string): { html: string; videos: De
     };
     const video = registerVideo(parsed);
     if (video) {
-      el.replaceWith(createFacadeElement(doc, video));
+      el.replaceWith(createPlayerElement(doc, video));
     }
   }
 
@@ -258,7 +251,7 @@ export function transformArticleVideos(html: string): { html: string; videos: De
     const video = registerVideo(parsed);
     if (!video) continue;
 
-    const facade = createFacadeElement(doc, video);
+    const player = createPlayerElement(doc, video);
     const parent = a.parentElement;
     const parentText = (parent?.textContent || '').trim();
     const isStandaloneInBlock =
@@ -268,13 +261,13 @@ export function transformArticleVideos(html: string): { html: string; videos: De
 
     if (isStandaloneInBlock || isUrlLikeText(linkText)) {
       if (isStandaloneInBlock) {
-        parent.replaceWith(facade);
+        parent.replaceWith(player);
       } else {
-        a.replaceWith(facade);
+        a.replaceWith(player);
       }
     } else {
       const container = a.closest('p, li, blockquote, div') || a;
-      container.insertAdjacentElement('afterend', facade);
+      container.insertAdjacentElement('afterend', player);
     }
   }
 

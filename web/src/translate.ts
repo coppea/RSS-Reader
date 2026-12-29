@@ -6,8 +6,8 @@ export interface TranslatableBlock {
 }
 
 const CANDIDATE_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, td, th';
-const SKIP_ANCESTOR_SELECTOR = 'pre, code, script, style, svg, .video-facade, .video-inline-player';
-const BLOCK_DESCENDANT_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, table, pre, .video-facade';
+const SKIP_ANCESTOR_SELECTOR = 'pre, code, script, style, svg, .video-inline-player';
+const BLOCK_DESCENDANT_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, table, pre, .video-inline-player';
 const MEDIA_TAGS = new Set(['IMG', 'PICTURE', 'VIDEO', 'IFRAME', 'FIGURE', 'AUDIO']);
 const PURE_SYMBOL_RE = /^[\d\s.,:%$€¥£+\-*/=<>()[\]{}|\\/_~!?@#&^'"`·—–…]+$/;
 const PURE_URL_RE = /^https?:\/\/\S+$/i;

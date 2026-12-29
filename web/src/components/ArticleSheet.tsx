@@ -18,7 +18,7 @@ import {
   type ReaderTheme
 } from '../prefs';
 import { annotateTranslatableHtml, applyTranslationsToContainer } from '../translate';
-import { transformArticleVideos, type DetectedVideo } from '../video';
+import { transformArticleVideos } from '../video';
 
 interface ArticleNavTarget {
   id: number;
@@ -121,7 +121,6 @@ export function ArticleSheet({
   const [loading, setLoading] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [viewMode, setViewMode] = useState<ReaderViewMode>('feed');
-  const [modalVideo, setModalVideo] = useState<DetectedVideo | null>(null);
   const [lightbox, setLightbox] = useState<{
     images: Array<{ src: string; alt: string }>;
     index: number;
@@ -295,7 +294,6 @@ export function ArticleSheet({
     setLoading(true);
     setError(null);
     setDetail(null);
-    setModalVideo(null);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
 
     api.getEntry(entryId)
@@ -361,7 +359,7 @@ export function ArticleSheet({
       : detail.feed_html
     : '';
 
-  const { html: videoHtml, videos } = useMemo(
+  const { html: videoHtml } = useMemo(
     () => (viewMode === 'iframe' ? { html: '', videos: [] } : transformArticleVideos(activeHtml)),
     [activeHtml, viewMode]
   );
@@ -643,7 +641,7 @@ export function ArticleSheet({
     }
   }
 
-  // Delegated click handler for video facade cards & fullscreen image lightbox
+  // Delegated click handler for fullscreen image lightbox
   useEffect(() => {
     const container = contentRef.current;
     if (!container || viewMode === 'iframe') return;
@@ -654,7 +652,7 @@ export function ArticleSheet({
 
       // Fullscreen image lightbox (preserve external non-image links)
       const imgEl = target.closest('img') as HTMLImageElement | null;
-      if (imgEl && !imgEl.closest('.video-facade')) {
+      if (imgEl && !imgEl.closest('.video-inline-player')) {
         const parentLink = imgEl.closest('a') as HTMLAnchorElement | null;
         if (parentLink) {
           const href = parentLink.href || '';
@@ -663,7 +661,7 @@ export function ArticleSheet({
           e.preventDefault();
         }
         const allImgs = Array.from(container!.querySelectorAll('img')).filter(
-          (im) => !im.closest('.video-facade') && (im.currentSrc || im.src)
+          (im) => !im.closest('.video-inline-player') && (im.currentSrc || im.src)
         );
         const images = allImgs.map((im) => ({ src: im.currentSrc || im.src, alt: im.alt || '' }));
         const index = Math.max(0, allImgs.indexOf(imgEl));
@@ -672,58 +670,11 @@ export function ArticleSheet({
         }
         return;
       }
-
-      if (target.closest('a')) return; // let external links work natively
-
-      const facade = target.closest('.video-facade') as HTMLElement | null;
-      if (!facade) return;
-
-      const videoId = facade.dataset.videoId;
-      const video = videos.find((v) => v.id === videoId);
-      if (!video) return;
-
-      const actionEl = target.closest('[data-video-action]') as HTMLElement | null;
-      const action = actionEl?.dataset.videoAction || 'inline';
-
-      if (action === 'modal') {
-        setModalVideo(video);
-        return;
-      }
-
-      // Mount responsive 16:9 player inline in place of facade card
-      const playerWrap = document.createElement('div');
-      playerWrap.className = 'video-inline-player';
-      if (video.embedType === 'video') {
-        const vid = document.createElement('video');
-        vid.src = video.embedUrl;
-        vid.controls = true;
-        vid.autoplay = true;
-        vid.playsInline = true;
-        playerWrap.appendChild(vid);
-      } else {
-        const iframe = document.createElement('iframe');
-        iframe.src = video.embedUrl;
-        iframe.title = video.title;
-        iframe.allowFullscreen = true;
-        iframe.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
-        iframe.referrerPolicy = 'strict-origin-when-cross-origin';
-        playerWrap.appendChild(iframe);
-      }
-      facade.replaceWith(playerWrap);
     }
 
     container.addEventListener('click', handleClick);
     return () => container.removeEventListener('click', handleClick);
-  }, [videos, viewMode]);
-
-  useEffect(() => {
-    if (!modalVideo) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') setModalVideo(null);
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalVideo]);
+  }, [viewMode]);
 
   useEffect(() => {
     if (!lightbox) return;
@@ -1089,19 +1040,6 @@ export function ArticleSheet({
                 </div>
               )}
 
-              {videos.length > 0 && (
-                <button
-                  type="button"
-                  className="video-pill-bar"
-                  onClick={() => setModalVideo(videos[0])}
-                >
-                  <span className="video-pill-icon">▶</span>
-                  <span>
-                    检测到 {videos.length} 个视频（{videos.map((v) => v.platformLabel).filter((x, i, a) => a.indexOf(x) === i).join(' / ')}）· 点击弹窗播放
-                  </span>
-                </button>
-              )}
-
               {detail.extraction_status === 'failed' && detail.extraction_error && (
                 <div className="warn-note">
                   全文抽取失败：{detail.extraction_error}（已回退为 Feed 原文，可切「原页」或右上角 ↗ 浏览）
@@ -1229,56 +1167,6 @@ export function ArticleSheet({
               >
                 下一张 →
               </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {modalVideo && (
-        <div
-          className="video-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="视频播放弹窗"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModalVideo(null);
-          }}
-        >
-          <div className="video-modal">
-            <div className="video-inline-player video-modal-player">
-              {modalVideo.embedType === 'video' ? (
-                <video
-                  key={modalVideo.embedUrl}
-                  src={modalVideo.embedUrl}
-                  controls
-                  autoPlay
-                  playsInline
-                />
-              ) : (
-                <iframe
-                  key={modalVideo.embedUrl}
-                  src={modalVideo.embedUrl}
-                  title={modalVideo.title}
-                  allowFullScreen
-                  allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-                  referrerPolicy="strict-origin-when-cross-origin"
-                />
-              )}
-            </div>
-
-            {videos.length > 1 && (
-              <div className="video-modal-tabs">
-                {videos.map((v, i) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    className={`btn btn-xs ${v.id === modalVideo.id ? 'btn-accent' : 'btn-outline'}`}
-                    onClick={() => setModalVideo(v)}
-                  >
-                    视频 {i + 1}
-                  </button>
-                ))}
-              </div>
             )}
           </div>
         </div>
