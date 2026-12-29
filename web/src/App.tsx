@@ -375,19 +375,43 @@ export default function App() {
     window.scrollTo(0, 0);
   }
 
-  function handleEntryStateChange(id: number, patch: { read?: boolean; starred?: boolean }) {
-    setItems((prev) =>
-      prev.map((it) => {
-        if (it.id !== id) return it;
-        const wasRead = it.read;
-        const nextRead = patch.read ?? it.read;
-        if (wasRead !== nextRead) {
-          setUnreadTotal((u) => Math.max(0, u + (nextRead ? -1 : 1)));
-        }
-        return { ...it, ...patch };
-      })
-    );
-    void loadFeeds();
+  const handleRetentionUpdated = useCallback((status: { retentionDays: number }) => {
+    setRetentionDays(status.retentionDays);
+  }, []);
+
+  function handleEntryStateChange(
+    id: number,
+    patch: { read?: boolean; starred?: boolean },
+    feedId?: number
+  ) {
+    const existing = items.find((it) => it.id === id);
+    const targetFeedId = feedId ?? existing?.feed_id ?? null;
+    const unreadDelta =
+      patch.read !== undefined
+        ? existing
+          ? existing.read !== patch.read
+            ? patch.read
+              ? -1
+              : 1
+            : 0
+          : patch.read
+            ? -1
+            : 1
+        : 0;
+
+    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+    if (unreadDelta !== 0) {
+      setUnreadTotal((u) => Math.max(0, u + unreadDelta));
+      if (targetFeedId !== null) {
+        setFeeds((prev) =>
+          prev.map((f) =>
+            f.id === targetFeedId
+              ? { ...f, unread_count: Math.max(0, f.unread_count + unreadDelta) }
+              : f
+          )
+        );
+      }
+    }
   }
 
   async function handleRefresh() {
@@ -940,7 +964,7 @@ export default function App() {
       <DataSettingsSheet
         open={activeSheet === 'data'}
         onBack={handleCloseOverlay}
-        onRetentionUpdated={(status) => setRetentionDays(status.retentionDays)}
+        onRetentionUpdated={handleRetentionUpdated}
         onDataChanged={async () => {
           await loadFeeds();
           await loadTimeline({ reset: true, silent: true });

@@ -21,18 +21,39 @@ export function DataSettingsSheet({
 }: DataSettingsSheetProps) {
   const [retention, setRetention] = useState<RetentionStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadingStatus, setLoadingStatus] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [confirmPurge, setConfirmPurge] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const onRetentionUpdatedRef = useRef(onRetentionUpdated);
+  onRetentionUpdatedRef.current = onRetentionUpdated;
+
+  async function loadRetentionStatus(cancelledRef?: { cancelled: boolean }) {
+    setLoadingStatus(true);
+    setLoadError(null);
+    try {
+      const s = await api.getRetentionStatus();
+      if (cancelledRef?.cancelled) return;
+      setRetention(s);
+      onRetentionUpdatedRef.current(s);
+    } catch (err) {
+      if (cancelledRef?.cancelled) return;
+      setLoadError(err instanceof Error ? err.message : '读取留存统计失败');
+    } finally {
+      if (!cancelledRef?.cancelled) {
+        setLoadingStatus(false);
+      }
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
-    api.getRetentionStatus()
-      .then((s) => {
-        setRetention(s);
-        onRetentionUpdated(s);
-      })
-      .catch(() => undefined);
-  }, [open, onRetentionUpdated]);
+    const ref = { cancelled: false };
+    void loadRetentionStatus(ref);
+    return () => {
+      ref.cancelled = true;
+    };
+  }, [open]);
 
   async function handleRetentionChange(days: number) {
     setBusy(true);
@@ -133,6 +154,27 @@ export function DataSettingsSheet({
       </header>
 
       <div className="sheet-body diag-body">
+        {loadError && (
+          <section className="ios-section">
+            <div className="ios-group-card">
+              <div className="ios-row is-static">
+                <div className="ios-row-main">
+                  <div className="ios-row-title">读取统计失败</div>
+                  <div className="ios-row-sub is-danger">{loadError}</div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  disabled={loadingStatus}
+                  onClick={() => void loadRetentionStatus()}
+                >
+                  重试
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
         <section className="ios-section">
           <div className="ios-section-header">文章统计</div>
           <div className="ios-group-card">
@@ -140,7 +182,9 @@ export function DataSettingsSheet({
               <div className="ios-row-main">
                 <div className="ios-row-title">文章总数</div>
               </div>
-              <span className="ios-row-value">{retention ? `${retention.totalEntries} 篇` : '读取中…'}</span>
+              <span className="ios-row-value">
+                {retention ? `${retention.totalEntries} 篇` : loadError ? '读取失败' : '读取中…'}
+              </span>
             </div>
             <div className="ios-row is-static">
               <div className="ios-row-main">

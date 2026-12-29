@@ -466,3 +466,31 @@ describe('clipboard, share, and external url helpers', () => {
     expect(openExternalUrl('https://example.com/blocked')).toBe(false);
   });
 });
+
+describe('web api abort signal handling', () => {
+  it('propagates caller AbortSignal and rejects when already aborted', async () => {
+    let seenSignal: AbortSignal | null | undefined;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      seenSignal = init?.signal;
+      return await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    });
+
+    try {
+      const ctrl = new AbortController();
+      const pending = api.getEntry(99, ctrl.signal);
+      ctrl.abort();
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      expect(seenSignal?.aborted).toBe(true);
+
+      const preAborted = new AbortController();
+      preAborted.abort(new DOMException('Pre-aborted', 'AbortError'));
+      await expect(api.getEntry(100, preAborted.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});

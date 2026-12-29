@@ -54,7 +54,7 @@ interface ArticleSheetProps {
   onNavigateEntry: (id: number) => void;
   onBack: () => void;
   onOpenAiSettings?: () => void;
-  onStateChange: (id: number, patch: { read?: boolean; starred?: boolean }) => void;
+  onStateChange: (id: number, patch: { read?: boolean; starred?: boolean }, feedId?: number) => void;
   onToast: (msg: string) => void;
 }
 
@@ -320,15 +320,15 @@ export function ArticleSheet({
 
   useEffect(() => {
     if (!open || !entryId) return;
-    let cancelled = false;
+    const ctrl = new AbortController();
     setLoading(true);
     setError(null);
     setDetail(null);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
 
-    api.getEntry(entryId)
+    api.getEntry(entryId, ctrl.signal)
       .then((data) => {
-        if (cancelled) return;
+        if (ctrl.signal.aborted) return;
         setDetail(data);
         setRememberFeedDefault(loadFeedViewMode(data.feed_id) !== null);
         const feedCfg = feeds.find((f) => f.id === data.feed_id);
@@ -344,19 +344,21 @@ export function ArticleSheet({
         );
         if (!data.read) {
           void api.updateEntryState(data.id, { read: true }).then(() => {
-            onStateChange(data.id, { read: true });
+            if (ctrl.signal.aborted) return;
+            setDetail((prev) => (prev && prev.id === data.id ? { ...prev, read: true } : prev));
+            onStateChange(data.id, { read: true }, data.feed_id);
           }).catch(() => undefined);
         }
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : '加载失败');
+        if (!ctrl.signal.aborted) setError(err instanceof Error ? err.message : '加载失败');
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!ctrl.signal.aborted) setLoading(false);
       });
 
     return () => {
-      cancelled = true;
+      ctrl.abort();
     };
   }, [entryId, open]);
 
@@ -772,13 +774,13 @@ export function ArticleSheet({
     if (!detail) return;
     const next = !detail.starred;
     setDetail({ ...detail, starred: next });
-    onStateChange(detail.id, { starred: next });
+    onStateChange(detail.id, { starred: next }, detail.feed_id);
     try {
       await api.updateEntryState(detail.id, { starred: next });
       onToast(next ? '已加星标' : '已取消星标');
     } catch {
       setDetail({ ...detail, starred: !next });
-      onStateChange(detail.id, { starred: !next });
+      onStateChange(detail.id, { starred: !next }, detail.feed_id);
       onToast('操作失败');
     }
   }
@@ -787,13 +789,13 @@ export function ArticleSheet({
     if (!detail) return;
     const next = !detail.read;
     setDetail({ ...detail, read: next });
-    onStateChange(detail.id, { read: next });
+    onStateChange(detail.id, { read: next }, detail.feed_id);
     try {
       await api.updateEntryState(detail.id, { read: next });
       onToast(next ? '已标为已读' : '已标为未读');
     } catch {
       setDetail({ ...detail, read: !next });
-      onStateChange(detail.id, { read: !next });
+      onStateChange(detail.id, { read: !next }, detail.feed_id);
       onToast('操作失败');
     }
   }

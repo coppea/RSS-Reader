@@ -187,6 +187,10 @@ function sanitizeFtsQuery(q: string): string {
   return `"${q.replace(/"/g, '""')}"`;
 }
 
+function escapeLikePattern(q: string): string {
+  return q.replace(/[\\%_]/g, '\\$&');
+}
+
 function escapeHtmlAttr(raw: string): string {
   return raw
     .replace(/&/g, '&amp;')
@@ -557,8 +561,8 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
         where.push('entries_fts MATCH ?');
         params.push(sanitizeFtsQuery(q));
       } else {
-        const like = `%${q}%`;
-        where.push('(e.title LIKE ? OR e.snippet LIKE ?)');
+        const like = `%${escapeLikePattern(q)}%`;
+        where.push("(e.title LIKE ? ESCAPE '\\' OR e.snippet LIKE ? ESCAPE '\\')");
         params.push(like, like);
       }
     }
