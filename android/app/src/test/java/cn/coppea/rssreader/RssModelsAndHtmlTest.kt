@@ -110,5 +110,18 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("window.__applyTranslation"))
         assertTrue(html.contains("window.__scrollByViewport"))
         assertTrue(html.contains("data-tr-mode=\"original\""))
+        assertTrue(html.contains("player.bilibili.com/player.html"))
+        assertTrue(html.contains("youtube-nocookie.com/embed/"))
+        assertTrue(html.contains("video-facade"))
+        assertTrue(html.contains("video-inline-player"))
+        assertTrue(html.contains("#content a[href]"))
+
+        val modalIframe = ArticleHtmlBuilder.buildVideoModalHtml("https://player.bilibili.com/player.html?bvid=BV1xx", isDirect = false)
+        assertTrue(modalIframe.contains("<iframe"))
+        assertTrue(modalIframe.contains("player.bilibili.com/player.html?bvid=BV1xx"))
+
+        val modalDirect = ArticleHtmlBuilder.buildVideoModalHtml("https://cdn.example.com/demo.mp4", isDirect = true)
+        assertTrue(modalDirect.contains("<video"))
+        assertTrue(modalDirect.contains("cdn.example.com/demo.mp4"))
     }
 }

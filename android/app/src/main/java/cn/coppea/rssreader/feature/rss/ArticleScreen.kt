@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -571,6 +572,7 @@ fun ArticleScreen(
                     settings.displayZoomControls = false
                     settings.setSupportZoom(false)
                     attachRssBridge(this, bridge)
+                    webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
@@ -578,12 +580,17 @@ fun ArticleScreen(
                         ): Boolean {
                             val target = request?.url?.toString().orEmpty()
                             if (target.isEmpty()) return false
-                            if (currentModeRef.intValue == 2) return false
-                            if (target.startsWith("http://") || target.startsWith("https://")) {
-                                openExternal(target)
-                                return true
+                            val isHttp = target.startsWith("http://") || target.startsWith("https://")
+                            if (request?.isForMainFrame == false) {
+                                return !isHttp
                             }
-                            return false
+                            if (currentModeRef.intValue == 2) {
+                                return !isHttp
+                            }
+                            if (isHttp) {
+                                openExternal(target)
+                            }
+                            return true
                         }
                     }
                     webViewRef.value = this
@@ -1186,7 +1193,18 @@ private fun FramelessVideoOverlay(
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                        loadDataWithBaseURL(url, playerHtml, "text/html", "UTF-8", null)
+                        webChromeClient = WebChromeClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                            ): Boolean {
+                                val target = request?.url?.toString().orEmpty()
+                                val isHttp = target.startsWith("http://") || target.startsWith("https://")
+                                return !isHttp
+                            }
+                        }
+                        loadDataWithBaseURL("https://rss.localhost/", playerHtml, "text/html", "UTF-8", null)
                     }
                 },
                 onRelease = { wv ->
