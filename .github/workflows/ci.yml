@@ -92,12 +92,15 @@ jobs:
           set -euo pipefail
           FIRST_TAG="$(printf '%s\n' "$IMAGE_TAGS" | head -n1)"
           docker images "$FIRST_TAG" --format 'Image size: {{.Size}}'
+          docker history "$FIRST_TAG" --format '{{.Size}}\t{{.CreatedBy}}'
           CID="$(docker run -d -p 127.0.0.1:13000:3000 -e APP_TOKEN=ci-smoke-token -e DATA_DIR=/app/data "$FIRST_TAG")"
           cleanup() {
             docker logs "$CID" || true
             docker rm -f "$CID" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
+
+          echo "Container node version: $(docker exec "$CID" node -v)"
 
           for i in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:13000/api/health | grep -q '"ok":true'; then
@@ -115,6 +118,33 @@ jobs:
           test "$UNAUTH_CODE" = "401"
           AUTH_CODE="$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci-smoke-token' http://127.0.0.1:13000/api/feeds)"
           test "$AUTH_CODE" = "200"
+          FTS_CODE="$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci-smoke-token' 'http://127.0.0.1:13000/api/timeline?q=test')"
+          test "$FTS_CODE" = "200"
+          docker exec "$CID" node --input-type=module -e "
+            import tls from 'node:tls';
+            import { Worker } from 'node:worker_threads';
+            if (!tls.rootCertificates || tls.rootCertificates.length === 0) {
+              throw new Error('Missing TLS root certificates');
+            }
+            console.log('TLS root certs:', tls.rootCertificates.length);
+            const html = '<html><body><article><h1>Hello</h1><p>' + 'RSS reader fulltext extraction test sentence. '.repeat(6) + '</p></article></body></html>';
+            await new Promise((resolve, reject) => {
+              const worker = new Worker('/app/server/dist/extract-worker.js', { execArgv: [] });
+              const timer = setTimeout(() => { worker.terminate(); reject(new Error('Worker timed out')); }, 8000);
+              worker.once('message', (msg) => {
+                clearTimeout(timer);
+                worker.terminate();
+                if (!msg?.ok || !msg.result?.plainText?.includes('RSS reader fulltext')) {
+                  reject(new Error('Unexpected worker result: ' + JSON.stringify(msg)));
+                } else {
+                  console.log('Worker extract ok:', msg.result.method);
+                  resolve();
+                }
+              });
+              worker.once('error', (err) => { clearTimeout(timer); worker.terminate(); reject(err); });
+              worker.postMessage({ html, url: 'https://example.com/post', mode: 'extract' });
+            });
+          "
           docker exec "$CID" node server/dist/backup.js
           echo "SMOKE TEST OK"
 

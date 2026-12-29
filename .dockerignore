@@ -9,3 +9,9 @@ data
 *.db-shm
 *.log
 .git
+.github
+cf-relay
+server/test
+*.md
+docker-compose.yml
+.env.example
