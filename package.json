@@ -16,6 +16,12 @@
     "test": "npm run test --workspace=server",
     "backup": "npm run backup --workspace=server"
   },
+  "overrides": {
+    "domutils": "^4.1.2",
+    "workbox-build": {
+      "glob": "^15.0.19"
+    }
+  },
   "engines": {
     "node": ">=22.13.0"
   }
