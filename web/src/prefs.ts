@@ -136,16 +136,65 @@ export function saveDefaultFilter(filter: DefaultTimelineFilter): void {
   }
 }
 
+const FEED_MODES_KEY = 'rss_reader_feed_modes_v1';
+
+function readFeedModesMap(): Record<string, EntryViewMode> {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(FEED_MODES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, EntryViewMode> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v === 'feed' || v === 'extracted' || v === 'iframe') {
+        out[k] = v;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function loadFeedViewMode(feedId: number): EntryViewMode | null {
+  return readFeedModesMap()[String(feedId)] ?? null;
+}
+
+export function saveFeedViewMode(feedId: number, mode: EntryViewMode | null): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const map = readFeedModesMap();
+    const key = String(feedId);
+    if (mode === null) {
+      delete map[key];
+    } else {
+      map[key] = mode;
+    }
+    localStorage.setItem(FEED_MODES_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function resolveInitialViewMode(opts: {
   preferIframe: boolean;
   hasUrl: boolean;
   hasExtractedHtml: boolean;
   feedFetchFulltext: boolean;
   savedMode: EntryViewMode | null;
+  feedDefaultMode?: EntryViewMode | null;
 }): EntryViewMode {
   if (opts.savedMode === 'feed' || opts.savedMode === 'extracted' || opts.savedMode === 'iframe') {
     if (opts.savedMode === 'iframe' && !opts.hasUrl) return 'feed';
     return opts.savedMode;
+  }
+  if (
+    opts.feedDefaultMode === 'feed' ||
+    opts.feedDefaultMode === 'extracted' ||
+    opts.feedDefaultMode === 'iframe'
+  ) {
+    if (opts.feedDefaultMode === 'iframe' && !opts.hasUrl) return 'feed';
+    return opts.feedDefaultMode;
   }
   if (opts.preferIframe && opts.hasUrl) return 'iframe';
   if (opts.feedFetchFulltext && opts.hasExtractedHtml) return 'extracted';

@@ -96,6 +96,7 @@ class RssModelsAndHtmlTest {
             id = 1,
             feedId = 1,
             feedTitle = "Test <Feed>",
+            url = "https://example.com/post/1",
             title = "Hello \"World\" & <Tag>",
             feedHtml = """<p>Body</p><img src="https://cdn.example.com/a.jpg" data-proxy-src="/img?u=1" data-img-host="cdn.example.com" />""",
             ruleHits = listOf(RuleHitDto(ruleId = 2L, ruleName = "规则 <A>")),
@@ -130,6 +131,10 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("video-inline-player"))
         assertTrue(html.contains("preload = 'metadata'"))
         assertTrue(html.contains("#content a[href]"))
+        assertTrue(html.contains("pull-open-footer"))
+        assertTrue(html.contains("bridge.onPullOpenOriginal"))
+        assertTrue(html.contains("warn-retry-btn"))
+        assertTrue(html.contains("bridge.onRetryExtract"))
         assertTrue(!html.contains("video-facade"))
         assertTrue(!html.contains("弹窗播放"))
 

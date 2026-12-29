@@ -876,8 +876,6 @@ export default function App() {
         open={openArticleId !== null}
         feeds={feeds}
         defaultTranslateDisplay={defaultTranslateDisplay}
-        prefs={prefs}
-        onChangePrefs={handleChangePrefs}
         prevEntry={prevEntry}
         nextEntry={nextEntry}
         onNavigateEntry={handleNavigateArticle}

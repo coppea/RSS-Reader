@@ -8,10 +8,12 @@ import {
   applyReaderPrefs,
   loadDefaultFilter,
   loadEntryViewMode,
+  loadFeedViewMode,
   loadReaderPrefs,
   resolveInitialViewMode,
   saveDefaultFilter,
   saveEntryViewMode,
+  saveFeedViewMode,
   saveReaderPrefs
 } from '../src/prefs.js';
 
@@ -229,6 +231,52 @@ describe('web reader prefs', () => {
         savedMode: 'iframe'
       })
     ).toBe('feed');
+  });
+
+  it('persists per-feed default view mode and respects precedence over feedFetchFulltext/preferIframe', () => {
+    installDomShim();
+
+    expect(loadFeedViewMode(12)).toBeNull();
+    saveFeedViewMode(12, 'extracted');
+    expect(loadFeedViewMode(12)).toBe('extracted');
+
+    // Feed default overrides preferIframe and feedFetchFulltext when no per-entry override exists
+    expect(
+      resolveInitialViewMode({
+        preferIframe: true,
+        hasUrl: true,
+        hasExtractedHtml: true,
+        feedFetchFulltext: false,
+        savedMode: null,
+        feedDefaultMode: loadFeedViewMode(12)
+      })
+    ).toBe('extracted');
+
+    // Per-entry mode overrides feed default
+    expect(
+      resolveInitialViewMode({
+        preferIframe: false,
+        hasUrl: true,
+        hasExtractedHtml: true,
+        feedFetchFulltext: false,
+        savedMode: 'feed',
+        feedDefaultMode: 'extracted'
+      })
+    ).toBe('feed');
+
+    // Clearing feed default restores normal fallback
+    saveFeedViewMode(12, null);
+    expect(loadFeedViewMode(12)).toBeNull();
+    expect(
+      resolveInitialViewMode({
+        preferIframe: true,
+        hasUrl: true,
+        hasExtractedHtml: true,
+        feedFetchFulltext: false,
+        savedMode: null,
+        feedDefaultMode: loadFeedViewMode(12)
+      })
+    ).toBe('iframe');
   });
 
   it('defaults timeline filter to unread and persists user selection', () => {

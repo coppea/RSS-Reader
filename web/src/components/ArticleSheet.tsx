@@ -10,22 +10,31 @@ import type {
 import { api, formatRelativeTime, streamPostSse } from '../api';
 import {
   loadEntryViewMode,
+  loadFeedViewMode,
   resolveInitialViewMode,
   saveEntryViewMode,
-  type ReaderFontSize,
-  type ReaderLineHeight,
-  type ReaderPrefs,
-  type ReaderTheme
+  saveFeedViewMode
 } from '../prefs';
 import { annotateTranslatableHtml, applyTranslationsToContainer } from '../translate';
 import { transformArticleVideos } from '../video';
 import {
+  IconArrowUp,
   IconBack,
+  IconCheckCheck,
   IconChevronLeft,
   IconChevronRight,
+  IconChevronUp,
+  IconCopy,
+  IconFileText,
+  IconGlobe,
+  IconLayers,
+  IconLink,
+  IconMore,
+  IconPin,
+  IconRefresh,
+  IconShare,
   IconSparkles,
   IconStar,
-  IconType,
   IconX
 } from './Icons';
 
@@ -39,8 +48,6 @@ interface ArticleSheetProps {
   open: boolean;
   feeds?: Feed[];
   defaultTranslateDisplay?: AiTranslateDisplay;
-  prefs: ReaderPrefs;
-  onChangePrefs: (patch: Partial<ReaderPrefs>) => void;
   prevEntry: ArticleNavTarget | null;
   nextEntry: ArticleNavTarget | null;
   onNavigateEntry: (id: number) => void;
@@ -51,6 +58,14 @@ interface ArticleSheetProps {
 }
 
 type ReaderViewMode = 'feed' | 'extracted' | 'iframe';
+
+function hostOf(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname || '';
+  } catch {
+    return '';
+  }
+}
 
 function renderInlineBold(text: string): ReactNode[] {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
@@ -116,8 +131,6 @@ export function ArticleSheet({
   open,
   feeds = [],
   defaultTranslateDisplay = 'bilingual',
-  prefs,
-  onChangePrefs,
   prevEntry,
   nextEntry,
   onNavigateEntry,
@@ -130,20 +143,20 @@ export function ArticleSheet({
   const [loading, setLoading] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [viewMode, setViewMode] = useState<ReaderViewMode>('feed');
+  const [rememberFeedDefault, setRememberFeedDefault] = useState(false);
   const [lightbox, setLightbox] = useState<{
     images: Array<{ src: string; alt: string }>;
     index: number;
     zoomed: boolean;
   } | null>(null);
-  const [aiSheetOpen, setAiSheetOpen] = useState(false);
-  const [prefsSheetOpen, setPrefsSheetOpen] = useState(false);
+  const [hubSheetOpen, setHubSheetOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // M3: AI Summary state
   const [summary, setSummary] = useState<AiSummaryPayload | null>(null);
   const [summaryStreaming, setSummaryStreaming] = useState(false);
   const [summaryText, setSummaryText] = useState('');
-  const [summaryCollapsed, setSummaryCollapsed] = useState(false);
+  const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const summaryAbortRef = useRef<AbortController | null>(null);
 
@@ -162,6 +175,9 @@ export function ArticleSheet({
   const headerRef = useRef<HTMLElement | null>(null);
   const bottomPillsRef = useRef<HTMLDivElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const pullFooterRef = useRef<HTMLButtonElement | null>(null);
+  const pullFillRef = useRef<HTMLDivElement | null>(null);
+  const pullLabelRef = useRef<HTMLSpanElement | null>(null);
   const headerHiddenRef = useRef(false);
   const atTopRef = useRef(true);
   const scrollRafRef = useRef<number | null>(null);
@@ -188,15 +204,14 @@ export function ArticleSheet({
     abortAiRequests();
     setSummary(null);
     setSummaryText('');
-    setSummaryCollapsed(false);
+    setSummaryExpanded(false);
     setSummaryError(null);
     setTrMode('original');
     setTrTitle(null);
     setTrBlocks({});
     setTrMeta(null);
     setLightbox(null);
-    setAiSheetOpen(false);
-    setPrefsSheetOpen(false);
+    setHubSheetOpen(false);
     autoTriggeredRef.current = '';
   }, [entryId, open, viewMode, abortAiRequests]);
 
@@ -314,6 +329,7 @@ export function ArticleSheet({
       .then((data) => {
         if (cancelled) return;
         setDetail(data);
+        setRememberFeedDefault(loadFeedViewMode(data.feed_id) !== null);
         const feedCfg = feeds.find((f) => f.id === data.feed_id);
         setViewMode(
           resolveInitialViewMode({
@@ -321,7 +337,8 @@ export function ArticleSheet({
             hasUrl: Boolean(data.url),
             hasExtractedHtml: Boolean(data.extracted_html),
             feedFetchFulltext: Boolean(feedCfg?.fetch_fulltext_on_ingest),
-            savedMode: loadEntryViewMode(data.id)
+            savedMode: loadEntryViewMode(data.id),
+            feedDefaultMode: loadFeedViewMode(data.feed_id)
           })
         );
         if (!data.read) {
@@ -392,7 +409,6 @@ export function ArticleSheet({
       const ctrl = new AbortController();
       summaryAbortRef.current = ctrl;
 
-      setSummaryCollapsed(false);
       setSummaryError(null);
       setSummaryStreaming(true);
       if (force) setSummaryText('');
@@ -577,6 +593,7 @@ export function ArticleSheet({
     if (!detail || extracting) return;
     if (detail.extracted_html) {
       saveEntryViewMode(detail.id, 'extracted');
+      if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'extracted');
       setViewMode('extracted');
       return;
     }
@@ -596,6 +613,7 @@ export function ArticleSheet({
             : prev
         );
         saveEntryViewMode(detail.id, 'extracted');
+        if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'extracted');
         setViewMode('extracted');
         onToast(`全文抽取成功（${res.method}）`);
       } else {
@@ -613,7 +631,6 @@ export function ArticleSheet({
 
   async function handleForceExtract() {
     if (!detail || extracting) return;
-    setPrefsSheetOpen(false);
     setExtracting(true);
     try {
       const res = await api.extractEntry(detail.id);
@@ -630,6 +647,7 @@ export function ArticleSheet({
             : prev
         );
         saveEntryViewMode(detail.id, 'extracted');
+        if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'extracted');
         setViewMode('extracted');
         onToast('已更新全文');
       } else {
@@ -644,6 +662,97 @@ export function ArticleSheet({
       setExtracting(false);
     }
   }
+
+  const handleOpenOriginal = useCallback(() => {
+    if (!detail?.url) return;
+    window.open(detail.url, '_blank', 'noopener,noreferrer');
+  }, [detail?.url]);
+
+  // Inoreader-style bottom pull-up touch gesture (direct DOM updates, zero React re-renders)
+  useEffect(() => {
+    if (!open || viewMode === 'iframe' || !detail?.url) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+
+    let startY = 0;
+    let startX = 0;
+    let eligible = false;
+    let armed = false;
+
+    const resetFooter = () => {
+      armed = false;
+      pullFooterRef.current?.classList.remove('is-armed');
+      if (pullFooterRef.current) pullFooterRef.current.style.transform = '';
+      if (pullFillRef.current) pullFillRef.current.style.width = '0%';
+      if (pullLabelRef.current) pullLabelRef.current.textContent = '继续上拉，打开原文';
+    };
+
+    const isNearBottom = (slack: number) => {
+      const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      return maxScroll <= slack || scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - slack;
+    };
+
+    const onTouchStart = (ev: TouchEvent) => {
+      if (ev.touches.length !== 1) {
+        eligible = false;
+        return;
+      }
+      startY = ev.touches[0].clientY;
+      startX = ev.touches[0].clientX;
+      eligible = isNearBottom(16);
+    };
+
+    const onTouchMove = (ev: TouchEvent) => {
+      if (!eligible || ev.touches.length !== 1) return;
+      const dy = startY - ev.touches[0].clientY;
+      const dx = Math.abs(ev.touches[0].clientX - startX);
+      if (dx > 20 && dx > dy) {
+        eligible = false;
+        resetFooter();
+        return;
+      }
+      if (dy > 8 && isNearBottom(24)) {
+        const p = Math.min(1, (dy - 8) / 88);
+        if (pullFooterRef.current) {
+          pullFooterRef.current.style.transform = `translateY(-${Math.round(p * 20)}px)`;
+        }
+        if (pullFillRef.current) {
+          pullFillRef.current.style.width = `${Math.round(p * 100)}%`;
+        }
+        if (p >= 1 && !armed) {
+          armed = true;
+          pullFooterRef.current?.classList.add('is-armed');
+          if (pullLabelRef.current) pullLabelRef.current.textContent = '松开打开原文';
+        } else if (p < 1 && armed) {
+          armed = false;
+          pullFooterRef.current?.classList.remove('is-armed');
+          if (pullLabelRef.current) pullLabelRef.current.textContent = '继续上拉，打开原文';
+        }
+      } else if (dy <= 0) {
+        resetFooter();
+      }
+    };
+
+    const finishPull = () => {
+      const shouldOpen = armed;
+      eligible = false;
+      resetFooter();
+      if (shouldOpen) {
+        handleOpenOriginal();
+      }
+    };
+
+    scroller.addEventListener('touchstart', onTouchStart, { passive: true });
+    scroller.addEventListener('touchmove', onTouchMove, { passive: true });
+    scroller.addEventListener('touchend', finishPull, { passive: true });
+    scroller.addEventListener('touchcancel', finishPull, { passive: true });
+    return () => {
+      scroller.removeEventListener('touchstart', onTouchStart);
+      scroller.removeEventListener('touchmove', onTouchMove);
+      scroller.removeEventListener('touchend', finishPull);
+      scroller.removeEventListener('touchcancel', finishPull);
+    };
+  }, [open, viewMode, detail?.url, handleOpenOriginal]);
 
   async function handleCopyUrl() {
     if (!detail?.url) return;
@@ -761,8 +870,10 @@ export function ArticleSheet({
 
   const hasTranslation = Boolean(trTitle) || Object.keys(trBlocks).length > 0;
   const isFloatingHeader = viewMode !== 'iframe';
-  const aiActive = Boolean(summaryText) || trLoading || trMode !== 'original';
-  const canWebShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const aiActive = Boolean(summaryText) || summaryStreaming || trLoading || trMode !== 'original';
+  const detailHost = detail?.url ? hostOf(detail.url) : '';
+  const trActive = viewMode !== 'iframe' && (trLoading || trMode !== 'original');
+  const summaryHighlighted = viewMode !== 'iframe' && !summaryExpanded && (Boolean(summaryText) || summaryStreaming);
 
   return (
     <aside className={`sheet article-sheet-shell ${open ? 'open' : ''}`} aria-hidden={!open} role="dialog" aria-label="文章详情">
@@ -775,72 +886,19 @@ export function ArticleSheet({
           <span>返回</span>
         </button>
 
-        <div className="view-switch" role="tablist" aria-label="阅读视图切换">
-          <button
-            type="button"
-            className={`view-switch-btn ${viewMode === 'feed' ? 'active' : ''}`}
-            disabled={!detail}
-            onClick={() => {
-              if (detail) saveEntryViewMode(detail.id, 'feed');
-              setViewMode('feed');
-            }}
-          >
-            Feed
-          </button>
-          <button
-            type="button"
-            className={`view-switch-btn ${viewMode === 'extracted' ? 'active' : ''}`}
-            disabled={!detail || extracting}
-            onClick={() => void handleSelectExtracted()}
-          >
-            {extracting ? '抽取中' : '全文'}
-          </button>
-          <button
-            type="button"
-            className={`view-switch-btn ${viewMode === 'iframe' ? 'active' : ''}`}
-            disabled={!detail}
-            onClick={() => {
-              if (detail) saveEntryViewMode(detail.id, 'iframe');
-              setViewMode('iframe');
-            }}
-          >
-            原页
-          </button>
-        </div>
-
-        <div className="article-bar-group">
-          <button
-            type="button"
-            className={`article-bar-group-btn ${aiActive ? 'is-purple' : ''}`}
-            disabled={!detail}
-            aria-label="AI 总结与翻译"
-            title="AI 总结与翻译"
-            onClick={() => setAiSheetOpen(true)}
-          >
-            <IconSparkles size={17} />
-          </button>
-          <button
-            type="button"
-            className={`article-bar-group-btn ${detail?.starred ? 'is-amber' : ''}`}
-            onClick={() => void handleToggleStar()}
-            disabled={!detail}
-            aria-pressed={detail?.starred}
-            aria-label={detail?.starred ? '取消星标' : '星标'}
-            title={detail?.starred ? '取消星标' : '星标'}
-          >
-            <IconStar size={17} fill={detail?.starred ? 'currentColor' : 'none'} />
-          </button>
-          <button
-            type="button"
-            className="article-bar-group-btn"
-            disabled={!detail}
-            aria-label="排版与操作"
-            title="排版与操作"
-            onClick={() => setPrefsSheetOpen(true)}
-          >
-            <IconType size={17} />
-          </button>
-        </div>
+        <button
+          type="button"
+          className={`icon-btn article-more-btn${aiActive ? ' is-purple' : ''}`}
+          disabled={!detail}
+          aria-label="文章菜单"
+          title="文章菜单"
+          onClick={() => {
+            if (summaryStreaming) setSummaryExpanded(true);
+            setHubSheetOpen(true);
+          }}
+        >
+          <IconMore size={19} />
+        </button>
       </header>
 
       {isFloatingHeader && detail && !loading && (
@@ -898,7 +956,15 @@ export function ArticleSheet({
 
               {detail.extraction_status === 'failed' && detail.extraction_error && (
                 <div className="warn-note">
-                  全文抽取失败：{detail.extraction_error}（已回退为 Feed 原文，可切「原页」浏览）
+                  <span>全文抽取失败：{detail.extraction_error}（已回退为 Feed 原文，可切「原页」浏览）</span>
+                  <button
+                    type="button"
+                    className="warn-retry-btn"
+                    disabled={extracting}
+                    onClick={() => void handleForceExtract()}
+                  >
+                    {extracting ? '抽取中' : '重试抽取'}
+                  </button>
                 </div>
               )}
 
@@ -906,9 +972,30 @@ export function ArticleSheet({
                 ref={contentRef}
                 className="article-content"
                 dangerouslySetInnerHTML={{
-                  __html: renderedHtml || '<p class="meta-muted">（该条没有正文，请点击顶部「全文」或「原页」）</p>'
+                  __html: renderedHtml || '<p class="meta-muted">（该条没有正文，请点击右上角「•••」切「全文」或「原页」）</p>'
                 }}
               />
+
+              {detail.url && (
+                <button
+                  ref={pullFooterRef}
+                  type="button"
+                  className="pull-open-footer"
+                  onClick={handleOpenOriginal}
+                >
+                  <span className="pull-open-head">
+                    <span className="pull-open-arrow"><IconArrowUp size={15} /></span>
+                    <span ref={pullLabelRef}>继续上拉，打开原文</span>
+                  </span>
+                  <span className="pull-open-track">
+                    <div ref={pullFillRef} className="pull-open-fill" />
+                  </span>
+                  <span className="pull-open-host">
+                    <IconGlobe size={13} />
+                    <span>{detailHost || '原文网页'}</span>
+                  </span>
+                </button>
+              )}
             </article>
           )}
         </div>
@@ -939,55 +1026,181 @@ export function ArticleSheet({
         </div>
       )}
 
-      {aiSheetOpen && detail && (
+      {hubSheetOpen && detail && (
         <div
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="AI 总结与翻译"
+          aria-label="文章菜单"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setAiSheetOpen(false);
+            if (e.target === e.currentTarget) setHubSheetOpen(false);
           }}
         >
-          <div className="modal-sheet">
-            <div className="modal-header">
-              <span style={{ width: 30 }} aria-hidden="true" />
-              <h3>AI 总结与翻译</h3>
+          <div className="modal-sheet reader-bento-sheet">
+            <div className="bento-sheet-header">
+              <div className="bento-sheet-title-group">
+                <span className="bento-sheet-feed">{detail.feed_title || '文章'}</span>
+                {detailHost && <span className="bento-sheet-host">{detailHost}</span>}
+              </div>
               <button
                 type="button"
                 className="modal-close-btn"
                 aria-label="关闭"
-                onClick={() => setAiSheetOpen(false)}
+                onClick={() => setHubSheetOpen(false)}
               >
                 <IconX size={16} />
               </button>
             </div>
-            <div className="modal-body">
-              <section className="ios-section">
-                <div className="ios-section-header">双语阅读</div>
-                <div className="ios-group-card">
-                  <div className="ios-row is-static">
-                    <div className="ios-row-main">
-                      <div className="ios-row-title">显示模式</div>
-                      <div className="ios-row-sub">
-                        {trLoading
-                          ? `正在翻译 ${trProgress ? `${trProgress.done} / ${trProgress.total}` : '准备中…'}`
-                          : hasTranslation
-                            ? `已缓存 ${Object.keys(trBlocks).length} 段译文，切换瞬时生效`
-                            : '切换双语或译文后将流式回填正文'}
-                      </div>
-                    </div>
-                    <div className="tr-switch tr-switch-inline" role="group" aria-label="译文显示模式">
+
+            <div className="bento-sheet-body">
+              {/* Row 1: 4 x (1x1) action tiles */}
+              <div className="bento-actions-grid">
+                <button
+                  type="button"
+                  className={`bento-tile${detail.starred ? ' is-amber' : ''}`}
+                  aria-pressed={detail.starred}
+                  onClick={() => void handleToggleStar()}
+                >
+                  <IconStar size={18} fill={detail.starred ? 'currentColor' : 'none'} />
+                  <span>{detail.starred ? '已星标' : '星标'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`bento-tile${!detail.read ? ' is-orange' : ''}`}
+                  onClick={() => void handleToggleRead()}
+                >
+                  <IconCheckCheck size={18} />
+                  <span>{detail.read ? '标未读' : '标已读'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="bento-tile"
+                  onClick={() => {
+                    setHubSheetOpen(false);
+                    void handleShare();
+                  }}
+                >
+                  <IconShare size={18} />
+                  <span>分享</span>
+                </button>
+                <button
+                  type="button"
+                  className="bento-tile"
+                  onClick={() => {
+                    setHubSheetOpen(false);
+                    void handleCopyUrl();
+                  }}
+                >
+                  <IconLink size={18} />
+                  <span>复制链接</span>
+                </button>
+              </div>
+
+              {/* Row 2: Symmetric twin 3-option mode tiles */}
+              <div className="bento-modes-grid">
+                <div className="bento-mode-tile">
+                  <div className="bento-tile-head">
+                    <span className="bento-tile-label is-orange">
+                      <IconFileText size={14} />
+                      <span>阅读模式</span>
+                    </span>
+                    <button
+                      type="button"
+                      className={`bento-pin-btn${rememberFeedDefault ? ' is-active' : ''}`}
+                      aria-pressed={rememberFeedDefault}
+                      aria-label="记住此订阅源默认视图"
+                      title={rememberFeedDefault ? '取消记住此源默认' : '记住此源默认'}
+                      onClick={() => {
+                        const next = !rememberFeedDefault;
+                        setRememberFeedDefault(next);
+                        saveFeedViewMode(detail.feed_id, next ? viewMode : null);
+                        onToast(next ? '已设为该订阅源默认视图' : '已取消该订阅源默认视图');
+                      }}
+                    >
+                      <IconPin size={13} fill={rememberFeedDefault ? 'currentColor' : 'none'} />
+                    </button>
+                  </div>
+                  <div className="bento-seg" role="tablist" aria-label="阅读模式切换">
+                    <button
+                      type="button"
+                      className={`bento-seg-btn is-orange${viewMode === 'feed' ? ' active' : ''}`}
+                      onClick={() => {
+                        saveEntryViewMode(detail.id, 'feed');
+                        if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'feed');
+                        setViewMode('feed');
+                      }}
+                    >
+                      Feed
+                    </button>
+                    <button
+                      type="button"
+                      className={`bento-seg-btn is-orange${viewMode === 'extracted' ? ' active' : ''}`}
+                      disabled={extracting}
+                      onClick={() => void handleSelectExtracted()}
+                    >
+                      {extracting ? '抽取中' : '全文'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`bento-seg-btn is-orange${viewMode === 'iframe' ? ' active' : ''}`}
+                      disabled={!detail.url}
+                      onClick={() => {
+                        saveEntryViewMode(detail.id, 'iframe');
+                        if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'iframe');
+                        setViewMode('iframe');
+                      }}
+                    >
+                      原页
+                    </button>
+                  </div>
+                </div>
+
+                <div className={`bento-mode-tile${trActive ? ' is-blue' : ''}${viewMode === 'iframe' ? ' is-muted' : ''}`}>
+                  <div className="bento-tile-head">
+                    <span className={`bento-tile-label${viewMode === 'iframe' ? ' is-muted' : trActive ? ' is-blue' : ''}`}>
+                      <IconLayers size={14} />
+                      <span>双语阅读</span>
+                    </span>
+                    {trLoading ? (
+                      <button
+                        type="button"
+                        className="bento-icon-btn is-tiny is-danger"
+                        aria-label="停止翻译"
+                        title="停止翻译"
+                        onClick={() => {
+                          trAbortRef.current?.abort();
+                          trAbortRef.current = null;
+                          setTrLoading(false);
+                          setTrProgress(null);
+                        }}
+                      >
+                        <IconX size={12} />
+                      </button>
+                    ) : viewMode !== 'iframe' && hasTranslation ? (
+                      <button
+                        type="button"
+                        className={`bento-icon-btn is-tiny${trActive ? ' is-blue' : ' is-muted'}`}
+                        aria-label="重新翻译全文"
+                        title="重新翻译全文"
+                        onClick={() => {
+                          if (trMode === 'original') setTrMode(defaultTranslateDisplay);
+                          void runTranslate(true);
+                        }}
+                      >
+                        <IconRefresh size={12} />
+                      </button>
+                    ) : null}
+                  </div>
+                  {viewMode === 'iframe' ? (
+                    <div className="bento-seg-placeholder">原页暂不支持</div>
+                  ) : (
+                    <div className="bento-seg" role="group" aria-label="译文显示模式">
                       {(['original', 'bilingual', 'translated'] as AiTranslateMode[]).map((m) => (
                         <button
                           key={m}
                           type="button"
-                          className={`tr-switch-btn ${trMode === m ? 'active' : ''}`}
+                          className={`bento-seg-btn is-blue${trMode === m ? ' active' : ''}`}
                           onClick={() => {
-                            if (viewMode === 'iframe') {
-                              onToast('原页模式不支持翻译，请切回 Feed 或全文');
-                              return;
-                            }
                             if (m === 'original') {
                               setTrMode('original');
                               return;
@@ -1002,270 +1215,157 @@ export function ArticleSheet({
                         </button>
                       ))}
                     </div>
-                  </div>
-                  {trLoading && (
-                    <button
-                      type="button"
-                      className="ios-row ios-row-btn is-danger is-centered"
-                      onClick={() => {
-                        trAbortRef.current?.abort();
-                        trAbortRef.current = null;
-                        setTrLoading(false);
-                        setTrProgress(null);
-                      }}
-                    >
-                      停止翻译
-                    </button>
                   )}
-                  {hasTranslation && !trLoading && (
-                    <button
-                      type="button"
-                      className="ios-row ios-row-btn is-accent is-centered"
-                      onClick={() => {
-                        if (viewMode === 'iframe') {
-                          onToast('原页模式不支持翻译，请切回 Feed 或全文');
-                          return;
-                        }
-                        if (trMode === 'original') setTrMode(defaultTranslateDisplay);
-                        void runTranslate(true);
-                      }}
-                    >
-                      重新翻译全文
-                    </button>
+                  {trLoading && trProgress && (
+                    <div className="bento-tile-sub">
+                      正在翻译 {trProgress.done}/{trProgress.total}
+                    </div>
                   )}
                 </div>
-              </section>
+              </div>
 
-              <section className="ios-section">
-                <div className="ios-section-header">AI 文章总结</div>
-                <div className="ios-group-card">
-                  {!summaryText && !summaryStreaming && !summaryError ? (
-                    <div className="sheet-section-pad">
-                      <p className="ios-row-sub" style={{ whiteSpace: 'normal', margin: 0 }}>
-                        点击生成当前文章的结构化中文总结，结果会缓存在服务端。
-                      </p>
-                      <button
-                        type="button"
-                        className="btn btn-accent"
-                        style={{ width: '100%' }}
-                        onClick={() => {
-                          if (viewMode === 'iframe') {
-                            onToast('原页模式不支持 AI 总结，请切回 Feed 或全文');
-                            return;
-                          }
-                          void runSummary(false);
-                        }}
-                      >
-                        生成 AI 总结
-                      </button>
+              {/* Row 3: Full-width expandable AI Summary tile */}
+              <div className={`bento-summary-tile${summaryHighlighted ? ' is-purple' : ''}`}>
+                {viewMode === 'iframe' ? (
+                  <div className="bento-summary-row">
+                    <div className="bento-summary-head-left">
+                      <IconSparkles size={15} />
+                      <span className="bento-summary-sub">原页模式暂不支持 AI 总结</span>
                     </div>
-                  ) : (
-                    <>
-                      <div className="ai-summary-card-bare">
-                        <div className="sheet-pill-row">
-                          {summaryStreaming && (
-                            <span className="label-pill is-purple">流式生成中…</span>
-                          )}
-                          {!summaryStreaming && summary?.model && (
-                            <span className="label-pill is-purple">{summary.model}</span>
-                          )}
-                          {!summaryStreaming && summary?.cached && (
-                            <span className="label-pill">已缓存</span>
-                          )}
+                    <button
+                      type="button"
+                      className="bento-pill-btn is-blue"
+                      onClick={() => void handleSelectExtracted()}
+                    >
+                      切回全文
+                    </button>
+                  </div>
+                ) : !summaryExpanded ? (
+                  <div className="bento-summary-row">
+                    <div className="bento-summary-head-left">
+                      <IconSparkles size={16} />
+                      <div style={{ minWidth: 0 }}>
+                        <div className="bento-summary-title">AI 总结</div>
+                        <div className="bento-summary-sub">
+                          {summaryStreaming
+                            ? '流式生成中…'
+                            : summaryText
+                              ? '已生成，点击展开'
+                              : '生成结构化中文要点'}
                         </div>
-                        {summaryError && (
-                          <div className="ai-summary-error" style={{ marginTop: 0 }}>
-                            <span>{summaryError}</span>
-                          </div>
-                        )}
-                        {summaryText && <SummaryMarkdown text={summaryText} />}
-                        {summaryStreaming && summaryText && <span className="ai-cursor" aria-hidden="true" />}
                       </div>
-                      {!summaryStreaming && summaryError && summaryError.includes('尚未配置') && onOpenAiSettings && (
-                        <button
-                          type="button"
-                          className="ios-row ios-row-btn is-accent is-centered"
-                          onClick={() => {
-                            setAiSheetOpen(false);
-                            onOpenAiSettings();
-                          }}
-                        >
-                          前往配置 AI
-                        </button>
-                      )}
-                      {summaryText && !summaryStreaming && (
-                        <>
+                    </div>
+                    <button
+                      type="button"
+                      className="bento-pill-btn is-purple"
+                      onClick={() => {
+                        setSummaryExpanded(true);
+                        if (!summaryText && !summaryStreaming) {
+                          void runSummary(false);
+                        }
+                      }}
+                    >
+                      {summaryText || summaryStreaming ? '展开' : '生成总结'}
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="bento-summary-row">
+                      <div className="bento-summary-head-left">
+                        <IconSparkles size={15} />
+                        <span className="bento-summary-title">AI 总结</span>
+                        {summaryStreaming && <span className="label-pill is-purple">生成中</span>}
+                        {!summaryStreaming && summary?.model && (
+                          <span className="label-pill is-purple">{summary.model}</span>
+                        )}
+                      </div>
+                      <div className="bento-summary-actions">
+                        {summaryStreaming ? (
                           <button
                             type="button"
-                            className="ios-row ios-row-btn is-accent is-centered"
-                            onClick={async () => {
-                              if (navigator.clipboard) {
-                                await navigator.clipboard.writeText(summaryText);
-                                onToast('已复制总结');
-                              }
+                            className="bento-icon-btn is-danger"
+                            aria-label="停止生成"
+                            title="停止生成"
+                            onClick={() => {
+                              summaryAbortRef.current?.abort();
+                              summaryAbortRef.current = null;
+                              setSummaryStreaming(false);
                             }}
                           >
-                            复制总结内容
+                            <IconX size={14} />
                           </button>
-                          <button
-                            type="button"
-                            className="ios-row ios-row-btn is-centered"
-                            onClick={() => void runSummary(true)}
-                          >
-                            重新生成总结
-                          </button>
-                        </>
-                      )}
-                      {!summaryStreaming && summaryError && !summaryText && (
+                        ) : summaryText ? (
+                          <>
+                            <button
+                              type="button"
+                              className="bento-icon-btn"
+                              aria-label="复制总结"
+                              title="复制总结"
+                              onClick={async () => {
+                                if (navigator.clipboard) {
+                                  await navigator.clipboard.writeText(summaryText);
+                                  onToast('已复制总结');
+                                }
+                              }}
+                            >
+                              <IconCopy size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="bento-icon-btn"
+                              aria-label="重新生成总结"
+                              title="重新生成总结"
+                              onClick={() => void runSummary(true)}
+                            >
+                              <IconRefresh size={13} />
+                            </button>
+                          </>
+                        ) : null}
                         <button
                           type="button"
-                          className="ios-row ios-row-btn is-accent is-centered"
+                          className="bento-icon-btn is-muted"
+                          aria-label="收起总结"
+                          title="收起总结"
+                          onClick={() => setSummaryExpanded(false)}
+                        >
+                          <IconChevronUp size={14} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {summaryError && (
+                      <div className="ai-summary-error" style={{ marginTop: 0 }}>
+                        <span>{summaryError}</span>
+                      </div>
+                    )}
+                    {!summaryStreaming && summaryError && (
+                      <div className="bento-summary-actions">
+                        {summaryError.includes('尚未配置') && onOpenAiSettings && (
+                          <button
+                            type="button"
+                            className="bento-pill-btn is-purple"
+                            onClick={() => {
+                              setHubSheetOpen(false);
+                              onOpenAiSettings();
+                            }}
+                          >
+                            前往配置 AI
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="bento-pill-btn"
                           onClick={() => void runSummary(true)}
                         >
-                          重试生成总结
+                          重试
                         </button>
-                      )}
-                    </>
-                  )}
-                </div>
-              </section>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {prefsSheetOpen && detail && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="排版与操作"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setPrefsSheetOpen(false);
-          }}
-        >
-          <div className="modal-sheet">
-            <div className="modal-header">
-              <span style={{ width: 30 }} aria-hidden="true" />
-              <h3>排版与操作</h3>
-              <button
-                type="button"
-                className="modal-close-btn"
-                aria-label="关闭"
-                onClick={() => setPrefsSheetOpen(false)}
-              >
-                <IconX size={16} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <section className="ios-section">
-                <div className="ios-section-header">阅读排版</div>
-                <div className="ios-group-card">
-                  <div className="ios-row is-static">
-                    <div className="ios-row-main">
-                      <div className="ios-row-title">主题</div>
-                    </div>
-                    <select
-                      className="ios-select"
-                      value={prefs.theme}
-                      onChange={(e) => onChangePrefs({ theme: e.target.value as ReaderTheme })}
-                    >
-                      <option value="system">跟随系统</option>
-                      <option value="light">浅色</option>
-                      <option value="dark">深色</option>
-                    </select>
-                  </div>
-                  <div className="ios-row is-static">
-                    <div className="ios-row-main">
-                      <div className="ios-row-title">正文字号</div>
-                    </div>
-                    <select
-                      className="ios-select"
-                      value={prefs.fontSize}
-                      onChange={(e) => onChangePrefs({ fontSize: Number(e.target.value) as ReaderFontSize })}
-                    >
-                      <option value={14}>14 px</option>
-                      <option value={16}>16 px</option>
-                      <option value={18}>18 px</option>
-                      <option value={20}>20 px</option>
-                    </select>
-                  </div>
-                  <div className="ios-row is-static">
-                    <div className="ios-row-main">
-                      <div className="ios-row-title">正文行距</div>
-                    </div>
-                    <select
-                      className="ios-select"
-                      value={prefs.lineHeight}
-                      onChange={(e) => onChangePrefs({ lineHeight: e.target.value as ReaderLineHeight })}
-                    >
-                      <option value="compact">紧凑</option>
-                      <option value="normal">舒适</option>
-                      <option value="relaxed">宽松</option>
-                    </select>
-                  </div>
-                </div>
-              </section>
-
-              <section className="ios-section">
-                <div className="ios-section-header">文章操作</div>
-                <div className="ios-group-card">
-                  <button
-                    type="button"
-                    className="ios-row ios-row-btn is-accent is-centered"
-                    disabled={extracting}
-                    onClick={() => void handleForceExtract()}
-                  >
-                    {extracting ? '正在抽取全文…' : '重新抽取全文'}
-                  </button>
-                  <button
-                    type="button"
-                    className="ios-row ios-row-btn is-centered"
-                    onClick={() => {
-                      setPrefsSheetOpen(false);
-                      void handleToggleRead();
-                    }}
-                  >
-                    {detail.read ? '标为未读' : '标为已读'}
-                  </button>
-                  {detail.url && (
-                    <a
-                      href={detail.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="ios-row ios-row-btn is-centered"
-                      style={{ textDecoration: 'none' }}
-                      onClick={() => setPrefsSheetOpen(false)}
-                    >
-                      在浏览器打开原文
-                    </a>
-                  )}
-                  {canWebShare && detail.url && (
-                    <button
-                      type="button"
-                      className="ios-row ios-row-btn is-centered"
-                      onClick={() => {
-                        setPrefsSheetOpen(false);
-                        void handleShare();
-                      }}
-                    >
-                      分享链接
-                    </button>
-                  )}
-                  {detail.url && (
-                    <button
-                      type="button"
-                      className="ios-row ios-row-btn is-centered"
-                      onClick={() => {
-                        setPrefsSheetOpen(false);
-                        void handleCopyUrl();
-                      }}
-                    >
-                      复制原文链接
-                    </button>
-                  )}
-                </div>
-              </section>
+                      </div>
+                    )}
+                    {summaryText && <SummaryMarkdown text={summaryText} />}
+                    {summaryStreaming && summaryText && <span className="ai-cursor" aria-hidden="true" />}
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </div>

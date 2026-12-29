@@ -70,7 +70,21 @@ object ArticleHtmlBuilder {
             }.orEmpty()
 
         val extractWarnHtml = if (entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank()) {
-            "<div class=\"warn-note\">全文抽取失败：${escapeHtml(entry.extractionError)}（已回退为 Feed 原文，可切「原页」浏览）</div>"
+            "<div class=\"warn-note\"><span>全文抽取失败：${escapeHtml(entry.extractionError)}（已回退为 Feed 原文，可切「原页」浏览）</span><button type=\"button\" class=\"warn-retry-btn\" id=\"warn-retry-btn\">重试抽取</button></div>"
+        } else {
+            ""
+        }
+
+        val safeHost = escapeHtml(RssFormatters.hostOf(entry.url).ifBlank { "原文网页" })
+        val pullOpenFooterHtml = if (entry.url.isNotBlank()) {
+            """<div class="pull-open-footer" id="pull-open-footer" role="button" tabindex="0">
+<div class="pull-open-head">
+  <span class="pull-open-arrow" id="pull-open-arrow">↑</span>
+  <span class="pull-open-label" id="pull-open-label">继续上拉，内置浏览器打开原文</span>
+</div>
+<div class="pull-open-track"><div class="pull-open-fill" id="pull-open-fill"></div></div>
+<div class="pull-open-host">$safeHost</div>
+</div>"""
         } else {
             ""
         }
@@ -283,6 +297,10 @@ body[data-tr-mode="translated"] .tr-text {
   line-height: 1.45;
 }
 .warn-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin: 0 0 14px 0;
   padding: 9px 12px;
   border-radius: 10px;
@@ -290,6 +308,71 @@ body[data-tr-mode="translated"] .tr-text {
   color: ${if (isDark) "#FF9F0A" else "#B45309"};
   font-size: 13px;
   line-height: 1.45;
+}
+.warn-retry-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--accent);
+  color: #FFFFFF;
+  flex-shrink: 0;
+}
+.pull-open-footer {
+  margin: 28px 0 0 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px dashed var(--border);
+  background: var(--quote-bg);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transition: transform 0.16s ease-out, border-color 0.15s ease, background-color 0.15s ease;
+}
+.pull-open-footer.is-armed {
+  border-color: var(--accent);
+  background: ${if (isDark) "rgba(255,159,10,0.18)" else "rgba(230,119,0,0.12)"};
+}
+.pull-open-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.pull-open-footer.is-armed .pull-open-head {
+  color: var(--accent);
+}
+.pull-open-arrow {
+  display: inline-block;
+  color: var(--muted);
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+.pull-open-footer.is-armed .pull-open-arrow {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+.pull-open-track {
+  width: 144px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.pull-open-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.pull-open-host {
+  font-size: 12px;
+  color: var(--muted);
 }
 </style>
 </head>
@@ -300,6 +383,7 @@ body[data-tr-mode="translated"] .tr-text {
 $ruleHitHtml
 $extractWarnHtml
 <article class="article-body" id="content">${processedBody.ifBlank { "<p class=\"empty-hint\">当前内容为空，可切换「全文」或「原页」查看。</p>" }}</article>
+$pullOpenFooterHtml
 <script>
 (function() {
   var bridge = window.RssBridge;
@@ -688,6 +772,99 @@ $extractWarnHtml
     } catch (e) {}
   }
   setTimeout(function() { scheduleReport(true); }, 180);
+
+  // Inline retry button on extraction failure banner
+  var retryBtn = document.getElementById('warn-retry-btn');
+  if (retryBtn) {
+    retryBtn.addEventListener('click', function() {
+      if (bridge && typeof bridge.onRetryExtract === 'function') {
+        try { bridge.onRetryExtract(); } catch (e) {}
+      }
+    });
+  }
+
+  // Inoreader-style pull-up at bottom of article to open original page in Custom Tabs
+  var pullFooter = document.getElementById('pull-open-footer');
+  var pullLabel = document.getElementById('pull-open-label');
+  var pullFill = document.getElementById('pull-open-fill');
+  var pullStartY = 0;
+  var pullStartX = 0;
+  var pullEligible = false;
+  var pullArmed = false;
+  function resetPullFooter() {
+    pullArmed = false;
+    if (pullFooter) {
+      pullFooter.classList.remove('is-armed');
+      pullFooter.style.transform = '';
+    }
+    if (pullFill) pullFill.style.width = '0%';
+    if (pullLabel) pullLabel.textContent = '继续上拉，内置浏览器打开原文';
+  }
+  function isNearBottom(slackPx) {
+    var y = window.scrollY || document.documentElement.scrollTop || 0;
+    var docEl = document.documentElement;
+    var bodyEl = document.body;
+    var scrollH = Math.max(docEl ? (docEl.scrollHeight || 0) : 0, bodyEl ? (bodyEl.scrollHeight || 0) : 0);
+    var vh = window.innerHeight || (docEl ? docEl.clientHeight : 0) || 1;
+    var maxScroll = Math.max(0, scrollH - vh);
+    return maxScroll <= slackPx || (y + vh) >= (scrollH - slackPx);
+  }
+  if (pullFooter) {
+    pullFooter.addEventListener('click', function() {
+      if (bridge && typeof bridge.onPullOpenOriginal === 'function') {
+        try { bridge.onPullOpenOriginal(); } catch (e) {}
+      }
+    });
+    document.addEventListener('touchstart', function(ev) {
+      if (!ev.touches || ev.touches.length !== 1) {
+        pullEligible = false;
+        return;
+      }
+      pullStartY = ev.touches[0].clientY;
+      pullStartX = ev.touches[0].clientX;
+      pullEligible = isNearBottom(16);
+    }, { passive: true });
+    document.addEventListener('touchmove', function(ev) {
+      if (!pullEligible || !ev.touches || ev.touches.length !== 1) return;
+      var t = ev.touches[0];
+      var dy = pullStartY - t.clientY;
+      var dx = Math.abs(t.clientX - pullStartX);
+      if (dx > 20 && dx > dy) {
+        pullEligible = false;
+        resetPullFooter();
+        return;
+      }
+      if (dy > 8 && isNearBottom(24)) {
+        var p = Math.min(1, (dy - 8) / 88);
+        pullFooter.style.transform = 'translateY(-' + Math.round(p * 22) + 'px)';
+        if (pullFill) pullFill.style.width = Math.round(p * 100) + '%';
+        if (p >= 1 && !pullArmed) {
+          pullArmed = true;
+          pullFooter.classList.add('is-armed');
+          if (pullLabel) pullLabel.textContent = '松开在内置浏览器打开';
+          if (bridge && typeof bridge.onPullOpenHaptic === 'function') {
+            try { bridge.onPullOpenHaptic(); } catch (e) {}
+          }
+        } else if (p < 1 && pullArmed) {
+          pullArmed = false;
+          pullFooter.classList.remove('is-armed');
+          if (pullLabel) pullLabel.textContent = '继续上拉，内置浏览器打开原文';
+        }
+      } else if (dy <= 0) {
+        resetPullFooter();
+      }
+    }, { passive: true });
+    function finishPull() {
+      var wasArmed = pullArmed;
+      pullEligible = false;
+      resetPullFooter();
+      if (wasArmed && bridge && typeof bridge.onPullOpenOriginal === 'function') {
+        try { bridge.onPullOpenOriginal(); } catch (e) {}
+      }
+    }
+    document.addEventListener('touchend', finishPull, { passive: true });
+    document.addEventListener('touchcancel', finishPull, { passive: true });
+  }
 
   // Horizontal swipe navigation between articles, ignoring edges and scrollable blocks.
   var swStartX = 0, swStartY = 0, swStartTime = 0, swActive = false;
