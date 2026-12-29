@@ -28,6 +28,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -77,6 +78,7 @@ import cn.coppea.rssreader.core.theme.softNeutralTint
 import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
+import cn.coppea.rssreader.core.ui.MochiCompactSurface
 import cn.coppea.rssreader.core.ui.MochiPill
 import cn.coppea.rssreader.core.ui.rememberCustomTabsWarmup
 import coil.ImageLoader
@@ -94,7 +96,6 @@ import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetHeader
-import ui.feice.mochi.basic.MochiSurface
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
@@ -853,10 +854,11 @@ fun ArticleScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (prevId != null) {
-                    MochiSurface(
+                    MochiCompactSurface(
                         shape = MochiCapsule,
                         color = if (isDark) Color(0xCC1C1C1E) else Color(0xE6FFFFFF),
                         contentColor = cs.onSurface,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
                         onClick = {
                             hideChrome = false
                             scrollAccumDyDp = 0f
@@ -865,7 +867,6 @@ fun ArticleScreen(
                         },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -875,10 +876,11 @@ fun ArticleScreen(
                     }
                 }
                 if (nextId != null) {
-                    MochiSurface(
+                    MochiCompactSurface(
                         shape = MochiCapsule,
                         color = if (isDark) Color(0xCC1C1C1E) else Color(0xE6FFFFFF),
                         contentColor = cs.onSurface,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
                         onClick = {
                             hideChrome = false
                             scrollAccumDyDp = 0f
@@ -887,7 +889,6 @@ fun ArticleScreen(
                         },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1048,7 +1049,7 @@ fun ArticleScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                MochiSurface(
+                                MochiCompactSurface(
                                     shape = MochiCapsule,
                                     color = if (rememberFeedDefault) softTint(green) else softNeutralTint(),
                                     contentColor = if (rememberFeedDefault) green else cs.onSurfaceVariant,
@@ -1062,16 +1063,16 @@ fun ArticleScreen(
                                             if (next) "已设为该订阅源默认视图" else "已取消该订阅源默认视图",
                                         )
                                     },
-                                    modifier = Modifier.semantics { contentDescription = "记住此订阅源默认视图" },
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .semantics { contentDescription = "记住此订阅源默认视图" },
                                 ) {
-                                    Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
-                                        SafeLucideIcon(
-                                            iconName = "pin",
-                                            fallbackIconName = "bookmark",
-                                            size = 13.dp,
-                                            tint = if (rememberFeedDefault) green else cs.onSurfaceVariant,
-                                        )
-                                    }
+                                    SafeLucideIcon(
+                                        iconName = "pin",
+                                        fallbackIconName = "bookmark",
+                                        size = 13.dp,
+                                        tint = if (rememberFeedDefault) green else cs.onSurfaceVariant,
+                                    )
                                 }
                             }
 
@@ -1137,7 +1138,7 @@ fun ArticleScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         MochiActivityIndicator(size = 13.dp, color = blue)
-                                        MochiSurface(
+                                        MochiCompactSurface(
                                             shape = MochiCapsule,
                                             color = softNeutralTint(),
                                             contentColor = cs.error,
@@ -1146,15 +1147,15 @@ fun ArticleScreen(
                                                 translateJob = null
                                                 translating = false
                                             },
-                                            modifier = Modifier.semantics { contentDescription = "停止翻译" },
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .semantics { contentDescription = "停止翻译" },
                                         ) {
-                                            Box(modifier = Modifier.padding(4.dp)) {
-                                                MochiLucideIcon("x", size = 12.dp, tint = cs.error)
-                                            }
+                                            MochiLucideIcon("x", size = 12.dp, tint = cs.error)
                                         }
                                     }
                                 } else if (mode != 2 && translatedBlocks.isNotEmpty()) {
-                                    MochiSurface(
+                                    MochiCompactSurface(
                                         shape = MochiCapsule,
                                         color = softNeutralTint(),
                                         contentColor = if (trActive) blue else cs.onSurfaceVariant,
@@ -1164,16 +1165,16 @@ fun ArticleScreen(
                                                 force = true,
                                             )
                                         },
-                                        modifier = Modifier.semantics { contentDescription = "重新翻译全文" },
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .semantics { contentDescription = "重新翻译全文" },
                                     ) {
-                                        Box(modifier = Modifier.padding(4.dp)) {
-                                            SafeLucideIcon(
-                                                iconName = "refresh-cw",
-                                                fallbackIconName = "layers",
-                                                size = 12.dp,
-                                                tint = if (trActive) blue else cs.onSurfaceVariant,
-                                            )
-                                        }
+                                        SafeLucideIcon(
+                                            iconName = "refresh-cw",
+                                            fallbackIconName = "layers",
+                                            size = 12.dp,
+                                            tint = if (trActive) blue else cs.onSurfaceVariant,
+                                        )
                                     }
                                 }
                             }
@@ -1261,10 +1262,11 @@ fun ArticleScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            MochiSurface(
+                            MochiCompactSurface(
                                 shape = MochiCapsule,
                                 color = softTint(blue),
                                 contentColor = blue,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 onClick = {
                                     mode = 1
                                     store.setEntryViewMode(activeEntryId, 1)
@@ -1277,7 +1279,6 @@ fun ArticleScreen(
                                     text = "切回全文",
                                     style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
                                     color = blue,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 )
                             }
                         }
@@ -1312,10 +1313,11 @@ fun ArticleScreen(
                                     )
                                 }
                             }
-                            MochiSurface(
+                            MochiCompactSurface(
                                 shape = MochiCapsule,
                                 color = softTint(purple),
                                 contentColor = purple,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 onClick = {
                                     summaryExpanded = true
                                     if (summaryText.isBlank() && !summaryLoading) {
@@ -1327,7 +1329,6 @@ fun ArticleScreen(
                                     text = if (summaryText.isNotBlank() || summaryLoading) "展开" else "生成总结",
                                     style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
                                     color = purple,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
                             }
                         }
@@ -1363,7 +1364,7 @@ fun ArticleScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     if (summaryLoading) {
-                                        MochiSurface(
+                                        MochiCompactSurface(
                                             shape = MochiCapsule,
                                             color = softNeutralTint(),
                                             contentColor = cs.error,
@@ -1372,14 +1373,14 @@ fun ArticleScreen(
                                                 summaryJob = null
                                                 summaryLoading = false
                                             },
-                                            modifier = Modifier.semantics { contentDescription = "停止生成" },
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .semantics { contentDescription = "停止生成" },
                                         ) {
-                                            Box(modifier = Modifier.padding(6.dp)) {
-                                                MochiLucideIcon("x", size = 14.dp, tint = cs.error)
-                                            }
+                                            MochiLucideIcon("x", size = 14.dp, tint = cs.error)
                                         }
                                     } else if (summaryText.isNotBlank()) {
-                                        MochiSurface(
+                                        MochiCompactSurface(
                                             shape = MochiCapsule,
                                             color = softNeutralTint(),
                                             contentColor = cs.onSurface,
@@ -1387,34 +1388,34 @@ fun ArticleScreen(
                                                 clipboardHelper.copy("rss_summary", summaryText)
                                                 toast.show("已复制总结")
                                             },
-                                            modifier = Modifier.semantics { contentDescription = "复制总结" },
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .semantics { contentDescription = "复制总结" },
                                         ) {
-                                            Box(modifier = Modifier.padding(6.dp)) {
-                                                SafeLucideIcon("copy", "layers", size = 14.dp, tint = cs.onSurface)
-                                            }
+                                            SafeLucideIcon("copy", "layers", size = 14.dp, tint = cs.onSurface)
                                         }
-                                        MochiSurface(
+                                        MochiCompactSurface(
                                             shape = MochiCapsule,
                                             color = softNeutralTint(),
                                             contentColor = cs.onSurface,
                                             onClick = { startSummary(force = true) },
-                                            modifier = Modifier.semantics { contentDescription = "重新生成总结" },
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .semantics { contentDescription = "重新生成总结" },
                                         ) {
-                                            Box(modifier = Modifier.padding(6.dp)) {
-                                                SafeLucideIcon("refresh-cw", "sparkles", size = 14.dp, tint = cs.onSurface)
-                                            }
+                                            SafeLucideIcon("refresh-cw", "sparkles", size = 14.dp, tint = cs.onSurface)
                                         }
                                     }
-                                    MochiSurface(
+                                    MochiCompactSurface(
                                         shape = MochiCapsule,
                                         color = softNeutralTint(),
                                         contentColor = cs.onSurfaceVariant,
                                         onClick = { summaryExpanded = false },
-                                        modifier = Modifier.semantics { contentDescription = "收起总结" },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .semantics { contentDescription = "收起总结" },
                                     ) {
-                                        Box(modifier = Modifier.padding(6.dp)) {
-                                            SafeLucideIcon("chevron-up", "chevron-down", size = 14.dp, tint = cs.onSurfaceVariant)
-                                        }
+                                        SafeLucideIcon("chevron-up", "chevron-down", size = 14.dp, tint = cs.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -1425,12 +1426,16 @@ fun ArticleScreen(
                                     style = MochiTheme.textStyles.footnote,
                                     color = cs.error,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     if (!summaryLoading && summaryError!!.contains("尚未配置")) {
-                                        MochiSurface(
+                                        MochiCompactSurface(
                                             shape = MochiCapsule,
                                             color = softTint(purple),
                                             contentColor = purple,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                             onClick = {
                                                 readerHubSheet.hide()
                                                 onOpenAiSettings()
@@ -1440,22 +1445,21 @@ fun ArticleScreen(
                                                 text = "前往配置 AI",
                                                 style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
                                                 color = purple,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                             )
                                         }
                                     }
                                     if (!summaryLoading) {
-                                        MochiSurface(
+                                        MochiCompactSurface(
                                             shape = MochiCapsule,
                                             color = softNeutralTint(),
                                             contentColor = cs.onSurface,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                             onClick = { startSummary(force = true) },
                                         ) {
                                             Text(
                                                 text = "重试",
                                                 style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
                                                 color = cs.onSurface,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                             )
                                         }
                                     }
@@ -1534,17 +1538,16 @@ private fun ReaderQuickActionTile(
     val cs = MochiTheme.colorScheme
     val fg = if (active) activeTint else cs.onSurface
     val bg = if (active) softTint(activeTint) else cs.surface
-    MochiSurface(
+    MochiCompactSurface(
         shape = MochiRoundedRectangle(14.dp),
         color = bg,
         contentColor = fg,
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
         onClick = onClick,
         modifier = modifier,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -1695,30 +1698,28 @@ private fun ImageLightboxOverlay(
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MochiSurface(
+                MochiCompactSurface(
                     shape = MochiCapsule,
                     color = Color(0x991C1C1E),
                     contentColor = Color.White,
                     onClick = { if (currentIdx > 0) currentIdx -= 1 },
+                    modifier = Modifier.size(40.dp),
                 ) {
-                    Box(modifier = Modifier.padding(10.dp)) {
-                        MochiLucideIcon("chevron-left", size = 18.dp, tint = Color.White)
-                    }
+                    MochiLucideIcon("chevron-left", size = 18.dp, tint = Color.White)
                 }
                 Text(
                     text = "${currentIdx + 1} / ${urls.size}",
                     style = MochiTheme.textStyles.footnote,
                     color = Color.White,
                 )
-                MochiSurface(
+                MochiCompactSurface(
                     shape = MochiCapsule,
                     color = Color(0x991C1C1E),
                     contentColor = Color.White,
                     onClick = { if (currentIdx < urls.lastIndex) currentIdx += 1 },
+                    modifier = Modifier.size(40.dp),
                 ) {
-                    Box(modifier = Modifier.padding(10.dp)) {
-                        MochiLucideIcon("chevron-right", size = 18.dp, tint = Color.White)
-                    }
+                    MochiLucideIcon("chevron-right", size = 18.dp, tint = Color.White)
                 }
             }
         }

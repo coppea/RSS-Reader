@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.theme.surfaceVariantTint
 import cn.coppea.rssreader.core.ui.MochiPill
 import coil.ImageLoader
@@ -39,7 +38,6 @@ import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.MochiSheetState
-import ui.feice.mochi.basic.MochiSurface
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.glow.mochiPressIndication
 import ui.feice.mochi.icons.MochiLucideIcon
@@ -209,31 +207,12 @@ internal fun TimelineEntryRow(
                     MochiLucideIcon("star", size = 13.dp, tint = amber)
                 }
                 entry.labels.take(2).forEach { label ->
-                    if (onLabelClick != null) {
-                        MochiSurface(
-                            shape = MochiCapsule,
-                            color = softTint(cs.primary),
-                            contentColor = cs.primary,
-                            onClick = { onLabelClick(label) },
-                        ) {
-                            Text(
-                                text = label,
-                                style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
-                                color = cs.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .widthIn(max = 96.dp)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
-                    } else {
-                        MochiPill(
-                            text = label,
-                            tint = cs.primary,
-                            maxWidth = 96.dp,
-                        )
-                    }
+                    MochiPill(
+                        text = label,
+                        tint = cs.primary,
+                        maxWidth = 96.dp,
+                        onClick = onLabelClick?.let { cb -> { cb(label) } },
+                    )
                 }
             }
 
