@@ -24,8 +24,8 @@ object ArticleHtmlBuilder {
         val cleanBase = baseOrigin.trimEnd('/')
         if (cleanBase.isEmpty()) return html
         return html
-            .replace(Regex("""(src|data-proxy|data-fallback|poster)=(["'])/img\?"""), "$1=$2$cleanBase/img?")
-            .replace(Regex("""(src|data-proxy|data-fallback|poster)=(["'])/api/"""), "$1=$2$cleanBase/api/")
+            .replace(Regex("""(src|data-proxy-src|data-proxy|data-fallback|poster)=(["'])/img\?"""), "$1=$2$cleanBase/img?")
+            .replace(Regex("""(src|data-proxy-src|data-proxy|data-fallback|poster)=(["'])/api/"""), "$1=$2$cleanBase/api/")
     }
 
     fun buildDocument(
@@ -642,8 +642,8 @@ body[data-tr-mode="translated"] .tr-text {
   imgs.forEach(function(img, idx) {
     img.setAttribute('decoding', 'async');
     if (idx >= 2) img.setAttribute('loading', 'lazy');
-    var proxyUrl = img.getAttribute('data-proxy') || img.getAttribute('data-fallback');
-    var host = img.getAttribute('data-host') || '';
+    var proxyUrl = img.getAttribute('data-proxy-src') || img.getAttribute('data-proxy') || img.getAttribute('data-fallback');
+    var host = img.getAttribute('data-img-host') || img.getAttribute('data-host') || '';
     img.addEventListener('error', function() {
       if (proxyUrl && img.getAttribute('data-retried') !== '1') {
         img.setAttribute('data-retried', '1');

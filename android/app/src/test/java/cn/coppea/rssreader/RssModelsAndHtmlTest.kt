@@ -93,7 +93,7 @@ class RssModelsAndHtmlTest {
             feedId = 1,
             feedTitle = "Test <Feed>",
             title = "Hello \"World\" & <Tag>",
-            feedHtml = """<p>Body</p><img src="https://cdn.example.com/a.jpg" data-proxy="/img?u=1" data-host="cdn.example.com" />""",
+            feedHtml = """<p>Body</p><img src="https://cdn.example.com/a.jpg" data-proxy-src="/img?u=1" data-img-host="cdn.example.com" />""",
         )
         val html = ArticleHtmlBuilder.buildDocument(
             entry = entry,
@@ -105,7 +105,9 @@ class RssModelsAndHtmlTest {
         )
         assertTrue(html.contains("Hello &quot;World&quot; &amp; &lt;Tag&gt;"))
         assertTrue(html.contains("Test &lt;Feed&gt;"))
-        assertTrue(html.contains("data-proxy=\"https://rss.example.com/img?u=1\""))
+        assertTrue(html.contains("data-proxy-src=\"https://rss.example.com/img?u=1\""))
+        assertTrue(html.contains("getAttribute('data-proxy-src')"))
+        assertTrue(html.contains("getAttribute('data-img-host')"))
         assertTrue(html.contains("--fs: 18px;"))
         assertTrue(html.contains("window.__applyTranslation"))
         assertTrue(html.contains("window.__scrollByViewport"))
@@ -115,6 +117,14 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("video-facade"))
         assertTrue(html.contains("video-inline-player"))
         assertTrue(html.contains("#content a[href]"))
+
+        val styleJs = ArticleHtmlBuilder.buildStyleUpdateJs(isDark = false, fontSizeSp = 20, lineHeight = 1.95f)
+        assertTrue(styleJs.contains("#FFFFFF"))
+        assertTrue(styleJs.contains("20px"))
+        assertTrue(styleJs.contains("1.95"))
+
+        assertEquals("渤海拾贝", RssFormatters.displayFeedName("渤海拾贝", "https://www.bohaishibei.com/"))
+        assertEquals("www.bohaishibei.com", RssFormatters.displayFeedName("   ", "https://www.bohaishibei.com/"))
 
         val modalIframe = ArticleHtmlBuilder.buildVideoModalHtml("https://player.bilibili.com/player.html?bvid=BV1xx", isDirect = false)
         assertTrue(modalIframe.contains("<iframe"))

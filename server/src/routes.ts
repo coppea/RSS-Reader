@@ -253,7 +253,7 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
   app.get('/api/feeds', (c) => {
     const rows = db.prepare(`
       SELECT f.*,
-        (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id AND e.read = 0) AS unread_count,
+        (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id AND e.read = 0 AND e.rule_state != 'hidden') AS unread_count,
         (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id) AS total_count
       FROM feeds f
       ORDER BY f.group_name ASC, f.title ASC, f.id ASC
@@ -295,7 +295,7 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
       const refresh = await fetchFeedById(db, config, id);
       const row = db.prepare(`
         SELECT f.*,
-          (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id AND e.read = 0) AS unread_count,
+          (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id AND e.read = 0 AND e.rule_state != 'hidden') AS unread_count,
           (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id) AS total_count
         FROM feeds f WHERE f.id = ?
       `).get(id) as Record<string, unknown>;
@@ -341,7 +341,7 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
 
     const row = db.prepare(`
       SELECT f.*,
-        (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id AND e.read = 0) AS unread_count,
+        (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id AND e.read = 0 AND e.rule_state != 'hidden') AS unread_count,
         (SELECT COUNT(*) FROM entries e WHERE e.feed_id = f.id) AS total_count
       FROM feeds f WHERE f.id = ?
     `).get(id) as Record<string, unknown>;

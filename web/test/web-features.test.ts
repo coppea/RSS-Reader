@@ -1,0 +1,155 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { parseHTML } from 'linkedom';
+import { parseVideoUrl, transformArticleVideos } from '../src/video.js';
+import { annotateTranslatableHtml, applyTranslationsToContainer } from '../src/translate.js';
+import { applyReaderPrefs, loadReaderPrefs, saveReaderPrefs } from '../src/prefs.js';
+
+function installDomShim() {
+  const { window, document } = parseHTML('<!doctype html><html><head></head><body></body></html>');
+  class WrappedDOMParser {
+    parseFromString(markup: string, _type?: string) {
+      const wrapped = /<body[\s>]/i.test(markup) ? markup : `<!doctype html><html><body>${markup}</body></html>`;
+      return parseHTML(wrapped).document;
+    }
+  }
+  const storage = new Map<string, string>();
+  Object.defineProperty(globalThis, 'DOMParser', { value: WrappedDOMParser, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: document, configurable: true });
+  Object.defineProperty(globalThis, 'window', { value: window, configurable: true });
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, String(v)),
+      removeItem: (k: string) => storage.delete(k),
+      clear: () => storage.clear()
+    },
+    configurable: true
+  });
+  return { document, storage };
+}
+
+describe('web video detection', () => {
+  beforeEach(() => {
+    installDomShim();
+  });
+
+  it('parses Bilibili, YouTube, Vimeo, and direct video URLs accurately', () => {
+    const bv = parseVideoUrl('https://www.bilibili.com/video/BV1Jk1ZzfE2B/?p=2', '测试B站');
+    expect(bv?.platform).toBe('bilibili');
+    expect(bv?.embedType).toBe('iframe');
+    expect(bv?.embedUrl).toBe('https://player.bilibili.com/player.html?bvid=BV1Jk1ZzfE2B&p=2&autoplay=0&isOutside=true');
+
+    const av = parseVideoUrl('https://m.bilibili.com/video/av123456/');
+    expect(av?.platform).toBe('bilibili');
+    expect(av?.embedUrl).toContain('aid=123456');
+
+    const yt = parseVideoUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    expect(yt?.platform).toBe('youtube');
+    expect(yt?.embedUrl).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0');
+
+    const ytShort = parseVideoUrl('https://youtu.be/dQw4w9WgXcQ');
+    expect(ytShort?.embedUrl).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0');
+
+    const vimeo = parseVideoUrl('https://vimeo.com/76979871');
+    expect(vimeo?.platform).toBe('vimeo');
+    expect(vimeo?.embedUrl).toBe('https://player.vimeo.com/video/76979871');
+
+    const direct = parseVideoUrl('https://cdn.example.com/clip.mp4');
+    expect(direct?.embedType).toBe('video');
+    expect(direct?.platform).toBe('direct');
+
+    expect(parseVideoUrl('https://example.com/article')).toBeNull();
+    expect(parseVideoUrl('javascript:alert(1)')).toBeNull();
+  });
+
+  it('transforms iframes, video tags, and standalone or labeled links into deduped facade cards', () => {
+    const html = `
+      <p><a href="https://www.bilibili.com/video/BV1Jk1ZzfE2B/">https://www.bilibili.com/video/BV1Jk1ZzfE2B/</a></p>
+      <p><a href="https://www.bilibili.com/video/BV1Jk1ZzfE2B/">重复链接应去重</a></p>
+      <p>推荐观看：<a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ">官方视频</a></p>
+      <iframe src="https://player.vimeo.com/video/76979871" title="Vimeo Demo"></iframe>
+      <video src="https://cdn.example.com/demo.mp4"></video>
+    `;
+    const res = transformArticleVideos(html);
+    expect(res.videos).toHaveLength(4);
+    expect(res.html).toContain('video-facade');
+    expect(res.html).toContain('页内播放');
+    expect(res.html).toContain('弹窗播');
+    expect(res.videos.map((v) => v.platform)).toEqual(['vimeo', 'direct', 'bilibili', 'youtube']);
+  });
+});
+
+describe('web translation annotation & application', () => {
+  beforeEach(() => {
+    installDomShim();
+  });
+
+  it('annotates translatable blocks, skips symbols/URLs/code/facades, and secures links/images', () => {
+    const html = `
+      <p>Hello world, this is a real English sentence.</p>
+      <p>https://example.com/only-url</p>
+      <p>12345 !!!</p>
+      <pre><p>code block should be ignored</p></pre>
+      <div class="video-facade"><p>video card label ignored</p></div>
+      <p><a href="https://example.com">External Link</a></p>
+      <img src="https://cdn.example.com/1.jpg">
+      <img src="https://cdn.example.com/2.jpg">
+    `;
+    const res = annotateTranslatableHtml(html);
+    expect(res.blocks).toHaveLength(2);
+    expect(res.blocks[0].id).toBe('b0');
+    expect(res.blocks[0].text).toContain('Hello world');
+    expect(res.html).toContain('target="_blank"');
+    expect(res.html).toContain('rel="noopener noreferrer"');
+    expect(res.html).toContain('decoding="async"');
+    expect(res.html).toContain('loading="lazy"');
+  });
+
+  it('applies original / bilingual / translated modes cleanly', () => {
+    const { document } = installDomShim();
+    const container = document.createElement('div');
+    container.innerHTML = '<p data-tr-id="b0">Hello world</p>';
+
+    applyTranslationsToContainer(container, { b0: '你好世界' }, 'bilingual');
+    expect(container.dataset.trMode).toBe('bilingual');
+    expect(container.innerHTML).toContain('tr-orig');
+    expect(container.innerHTML).toContain('你好世界');
+
+    applyTranslationsToContainer(container, { b0: '你好世界' }, 'translated');
+    expect(container.dataset.trMode).toBe('translated');
+
+    applyTranslationsToContainer(container, {}, 'original');
+    expect(container.dataset.trMode).toBe('original');
+    expect(container.innerHTML).not.toContain('tr-text');
+  });
+});
+
+describe('web reader prefs', () => {
+  it('loads defaults, validates invalid values, persists, and applies CSS variables', () => {
+    const { document, storage } = installDomShim();
+
+    expect(loadReaderPrefs()).toEqual({
+      theme: 'system',
+      fontSize: 16,
+      lineHeight: 'normal',
+      showThumbnails: true
+    });
+
+    storage.set('rss_reader_prefs_v1', JSON.stringify({ theme: 'dark', fontSize: 99, lineHeight: 'relaxed', showThumbnails: false }));
+    expect(loadReaderPrefs()).toEqual({
+      theme: 'dark',
+      fontSize: 16,
+      lineHeight: 'relaxed',
+      showThumbnails: false
+    });
+
+    const prefs = { theme: 'light' as const, fontSize: 18 as const, lineHeight: 'compact' as const, showThumbnails: true };
+    saveReaderPrefs(prefs);
+    expect(loadReaderPrefs()).toEqual(prefs);
+
+    applyReaderPrefs(prefs);
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(document.documentElement.style.getPropertyValue('--reader-font-size')).toBe('18px');
+    expect(document.documentElement.style.getPropertyValue('--reader-line-height')).toBe('1.62');
+  });
+});
