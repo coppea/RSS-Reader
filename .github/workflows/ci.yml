@@ -12,26 +12,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: "npm"
-      - run: npm ci
-      - run: npm run build
-      - run: npm test
-
-  publish:
-    needs: test
-    if: github.event_name != 'pull_request'
+  ci:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+
       - name: Validate ACR config
+        if: github.event_name != 'pull_request'
         env:
           ACR_REGISTRY: ${{ vars.ACR_REGISTRY || secrets.ACR_REGISTRY }}
           ACR_NAMESPACE: ${{ vars.ACR_NAMESPACE || secrets.ACR_NAMESPACE }}
@@ -50,17 +48,18 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
-
       - uses: docker/setup-buildx-action@v3
+        if: github.event_name != 'pull_request'
 
       - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
         with:
           registry: ${{ vars.ACR_REGISTRY || secrets.ACR_REGISTRY }}
           username: ${{ vars.ACR_USERNAME || secrets.ACR_USERNAME }}
           password: ${{ secrets.ACR_PASSWORD }}
 
       - id: meta
+        if: github.event_name != 'pull_request'
         uses: docker/metadata-action@v5
         with:
           images: ${{ vars.ACR_REGISTRY || secrets.ACR_REGISTRY }}/${{ vars.ACR_NAMESPACE || secrets.ACR_NAMESPACE }}/${{ vars.ACR_REPO || secrets.ACR_REPO || 'rss-reader' }}
@@ -69,7 +68,8 @@ jobs:
             type=sha,prefix=sha-,format=short
             type=ref,event=tag
 
-      - name: Build image for smoke test
+      - name: Build image
+        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -77,15 +77,22 @@ jobs:
           platforms: linux/amd64
           load: true
           push: false
-          tags: rss-reader:smoke
+          provenance: false
+          sbom: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Smoke test built image
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           set -euo pipefail
-          docker images rss-reader:smoke --format 'Image size: {{.Size}}'
-          CID="$(docker run -d -p 127.0.0.1:13000:3000 -e APP_TOKEN=ci-smoke-token -e DATA_DIR=/app/data rss-reader:smoke)"
+          FIRST_TAG="$(printf '%s\n' "$IMAGE_TAGS" | head -n1)"
+          docker images "$FIRST_TAG" --format 'Image size: {{.Size}}'
+          CID="$(docker run -d -p 127.0.0.1:13000:3000 -e APP_TOKEN=ci-smoke-token -e DATA_DIR=/app/data "$FIRST_TAG")"
           cleanup() {
             docker logs "$CID" || true
             docker rm -f "$CID" >/dev/null 2>&1 || true
@@ -111,15 +118,12 @@ jobs:
           docker exec "$CID" node server/dist/backup.js
           echo "SMOKE TEST OK"
 
-      - name: Build and push to ACR
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./Dockerfile
-          platforms: linux/amd64
-          push: true
-          provenance: false
-          sbom: false
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
+      - name: Push verified image to ACR
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r tag; do
+            [ -n "$tag" ] && docker push "$tag"
+          done <<< "$IMAGE_TAGS"
