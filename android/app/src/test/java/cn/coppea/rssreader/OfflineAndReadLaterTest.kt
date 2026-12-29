@@ -16,12 +16,14 @@ import cn.coppea.rssreader.feature.rss.OfflineMutationReplayer
 import cn.coppea.rssreader.feature.rss.PendingMutationKind
 import cn.coppea.rssreader.feature.rss.PendingMutationRecord
 import cn.coppea.rssreader.feature.rss.READ_LATER_FEED_URL
+import cn.coppea.rssreader.feature.rss.ReaderPrefs
 import cn.coppea.rssreader.feature.rss.RssClient
 import cn.coppea.rssreader.feature.rss.RssFormatters
 import cn.coppea.rssreader.feature.rss.SaveUrlMutationPayload
 import cn.coppea.rssreader.feature.rss.SetStateMutationPayload
 import cn.coppea.rssreader.feature.rss.SwipeGestureAction
 import cn.coppea.rssreader.feature.rss.TimelineResponseDto
+import cn.coppea.rssreader.feature.rss.buildTimelineGestureFooter
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -222,6 +224,25 @@ class OfflineAndReadLaterTest {
         assertEquals("2.0 KB", RssFormatters.formatBytes(2048L))
         assertEquals(READ_LATER_FEED_URL, "internal://read-later")
         assertEquals(SwipeGestureAction.TOGGLE_STAR, SwipeGestureAction.fromWire("toggle_star"))
+        assertEquals(
+            SwipeGestureAction.TOGGLE_STAR,
+            SwipeGestureAction.fromWire(null, default = SwipeGestureAction.TOGGLE_STAR),
+        )
+        val defaultPrefs = ReaderPrefs()
+        assertEquals(SwipeGestureAction.TOGGLE_READ, defaultPrefs.rightSwipeAction)
+        assertEquals(SwipeGestureAction.TOGGLE_STAR, defaultPrefs.leftSwipeAction)
+        assertEquals(
+            "右滑已读/未读，左滑星标，长按批量已读。",
+            buildTimelineGestureFooter(SwipeGestureAction.TOGGLE_READ, SwipeGestureAction.TOGGLE_STAR),
+        )
+        assertEquals(
+            "左滑星标，长按批量已读。",
+            buildTimelineGestureFooter(SwipeGestureAction.NONE, SwipeGestureAction.TOGGLE_STAR),
+        )
+        assertEquals(
+            "长按批量已读。",
+            buildTimelineGestureFooter(SwipeGestureAction.NONE, SwipeGestureAction.NONE),
+        )
     }
 
     @Test

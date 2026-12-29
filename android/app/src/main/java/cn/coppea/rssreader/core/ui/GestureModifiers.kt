@@ -9,8 +9,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +24,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -76,17 +80,24 @@ fun Modifier.onLongPressOverlay(
     }
 }
 
+data class QuickSwipeSpec(
+    val enabled: Boolean,
+    val label: String,
+    val iconName: String,
+    val tint: Color,
+    val onTriggered: () -> Unit,
+)
+
 @Composable
-fun QuickRightSwipeContainer(
-    enabled: Boolean,
-    label: String,
-    iconName: String,
-    tint: Color,
-    onTriggered: () -> Unit,
+fun QuickSwipeContainer(
+    rightAction: QuickSwipeSpec?,
+    leftAction: QuickSwipeSpec?,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    if (!enabled) {
+    val rightEnabled = rightAction?.enabled == true
+    val leftEnabled = leftAction?.enabled == true
+    if (!rightEnabled && !leftEnabled) {
         Box(modifier = modifier) { content() }
         return
     }
@@ -94,36 +105,83 @@ fun QuickRightSwipeContainer(
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val maxOffsetPx = remember(density) { with(density) { 84.dp.toPx() } }
+    val maxOffsetPx = remember(density) { with(density) { 104.dp.toPx() } }
     val triggerPx = remember(density) { with(density) { 68.dp.toPx() } }
     val offset = remember { Animatable(0f) }
-    val latestOnTriggered by rememberUpdatedState(onTriggered)
+    val latestRight by rememberUpdatedState(rightAction)
+    val latestLeft by rememberUpdatedState(leftAction)
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        if (offset.value > 4f) {
+    Box(modifier = modifier.fillMaxWidth().clipToBounds()) {
+        if (offset.value > 2f && rightAction != null && rightAction.enabled) {
             val progress = (offset.value / triggerPx).coerceIn(0f, 1f)
+            val contentTint = if (progress >= 0.85f) Color.White else rightAction.tint
             Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(tint.copy(alpha = 0.14f + 0.78f * progress)),
+                modifier = Modifier.matchParentSize(),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                Row(
-                    modifier = Modifier.padding(start = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(with(density) { offset.value.toDp() })
+                        .clipToBounds()
+                        .background(rightAction.tint.copy(alpha = 0.16f + 0.80f * progress)),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    MochiLucideIcon(
-                        name = iconName,
-                        size = 18.dp,
-                        tint = if (progress >= 0.85f) Color.White else tint,
-                    )
-                    Text(
-                        text = label,
-                        style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (progress >= 0.85f) Color.White else tint,
-                        maxLines = 1,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .wrapContentWidth(align = Alignment.Start, unbounded = true)
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MochiLucideIcon(
+                            name = rightAction.iconName,
+                            size = 18.dp,
+                            tint = contentTint,
+                        )
+                        Text(
+                            text = rightAction.label,
+                            style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
+                            color = contentTint,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        } else if (offset.value < -2f && leftAction != null && leftAction.enabled) {
+            val progress = (-offset.value / triggerPx).coerceIn(0f, 1f)
+            val contentTint = if (progress >= 0.85f) Color.White else leftAction.tint
+            Box(
+                modifier = Modifier.matchParentSize(),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(with(density) { (-offset.value).toDp() })
+                        .clipToBounds()
+                        .background(leftAction.tint.copy(alpha = 0.16f + 0.80f * progress)),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .wrapContentWidth(align = Alignment.End, unbounded = true)
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = leftAction.label,
+                            style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
+                            color = contentTint,
+                            maxLines = 1,
+                        )
+                        MochiLucideIcon(
+                            name = leftAction.iconName,
+                            size = 18.dp,
+                            tint = contentTint,
+                        )
+                    }
                 }
             }
         }
@@ -132,37 +190,45 @@ fun QuickRightSwipeContainer(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { translationX = offset.value }
-                .pointerInput(enabled, triggerPx, maxOffsetPx) {
+                .pointerInput(rightEnabled, leftEnabled, triggerPx, maxOffsetPx) {
                     val touchSlop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val pointerId = down.id
                         var totalDx = 0f
                         var totalDy = 0f
-                        var draggingRight = false
+                        var dragDir = 0
                         var didFireHaptic = false
+                        var liftedNormally = false
 
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == pointerId } ?: break
                             if (!change.pressed) {
+                                liftedNormally = !change.isConsumed
+                                if (dragDir != 0) change.consume()
+                                break
+                            }
+                            if (dragDir == 0 && change.isConsumed) {
                                 break
                             }
                             val delta = change.positionChange()
                             totalDx += delta.x
                             totalDy += delta.y
 
-                            if (!draggingRight) {
-                                if (totalDx < -touchSlop || abs(totalDy) > touchSlop * 1.4f && abs(totalDy) > abs(totalDx)) {
-                                    // Left swipe or vertical scroll: let MochiSwipeRow / LazyColumn handle it.
+                            if (dragDir == 0) {
+                                if (abs(totalDy) > touchSlop * 1.4f && abs(totalDy) > abs(totalDx)) {
+                                    // Vertical scroll: let LazyColumn handle it.
                                     break
                                 }
                                 if (totalDx > touchSlop && totalDx > abs(totalDy) * 1.5f) {
-                                    draggingRight = true
+                                    if (rightEnabled) dragDir = 1 else break
+                                } else if (totalDx < -touchSlop && abs(totalDx) > abs(totalDy) * 1.5f) {
+                                    if (leftEnabled) dragDir = -1 else break
                                 }
                             }
 
-                            if (draggingRight) {
+                            if (dragDir == 1) {
                                 change.consume()
                                 val target = totalDx.coerceIn(0f, maxOffsetPx)
                                 scope.launch { offset.snapTo(target) }
@@ -173,19 +239,34 @@ fun QuickRightSwipeContainer(
                                 } else if (!nowArmed && didFireHaptic) {
                                     didFireHaptic = false
                                 }
+                            } else if (dragDir == -1) {
+                                change.consume()
+                                val target = totalDx.coerceIn(-maxOffsetPx, 0f)
+                                scope.launch { offset.snapTo(target) }
+                                val nowArmed = target <= -triggerPx
+                                if (nowArmed && !didFireHaptic) {
+                                    didFireHaptic = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                } else if (!nowArmed && didFireHaptic) {
+                                    didFireHaptic = false
+                                }
                             }
                         }
 
-                        if (draggingRight) {
-                            val shouldTrigger = offset.value >= triggerPx
+                        if (dragDir != 0) {
+                            val currentOffset = offset.value
+                            val shouldTriggerRight = liftedNormally && dragDir == 1 && currentOffset >= triggerPx
+                            val shouldTriggerLeft = liftedNormally && dragDir == -1 && currentOffset <= -triggerPx
                             scope.launch {
                                 offset.animateTo(
                                     0f,
                                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                 )
                             }
-                            if (shouldTrigger) {
-                                latestOnTriggered()
+                            if (shouldTriggerRight) {
+                                latestRight?.onTriggered?.invoke()
+                            } else if (shouldTriggerLeft) {
+                                latestLeft?.onTriggered?.invoke()
                             }
                         } else if (offset.value != 0f) {
                             scope.launch { offset.animateTo(0f) }

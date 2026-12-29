@@ -132,17 +132,45 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("video-inline-player"))
         assertTrue(html.contains("preload = 'metadata'"))
         assertTrue(html.contains("#content a[href]"))
+        assertTrue(html.contains("--top-inset: 112px;"))
+        assertTrue(html.contains("--bottom-inset: 112px;"))
+        assertTrue(html.contains("padding: var(--top-inset) 18px var(--bottom-inset) 18px;"))
         assertTrue(html.contains("pull-open-footer"))
+        assertTrue(html.contains("opacity: 0;"))
+        assertTrue(html.contains("visibility: hidden;"))
+        assertTrue(html.contains("pointer-events: none;"))
+        assertTrue(html.contains("is-pulling"))
         assertTrue(html.contains("bridge.onPullOpenOriginal"))
         assertTrue(html.contains("warn-retry-btn"))
         assertTrue(html.contains("bridge.onRetryExtract"))
         assertTrue(!html.contains("video-facade"))
         assertTrue(!html.contains("弹窗播放"))
 
-        val styleJs = ArticleHtmlBuilder.buildStyleUpdateJs(isDark = false, fontSizeSp = 20, lineHeight = 1.95f)
+        val customInsetHtml = ArticleHtmlBuilder.buildDocument(
+            entry = entry,
+            bodyHtml = entry.feedHtml,
+            serverBase = "https://rss.example.com",
+            isDark = false,
+            fontSizeSp = 16,
+            lineHeight = 1.75f,
+            topInsetDp = 128,
+            bottomInsetDp = 132,
+        )
+        assertTrue(customInsetHtml.contains("--top-inset: 128px;"))
+        assertTrue(customInsetHtml.contains("--bottom-inset: 132px;"))
+
+        val styleJs = ArticleHtmlBuilder.buildStyleUpdateJs(
+            isDark = false,
+            fontSizeSp = 20,
+            lineHeight = 1.95f,
+            topInsetDp = 124,
+            bottomInsetDp = 128,
+        )
         assertTrue(styleJs.contains("#FFFFFF"))
         assertTrue(styleJs.contains("20px"))
         assertTrue(styleJs.contains("1.95"))
+        assertTrue(styleJs.contains("r.setProperty('--top-inset','124px');"))
+        assertTrue(styleJs.contains("r.setProperty('--bottom-inset','128px');"))
 
         assertEquals("渤海拾贝", RssFormatters.displayFeedName("渤海拾贝", "https://www.bohaishibei.com/"))
         assertEquals("www.bohaishibei.com", RssFormatters.displayFeedName("   ", "https://www.bohaishibei.com/"))

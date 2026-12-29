@@ -257,57 +257,78 @@ internal fun TimelineEntryRow(
     }
 }
 
-internal data class RightSwipeVisual(
+internal data class SwipeActionVisual(
     val label: String,
     val iconName: String,
     val tint: Color,
 )
 
-internal fun resolveRightSwipeVisual(
+internal fun resolveSwipeActionVisual(
     action: SwipeGestureAction,
     entry: EntrySummaryDto,
     blue: Color,
     slate: Color,
     amber: Color,
     purple: Color,
-): RightSwipeVisual = when (action) {
-    SwipeGestureAction.TOGGLE_READ -> RightSwipeVisual(
+): SwipeActionVisual = when (action) {
+    SwipeGestureAction.TOGGLE_READ -> SwipeActionVisual(
         label = if (entry.read) "未读" else "已读",
         iconName = if (entry.read) "mail" else "check",
         tint = if (entry.read) slate else blue,
     )
-    SwipeGestureAction.TOGGLE_STAR -> RightSwipeVisual(
+    SwipeGestureAction.TOGGLE_STAR -> SwipeActionVisual(
         label = if (entry.starred) "取消星标" else "星标",
         iconName = "star",
         tint = amber,
     )
-    SwipeGestureAction.OPEN_BROWSER -> RightSwipeVisual(
+    SwipeGestureAction.OPEN_BROWSER -> SwipeActionVisual(
         label = "打开原页",
         iconName = "external-link",
         tint = purple,
     )
-    SwipeGestureAction.NONE -> RightSwipeVisual(
+    SwipeGestureAction.NONE -> SwipeActionVisual(
         label = "",
         iconName = "check",
         tint = slate,
     )
 }
 
+internal fun isSwipeActionEnabled(
+    action: SwipeGestureAction,
+    entry: EntrySummaryDto,
+): Boolean = action != SwipeGestureAction.NONE &&
+    (action != SwipeGestureAction.OPEN_BROWSER || entry.url.isNotBlank())
+
+private fun SwipeGestureAction.shortHint(): String? = when (this) {
+    SwipeGestureAction.TOGGLE_READ -> "已读/未读"
+    SwipeGestureAction.TOGGLE_STAR -> "星标"
+    SwipeGestureAction.OPEN_BROWSER -> "打开原页"
+    SwipeGestureAction.NONE -> null
+}
+
+internal fun buildTimelineGestureFooter(
+    rightAction: SwipeGestureAction,
+    leftAction: SwipeGestureAction,
+): String {
+    val parts = buildList {
+        rightAction.shortHint()?.let { add("右滑$it") }
+        leftAction.shortHint()?.let { add("左滑$it") }
+        add("长按批量已读")
+    }
+    return parts.joinToString("，") + "。"
+}
+
 @Composable
 internal fun EntryQuickActionSheet(
     state: MochiSheetState,
     entry: EntrySummaryDto?,
-    showBatchRead: Boolean,
-    onToggleRead: (EntrySummaryDto) -> Unit,
-    onToggleStar: (EntrySummaryDto) -> Unit,
     onMarkAboveRead: (EntrySummaryDto) -> Unit,
     onMarkBelowRead: (EntrySummaryDto) -> Unit,
-    onCopyLink: (EntrySummaryDto) -> Unit,
 ) {
     MochiSheet(state = state) {
         val target = entry
         MochiSheetHeader(
-            title = target?.title?.ifBlank { "文章操作" } ?: "文章操作",
+            title = target?.title?.ifBlank { "批量标为已读" } ?: "批量标为已读",
             actions = {
                 MochiBarIconButton(
                     onClick = { state.hide() },
@@ -323,52 +344,21 @@ internal fun EntryQuickActionSheet(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.padding(bottom = 18.dp),
                 ) {
-                    MochiListSection(header = "快捷操作") {
+                    MochiListSection(header = "批量已读") {
                         MochiListButton(
-                            text = if (target.read) "标为未读" else "标为已读",
+                            text = "将以上标为已读",
                             onClick = {
                                 state.hide()
-                                onToggleRead(target)
+                                onMarkAboveRead(target)
                             },
                         )
                         MochiListButton(
-                            text = if (target.starred) "取消星标" else "加入星标",
+                            text = "将以下标为已读",
                             onClick = {
                                 state.hide()
-                                onToggleStar(target)
+                                onMarkBelowRead(target)
                             },
                         )
-                    }
-
-                    if (showBatchRead) {
-                        MochiListSection(header = "批量已读") {
-                            MochiListButton(
-                                text = "将以上标为已读",
-                                onClick = {
-                                    state.hide()
-                                    onMarkAboveRead(target)
-                                },
-                            )
-                            MochiListButton(
-                                text = "将以下标为已读",
-                                onClick = {
-                                    state.hide()
-                                    onMarkBelowRead(target)
-                                },
-                            )
-                        }
-                    }
-
-                    if (target.url.isNotBlank()) {
-                        MochiListSection(header = "原文链接") {
-                            MochiListButton(
-                                text = "复制原文链接",
-                                onClick = {
-                                    state.hide()
-                                    onCopyLink(target)
-                                },
-                            )
-                        }
                     }
                 }
             }

@@ -30,12 +30,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -60,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -89,6 +93,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlin.math.roundToInt
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiSegmentedControl
@@ -491,6 +496,23 @@ fun ArticleScreen(
     }
 
     val bgInt = if (isDark) AndroidColor.BLACK else AndroidColor.WHITE
+    val statusBarTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp().value }
+    val navBarBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp().value }
+    var measuredTopBarDp by remember { mutableFloatStateOf(0f) }
+    val topContentInsetDp = ((if (measuredTopBarDp > 0f) measuredTopBarDp else statusBarTopDp + 60f) + 14f)
+        .roundToInt()
+        .coerceAtLeast(88)
+    val bottomContentInsetDp = (navBarBottomDp + 96f).roundToInt().coerceAtLeast(96)
+    val styleUpdateJs = remember(isDark, state.prefs.fontSizeSp, state.prefs.lineHeight, topContentInsetDp, bottomContentInsetDp) {
+        ArticleHtmlBuilder.buildStyleUpdateJs(
+            isDark = isDark,
+            fontSizeSp = state.prefs.fontSizeSp,
+            lineHeight = state.prefs.lineHeight,
+            topInsetDp = topContentInsetDp,
+            bottomInsetDp = bottomContentInsetDp,
+        )
+    }
+    val latestStyleJs = rememberUpdatedState(styleUpdateJs)
     val onImageClickState = rememberUpdatedState<(String, Int) -> Unit> { urlsJson, idx ->
         val list = runCatching {
             Json.decodeFromString<List<String>>(urlsJson)
@@ -662,6 +684,8 @@ fun ArticleScreen(
                 isDark = isDark,
                 fontSizeSp = state.prefs.fontSizeSp,
                 lineHeight = state.prefs.lineHeight,
+                topInsetDp = topContentInsetDp,
+                bottomInsetDp = bottomContentInsetDp,
             )
             wv.loadDataWithBaseURL(
                 d.url.ifBlank { state.config.normalizedBase.ifBlank { "https://localhost/" } },
@@ -673,18 +697,11 @@ fun ArticleScreen(
         }
     }
 
-    LaunchedEffect(isDark, state.prefs.fontSizeSp, state.prefs.lineHeight, mode) {
+    LaunchedEffect(styleUpdateJs, isDark, mode) {
         val wv = webViewRef.value ?: return@LaunchedEffect
         wv.setBackgroundColor(bgInt)
         if (mode != 2) {
-            wv.evaluateJavascript(
-                ArticleHtmlBuilder.buildStyleUpdateJs(
-                    isDark = isDark,
-                    fontSizeSp = state.prefs.fontSizeSp,
-                    lineHeight = state.prefs.lineHeight,
-                ),
-                null,
-            )
+            wv.evaluateJavascript(styleUpdateJs, null)
         }
     }
 
@@ -743,6 +760,13 @@ fun ArticleScreen(
                         }
                     }
                     webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            if (currentModeRef.intValue != 2) {
+                                view?.evaluateJavascript(latestStyleJs.value, null)
+                            }
+                        }
+
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
                             request: WebResourceRequest?,
@@ -811,7 +835,12 @@ fun ArticleScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(headerBg)
-                    .statusBarsPadding(),
+                    .statusBarsPadding()
+                    .onSizeChanged { size ->
+                        if (size.height > 0) {
+                            measuredTopBarDp = with(density) { size.height.toDp().value }
+                        }
+                    },
             ) {
                 Row(
                     modifier = Modifier

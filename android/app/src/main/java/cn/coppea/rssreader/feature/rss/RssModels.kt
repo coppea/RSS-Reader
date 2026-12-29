@@ -470,8 +470,8 @@ enum class SwipeGestureAction(val wire: String, val label: String) {
     ;
 
     companion object {
-        fun fromWire(value: String?): SwipeGestureAction =
-            entries.firstOrNull { it.wire == value } ?: TOGGLE_READ
+        fun fromWire(value: String?, default: SwipeGestureAction = TOGGLE_READ): SwipeGestureAction =
+            entries.firstOrNull { it.wire == value } ?: default
     }
 }
 
@@ -484,6 +484,7 @@ data class ReaderPrefs(
     val useCustomTabsForLinks: Boolean = true,
     val originalPageInCustomTabs: Boolean = false,
     val rightSwipeAction: SwipeGestureAction = SwipeGestureAction.TOGGLE_READ,
+    val leftSwipeAction: SwipeGestureAction = SwipeGestureAction.TOGGLE_STAR,
     val markReadOnScroll: Boolean = false,
     val swipeArticleNav: Boolean = true,
     val bgSyncIntervalHours: Int = 2,

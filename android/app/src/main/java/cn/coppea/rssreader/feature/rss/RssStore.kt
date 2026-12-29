@@ -244,6 +244,10 @@ class RssStore(
             useCustomTabsForLinks = prefsStore.getBoolean(KEY_CUSTOM_TABS_LINKS, true),
             originalPageInCustomTabs = prefsStore.getBoolean(KEY_CUSTOM_TABS_ORIG, false),
             rightSwipeAction = SwipeGestureAction.fromWire(prefsStore.getString(KEY_RIGHT_SWIPE, "toggle_read") ?: "toggle_read"),
+            leftSwipeAction = SwipeGestureAction.fromWire(
+                prefsStore.getString(KEY_LEFT_SWIPE, null),
+                default = SwipeGestureAction.TOGGLE_STAR,
+            ),
             markReadOnScroll = prefsStore.getBoolean(KEY_MARK_READ_ON_SCROLL, false),
             swipeArticleNav = prefsStore.getBoolean(KEY_SWIPE_ARTICLE_NAV, true),
             bgSyncIntervalHours = prefsStore.getInt(KEY_BG_SYNC_HOURS, 2).coerceIn(0, 6),
@@ -370,6 +374,7 @@ class RssStore(
             putBoolean(KEY_CUSTOM_TABS_LINKS, next.useCustomTabsForLinks)
             putBoolean(KEY_CUSTOM_TABS_ORIG, next.originalPageInCustomTabs)
             putString(KEY_RIGHT_SWIPE, next.rightSwipeAction.wire)
+            putString(KEY_LEFT_SWIPE, next.leftSwipeAction.wire)
             putBoolean(KEY_MARK_READ_ON_SCROLL, next.markReadOnScroll)
             putBoolean(KEY_SWIPE_ARTICLE_NAV, next.swipeArticleNav)
             putInt(KEY_BG_SYNC_HOURS, next.bgSyncIntervalHours)
@@ -1462,6 +1467,7 @@ class RssStore(
         const val KEY_CUSTOM_TABS_LINKS = "custom_tabs_links"
         const val KEY_CUSTOM_TABS_ORIG = "custom_tabs_original_page"
         const val KEY_RIGHT_SWIPE = "right_swipe_action"
+        const val KEY_LEFT_SWIPE = "left_swipe_action"
         const val KEY_MARK_READ_ON_SCROLL = "mark_read_on_scroll"
         const val KEY_SWIPE_ARTICLE_NAV = "swipe_article_nav"
         const val KEY_BG_SYNC_HOURS = "bg_sync_interval_hours"

@@ -38,8 +38,9 @@ fun ReadingSettingsScreen(
         ?: 1
     val defaultFilterOptions = remember { persistentListOf("未读", "全部") }
     val selectedDefaultFilterIdx = if (state.prefs.defaultFilter == EntryFilter.ALL) 1 else 0
-    val rightSwipeLabels = remember { SwipeGestureAction.entries.map { it.label }.toImmutableList() }
+    val swipeLabels = remember { SwipeGestureAction.entries.map { it.label }.toImmutableList() }
     val selectedRightSwipeIdx = SwipeGestureAction.entries.indexOf(state.prefs.rightSwipeAction).coerceAtLeast(0)
+    val selectedLeftSwipeIdx = SwipeGestureAction.entries.indexOf(state.prefs.leftSwipeAction).coerceAtLeast(0)
 
     FeatureSettingsScaffold(
         title = "阅读与外观",
@@ -132,15 +133,24 @@ fun ReadingSettingsScreen(
 
         MochiListSection(
             header = "手势与快捷操作",
-            footer = "右滑直接触发动作；左滑仍可展开完整按钮菜单。正文横滑会自动避开系统侧滑返回边缘。",
+            footer = "右滑与左滑均可直接触发快捷动作，长按文章可批量标为已读。正文横滑会自动避开系统侧滑返回边缘。",
         ) {
             MochiListPickerRow(
                 title = "列表右滑动作",
-                options = rightSwipeLabels,
+                options = swipeLabels,
                 selectedIndex = selectedRightSwipeIdx,
                 onSelect = { idx ->
                     val action = SwipeGestureAction.entries.getOrElse(idx) { SwipeGestureAction.TOGGLE_READ }
                     store.updatePrefs { it.copy(rightSwipeAction = action) }
+                },
+            )
+            MochiListPickerRow(
+                title = "列表左滑动作",
+                options = swipeLabels,
+                selectedIndex = selectedLeftSwipeIdx,
+                onSelect = { idx ->
+                    val action = SwipeGestureAction.entries.getOrElse(idx) { SwipeGestureAction.TOGGLE_STAR }
+                    store.updatePrefs { it.copy(leftSwipeAction = action) }
                 },
             )
             MochiListRow(

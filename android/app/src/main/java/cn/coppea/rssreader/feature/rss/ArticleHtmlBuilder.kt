@@ -35,6 +35,8 @@ object ArticleHtmlBuilder {
         isDark: Boolean,
         fontSizeSp: Int,
         lineHeight: Float,
+        topInsetDp: Int = 112,
+        bottomInsetDp: Int = 112,
     ): String {
         val bg = if (isDark) "#000000" else "#FFFFFF"
         val fg = if (isDark) "#F2F2F7" else "#1C1C1E"
@@ -44,6 +46,8 @@ object ArticleHtmlBuilder {
         val quoteBg = if (isDark) "#1C1C1E" else "#F2F2F7"
         val border = if (isDark) "#2C2C2E" else "#E5E5EA"
         val codeBg = if (isDark) "#1C1C1E" else "#F5F5F7"
+        val pullBg = if (isDark) "rgba(28,28,30,0.94)" else "rgba(255,255,255,0.96)"
+        val pullArmedBg = if (isDark) "rgba(44,32,12,0.96)" else "rgba(255,247,237,0.98)"
 
         val safeTitle = escapeHtml(entry.title.ifBlank { "无标题" })
         val safeFeed = escapeHtml(RssFormatters.displayFeedName(entry.feedTitle, entry.feedSiteUrl))
@@ -104,6 +108,10 @@ object ArticleHtmlBuilder {
   --quote-bg: $quoteBg;
   --border: $border;
   --code-bg: $codeBg;
+  --pull-bg: $pullBg;
+  --pull-armed-bg: $pullArmedBg;
+  --top-inset: ${topInsetDp}px;
+  --bottom-inset: ${bottomInsetDp}px;
   --fs: ${fontSizeSp}px;
   --lh: $lineHeight;
 }
@@ -120,7 +128,7 @@ html, body {
   overflow-wrap: anywhere;
 }
 body {
-  padding: 78px 18px 112px 18px;
+  padding: var(--top-inset) 18px var(--bottom-inset) 18px;
 }
 .article-meta {
   display: flex;
@@ -321,21 +329,35 @@ body[data-tr-mode="translated"] .tr-text {
   flex-shrink: 0;
 }
 .pull-open-footer {
-  margin: 28px 0 0 0;
-  padding: 14px 16px;
+  position: fixed;
+  left: 18px;
+  right: 18px;
+  bottom: calc(var(--bottom-inset) - 32px);
+  z-index: 40;
+  margin: 0;
+  padding: 12px 16px;
   border-radius: 14px;
-  border: 1px dashed var(--border);
-  background: var(--quote-bg);
+  border: 1px solid var(--border);
+  background: var(--pull-bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.20);
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  transition: transform 0.16s ease-out, border-color 0.15s ease, background-color 0.15s ease;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(20px) scale(0.97);
+  transition: opacity 0.16s ease, transform 0.16s ease-out, visibility 0.16s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.pull-open-footer.is-pulling {
+  visibility: visible;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .pull-open-footer.is-armed {
   border-color: var(--accent);
-  background: ${if (isDark) "rgba(255,159,10,0.18)" else "rgba(230,119,0,0.12)"};
+  background: var(--pull-armed-bg);
 }
 .pull-open-head {
   display: inline-flex;
@@ -804,7 +826,9 @@ $pullOpenFooterHtml
   function resetPullFooter() {
     pullArmed = false;
     if (pullFooter) {
+      pullFooter.classList.remove('is-pulling');
       pullFooter.classList.remove('is-armed');
+      pullFooter.style.opacity = '';
       pullFooter.style.transform = '';
     }
     if (pullFill) pullFill.style.width = '0%';
@@ -820,11 +844,6 @@ $pullOpenFooterHtml
     return maxScroll <= slackPx || (y + vh) >= (scrollH - slackPx);
   }
   if (pullFooter) {
-    pullFooter.addEventListener('click', function() {
-      if (bridge && typeof bridge.onPullOpenOriginal === 'function') {
-        try { bridge.onPullOpenOriginal(); } catch (e) {}
-      }
-    });
     document.addEventListener('touchstart', function(ev) {
       if (!ev.touches || ev.touches.length !== 1) {
         pullEligible = false;
@@ -846,7 +865,11 @@ $pullOpenFooterHtml
       }
       if (dy > 8 && isNearBottom(24)) {
         var p = Math.min(1, (dy - 8) / 88);
-        pullFooter.style.transform = 'translateY(-' + Math.round(p * 22) + 'px)';
+        pullFooter.classList.add('is-pulling');
+        pullFooter.style.opacity = String(Math.min(1, 0.25 + p * 0.75));
+        var ty = Math.round((1 - p) * 16 - p * 8);
+        var sc = (0.97 + p * 0.03).toFixed(3);
+        pullFooter.style.transform = 'translateY(' + ty + 'px) scale(' + sc + ')';
         if (pullFill) pullFill.style.width = Math.round(p * 100) + '%';
         if (p >= 1 && !pullArmed) {
           pullArmed = true;
@@ -860,7 +883,7 @@ $pullOpenFooterHtml
           pullFooter.classList.remove('is-armed');
           if (pullLabel) pullLabel.textContent = '继续上拉，内置浏览器打开原文';
         }
-      } else if (dy <= 0) {
+      } else if (dy <= 8) {
         resetPullFooter();
       }
     }, { passive: true });
@@ -938,7 +961,13 @@ $pullOpenFooterHtml
 </html>"""
     }
 
-    fun buildStyleUpdateJs(isDark: Boolean, fontSizeSp: Int, lineHeight: Float): String {
+    fun buildStyleUpdateJs(
+        isDark: Boolean,
+        fontSizeSp: Int,
+        lineHeight: Float,
+        topInsetDp: Int? = null,
+        bottomInsetDp: Int? = null,
+    ): String {
         val bg = if (isDark) "#000000" else "#FFFFFF"
         val fg = if (isDark) "#F2F2F7" else "#1C1C1E"
         val trFg = if (isDark) "#D1D1D6" else "#3A3A3C"
@@ -947,6 +976,12 @@ $pullOpenFooterHtml
         val quoteBg = if (isDark) "#1C1C1E" else "#F2F2F7"
         val border = if (isDark) "#2C2C2E" else "#E5E5EA"
         val codeBg = if (isDark) "#1C1C1E" else "#F5F5F7"
+        val pullBg = if (isDark) "rgba(28,28,30,0.94)" else "rgba(255,255,255,0.96)"
+        val pullArmedBg = if (isDark) "rgba(44,32,12,0.96)" else "rgba(255,247,237,0.98)"
+        val insetJs = buildString {
+            if (topInsetDp != null) append("r.setProperty('--top-inset','${topInsetDp}px');")
+            if (bottomInsetDp != null) append("r.setProperty('--bottom-inset','${bottomInsetDp}px');")
+        }
         return "(function(){var r=document.documentElement.style;" +
             "r.setProperty('--bg','$bg');" +
             "r.setProperty('--fg','$fg');" +
@@ -956,6 +991,9 @@ $pullOpenFooterHtml
             "r.setProperty('--quote-bg','$quoteBg');" +
             "r.setProperty('--border','$border');" +
             "r.setProperty('--code-bg','$codeBg');" +
+            "r.setProperty('--pull-bg','$pullBg');" +
+            "r.setProperty('--pull-armed-bg','$pullArmedBg');" +
+            insetJs +
             "r.setProperty('--fs','${fontSizeSp}px');" +
             "r.setProperty('--lh','$lineHeight');" +
             "})();"
