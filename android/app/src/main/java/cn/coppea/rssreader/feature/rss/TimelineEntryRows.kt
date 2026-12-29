@@ -271,67 +271,6 @@ internal fun TimelineEntryRow(
     }
 }
 
-internal data class SwipeActionVisual(
-    val label: String,
-    val iconName: String,
-    val tint: Color,
-)
-
-internal fun resolveSwipeActionVisual(
-    action: SwipeGestureAction,
-    entry: EntrySummaryDto,
-    blue: Color,
-    slate: Color,
-    amber: Color,
-    purple: Color,
-): SwipeActionVisual = when (action) {
-    SwipeGestureAction.TOGGLE_READ -> SwipeActionVisual(
-        label = if (entry.read) "未读" else "已读",
-        iconName = if (entry.read) "mail" else "check",
-        tint = if (entry.read) slate else blue,
-    )
-    SwipeGestureAction.TOGGLE_STAR -> SwipeActionVisual(
-        label = if (entry.starred) "取消星标" else "星标",
-        iconName = "star",
-        tint = amber,
-    )
-    SwipeGestureAction.OPEN_BROWSER -> SwipeActionVisual(
-        label = "打开原页",
-        iconName = "external-link",
-        tint = purple,
-    )
-    SwipeGestureAction.NONE -> SwipeActionVisual(
-        label = "",
-        iconName = "check",
-        tint = slate,
-    )
-}
-
-internal fun isSwipeActionEnabled(
-    action: SwipeGestureAction,
-    entry: EntrySummaryDto,
-): Boolean = action != SwipeGestureAction.NONE &&
-    (action != SwipeGestureAction.OPEN_BROWSER || entry.url.isNotBlank())
-
-private fun SwipeGestureAction.shortHint(): String? = when (this) {
-    SwipeGestureAction.TOGGLE_READ -> "已读/未读"
-    SwipeGestureAction.TOGGLE_STAR -> "星标"
-    SwipeGestureAction.OPEN_BROWSER -> "打开原页"
-    SwipeGestureAction.NONE -> null
-}
-
-internal fun buildTimelineGestureFooter(
-    rightAction: SwipeGestureAction,
-    leftAction: SwipeGestureAction,
-): String {
-    val parts = buildList {
-        rightAction.shortHint()?.let { add("右滑$it") }
-        leftAction.shortHint()?.let { add("左滑$it") }
-        add("长按批量已读")
-    }
-    return parts.joinToString("，") + "。"
-}
-
 @Composable
 internal fun EntryQuickActionSheet(
     state: MochiSheetState,

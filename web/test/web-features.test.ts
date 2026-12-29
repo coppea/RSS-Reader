@@ -3,7 +3,7 @@ import { READ_LATER_FEED_URL } from '@rss-reader/shared';
 import { parseHTML } from 'linkedom';
 import { api, clearEntryCache, getCachedEntry, patchCachedEntry, setCachedEntry } from '../src/api.js';
 import { copyText, openExternalUrl, shareOrCopy } from '../src/clipboard.js';
-import { parseVideoUrl, transformArticleVideos } from '../src/video.js';
+import { mountVideoPlayer, parseVideoUrl, transformArticleVideos } from '../src/video.js';
 import {
   annotateTranslatableHtml,
   applySingleTranslationToContainer,
@@ -13,12 +13,10 @@ import {
 import {
   applyReaderPrefs,
   loadDefaultFilter,
-  loadEntryViewMode,
   loadFeedViewMode,
   loadReaderPrefs,
   resolveInitialViewMode,
   saveDefaultFilter,
-  saveEntryViewMode,
   saveFeedViewMode,
   saveReaderPrefs
 } from '../src/prefs.js';
@@ -81,7 +79,8 @@ describe('web video detection', () => {
     expect(parseVideoUrl('javascript:alert(1)')).toBeNull();
   });
 
-  it('transforms iframes, video tags, and standalone or labeled links into deduped facade cards', () => {
+  it('transforms iframes, video tags, and standalone or labeled links into click-to-play facade cards', () => {
+    const { document } = installDomShim();
     const html = `
       <p><a href="https://www.bilibili.com/video/BV1Jk1ZzfE2B/">https://www.bilibili.com/video/BV1Jk1ZzfE2B/</a></p>
       <p><a href="https://www.bilibili.com/video/BV1Jk1ZzfE2B/">重复链接应去重</a></p>
@@ -91,15 +90,29 @@ describe('web video detection', () => {
     `;
     const res = transformArticleVideos(html);
     expect(res.videos).toHaveLength(4);
-    expect(res.html).toContain('video-inline-player');
+    expect(res.html).toContain('video-facade');
+    expect(res.html).toContain('点击加载播放器');
     expect(res.html).toContain('player.bilibili.com/player.html');
     expect(res.html).toContain('youtube-nocookie.com/embed/');
-    expect(res.html).toContain('<video');
-    expect(res.html).toContain('preload="metadata"');
-    expect(res.html).not.toContain('video-facade');
-    expect(res.html).not.toContain('页内播放');
-    expect(res.html).not.toContain('弹窗播');
+    expect(res.html).not.toContain('<iframe');
+    expect(res.html).not.toContain('<video');
     expect(res.videos.map((v) => v.platform)).toEqual(['vimeo', 'direct', 'bilibili', 'youtube']);
+
+    // Mounting a facade swaps it into a live player on demand
+    const host = document.createElement('div');
+    host.innerHTML = res.html;
+    const directFacade = host.querySelector('.video-facade[data-embed-type="video"]') as HTMLElement;
+    expect(mountVideoPlayer(directFacade)).toBe(true);
+    expect(host.querySelector('.video-inline-player video')?.getAttribute('preload')).toBe('metadata');
+
+    const iframeFacade = host.querySelector('.video-facade[data-embed-type="iframe"]') as HTMLElement;
+    expect(mountVideoPlayer(iframeFacade)).toBe(true);
+    expect(host.querySelector('.video-inline-player iframe')?.getAttribute('src')).toContain('player.bilibili.com/player.html?bvid=BV1Jk1ZzfE2B');
+
+    // Rejects non-http(s) embed URLs
+    const badFacade = document.createElement('div');
+    badFacade.setAttribute('data-embed-url', 'javascript:alert(1)');
+    expect(mountVideoPlayer(badFacade)).toBe(false);
   });
 });
 
@@ -115,6 +128,7 @@ describe('web translation annotation & application', () => {
       <p>12345 !!!</p>
       <pre><p>code block should be ignored</p></pre>
       <div class="video-inline-player"><p>video player label ignored</p></div>
+      <div class="video-facade"><p>video facade label ignored</p></div>
       <p><a href="https://example.com">External Link</a></p>
       <img src="https://cdn.example.com/1.jpg">
       <img src="https://cdn.example.com/2.jpg">
@@ -177,112 +191,55 @@ describe('web reader prefs', () => {
     expect(document.documentElement.style.getPropertyValue('--reader-line-height')).toBe('1.55');
   });
 
-  it('persists per-entry view mode and resolves initial mode with user priority', () => {
-    installDomShim();
-
-    expect(loadEntryViewMode(787)).toBeNull();
-    saveEntryViewMode(787, 'feed');
-    expect(loadEntryViewMode(787)).toBe('feed');
-
-    // Explicit saved mode overrides preferIframe and feedFetchFulltext
-    expect(
-      resolveInitialViewMode({
-        preferIframe: true,
-        hasUrl: true,
-        hasExtractedHtml: true,
-        feedFetchFulltext: true,
-        savedMode: 'feed'
-      })
-    ).toBe('feed');
-
-    // Extracted entry defaults to feed unless feed enables fetch_fulltext_on_ingest
-    expect(
-      resolveInitialViewMode({
-        preferIframe: false,
-        hasUrl: true,
-        hasExtractedHtml: true,
-        feedFetchFulltext: false,
-        savedMode: null
-      })
-    ).toBe('feed');
-
-    expect(
-      resolveInitialViewMode({
-        preferIframe: false,
-        hasUrl: true,
-        hasExtractedHtml: true,
-        feedFetchFulltext: true,
-        savedMode: null
-      })
-    ).toBe('extracted');
-
-    // preferIframe wins when no user override exists
-    expect(
-      resolveInitialViewMode({
-        preferIframe: true,
-        hasUrl: true,
-        hasExtractedHtml: true,
-        feedFetchFulltext: true,
-        savedMode: null
-      })
-    ).toBe('iframe');
-
-    // Saved iframe falls back to feed if entry has no URL
-    expect(
-      resolveInitialViewMode({
-        preferIframe: false,
-        hasUrl: false,
-        hasExtractedHtml: false,
-        feedFetchFulltext: false,
-        savedMode: 'iframe'
-      })
-    ).toBe('feed');
-  });
-
-  it('persists per-feed default view mode and respects precedence over feedFetchFulltext/preferIframe', () => {
-    installDomShim();
+  it('persists per-feed default view mode (feed/extracted only) and ignores legacy iframe values', () => {
+    const { storage } = installDomShim();
 
     expect(loadFeedViewMode(12)).toBeNull();
     saveFeedViewMode(12, 'extracted');
     expect(loadFeedViewMode(12)).toBe('extracted');
 
-    // Feed default overrides preferIframe and feedFetchFulltext when no per-entry override exists
+    // Feed default overrides feedFetchFulltext
     expect(
       resolveInitialViewMode({
-        preferIframe: true,
-        hasUrl: true,
         hasExtractedHtml: true,
         feedFetchFulltext: false,
-        savedMode: null,
         feedDefaultMode: loadFeedViewMode(12)
       })
     ).toBe('extracted');
 
-    // Per-entry mode overrides feed default
     expect(
       resolveInitialViewMode({
-        preferIframe: false,
-        hasUrl: true,
         hasExtractedHtml: true,
-        feedFetchFulltext: false,
-        savedMode: 'feed',
-        feedDefaultMode: 'extracted'
+        feedFetchFulltext: true,
+        feedDefaultMode: 'feed'
       })
     ).toBe('feed');
 
-    // Clearing feed default restores normal fallback
+    // Clearing feed default restores feedFetchFulltext fallback
     saveFeedViewMode(12, null);
     expect(loadFeedViewMode(12)).toBeNull();
     expect(
       resolveInitialViewMode({
-        preferIframe: true,
-        hasUrl: true,
         hasExtractedHtml: true,
-        feedFetchFulltext: false,
-        savedMode: null,
+        feedFetchFulltext: true,
         feedDefaultMode: loadFeedViewMode(12)
       })
-    ).toBe('iframe');
+    ).toBe('extracted');
+    expect(
+      resolveInitialViewMode({
+        hasExtractedHtml: true,
+        feedFetchFulltext: false,
+        feedDefaultMode: loadFeedViewMode(12)
+      })
+    ).toBe('feed');
+
+    // Legacy 'iframe' value in localStorage is ignored
+    storage.set('rss_reader_feed_modes_v1', JSON.stringify({ '15': 'iframe', '16': 'extracted' }));
+    // Re-install shim so cache sees fresh localStorage reference
+    const shim2 = installDomShim();
+    shim2.storage.set('rss_reader_feed_modes_v1', JSON.stringify({ '15': 'iframe', '16': 'extracted' }));
+    expect(loadFeedViewMode(15)).toBeNull();
+    expect(loadFeedViewMode(16)).toBe('extracted');
   });
 
   it('defaults timeline filter to unread and persists user selection', () => {
@@ -509,7 +466,9 @@ describe('single-pass article html prep, incremental translation, and entry LRU 
       '<img src="https://img.example/1.jpg"><img src="https://img.example/2.jpg">';
 
     const res = prepareArticleHtml(raw);
+    expect(res.html).toContain('video-facade');
     expect(res.html).toContain('player.bilibili.com');
+    expect(res.html).not.toContain('<iframe');
     expect(res.html).toContain('decoding="async"');
     expect(res.html).toContain('loading="lazy"');
     expect(res.blocks).toHaveLength(1);

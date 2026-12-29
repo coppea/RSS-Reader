@@ -131,6 +131,10 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("data-tr-mode=\"original\""))
         assertTrue(html.contains("player.bilibili.com/player.html"))
         assertTrue(html.contains("youtube-nocookie.com/embed/"))
+        assertTrue(html.contains("video-facade"))
+        assertTrue(html.contains("createVideoFacade"))
+        assertTrue(html.contains("mountVideoFacade"))
+        assertTrue(html.contains("点击加载播放器"))
         assertTrue(html.contains("video-inline-player"))
         assertTrue(html.contains("preload = 'metadata'"))
         assertTrue(html.contains("#content a[href]"))
@@ -145,7 +149,6 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("bridge.onPullOpenOriginal"))
         assertTrue(html.contains("warn-retry-btn"))
         assertTrue(html.contains("bridge.onRetryExtract"))
-        assertTrue(!html.contains("video-facade"))
         assertTrue(!html.contains("弹窗播放"))
 
         val customInsetHtml = ArticleHtmlBuilder.buildDocument(
@@ -179,7 +182,7 @@ class RssModelsAndHtmlTest {
     }
 
     @Test
-    fun resolvesInitialArticleModeWithUserPreferencePriority() {
+    fun resolvesInitialArticleModeWithFeedDefaultPriority() {
         val extracted = EntryDetailDto(
             id = 787,
             feedId = 3,
@@ -189,63 +192,14 @@ class RssModelsAndHtmlTest {
             preferIframe = false,
         )
         // Extracted entry on a normal feed defaults to Feed (0), NOT extracted (1)
-        assertEquals(0, resolveInitialArticleMode(extracted, feedFetchFulltext = false, savedMode = null))
+        assertEquals(0, resolveInitialArticleMode(extracted, feedFetchFulltext = false))
         // When feed enables fetch_fulltext_on_ingest, default to extracted (1)
-        assertEquals(1, resolveInitialArticleMode(extracted, feedFetchFulltext = true, savedMode = null))
-        // Explicit user choice (Feed = 0) overrides both extractedHtml and preferIframe
-        assertEquals(
-            0,
-            resolveInitialArticleMode(extracted.copy(preferIframe = true), feedFetchFulltext = true, savedMode = 0),
-        )
-        // Rule preferIframe wins when user has not overridden
-        assertEquals(
-            2,
-            resolveInitialArticleMode(extracted.copy(preferIframe = true), feedFetchFulltext = true, savedMode = null),
-        )
-        // Saved iframe falls back to Feed when URL is blank
-        assertEquals(
-            0,
-            resolveInitialArticleMode(extracted.copy(url = ""), feedFetchFulltext = true, savedMode = 2),
-        )
-        // Per-feed default mode overrides feedFetchFulltext and preferIframe when entry has no override
-        assertEquals(
-            1,
-            resolveInitialArticleMode(
-                extracted.copy(preferIframe = true),
-                feedFetchFulltext = false,
-                savedMode = null,
-                feedDefaultMode = 1,
-            ),
-        )
-        // Explicit per-entry mode overrides per-feed default mode
-        assertEquals(
-            0,
-            resolveInitialArticleMode(
-                extracted,
-                feedFetchFulltext = true,
-                savedMode = 0,
-                feedDefaultMode = 1,
-            ),
-        )
-        // Per-feed iframe default falls back to Feed when URL is blank
-        assertEquals(
-            0,
-            resolveInitialArticleMode(
-                extracted.copy(url = ""),
-                feedFetchFulltext = true,
-                savedMode = null,
-                feedDefaultMode = 2,
-            ),
-        )
-        // Null per-feed default preserves preferIframe > feedFetchFulltext > 0 behavior
-        assertEquals(
-            2,
-            resolveInitialArticleMode(
-                extracted.copy(preferIframe = true),
-                feedFetchFulltext = true,
-                savedMode = null,
-                feedDefaultMode = null,
-            ),
-        )
+        assertEquals(1, resolveInitialArticleMode(extracted, feedFetchFulltext = true))
+        // Per-feed default mode overrides feedFetchFulltext
+        assertEquals(1, resolveInitialArticleMode(extracted, feedFetchFulltext = false, feedDefaultMode = 1))
+        assertEquals(0, resolveInitialArticleMode(extracted, feedFetchFulltext = true, feedDefaultMode = 0))
+        // Legacy iframe default (2) is ignored and falls back to normal resolution
+        assertEquals(0, resolveInitialArticleMode(extracted, feedFetchFulltext = false, feedDefaultMode = 2))
+        assertEquals(1, resolveInitialArticleMode(extracted, feedFetchFulltext = true, feedDefaultMode = 2))
     }
 }

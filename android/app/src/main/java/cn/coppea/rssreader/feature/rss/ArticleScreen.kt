@@ -84,7 +84,6 @@ import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
 import cn.coppea.rssreader.core.ui.MochiPill
-import cn.coppea.rssreader.core.ui.rememberCustomTabsWarmup
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import kotlinx.collections.immutable.persistentListOf
@@ -207,20 +206,18 @@ fun ArticleScreen(
     var extracting by remember(activeEntryId) { mutableStateOf(false) }
     var loadError by remember(activeEntryId) { mutableStateOf<String?>(null) }
 
-    // 0 = Feed, 1 = 全文, 2 = 原页
+    // 0 = Feed, 1 = 全文
     val feedFetchFulltext: (Long) -> Boolean = { feedId ->
         state.feeds.firstOrNull { it.id == feedId }?.fetchFulltextOnIngest == true
     }
     var mode by remember(activeEntryId) {
-        val saved = store.getEntryViewMode(activeEntryId)
         val initial = detail?.let { d ->
             resolveInitialArticleMode(
                 entry = d,
                 feedFetchFulltext = feedFetchFulltext(d.feedId),
-                savedMode = saved,
                 feedDefaultMode = store.getFeedViewMode(d.feedId),
             )
-        } ?: (saved ?: 0)
+        } ?: 0
         mutableIntStateOf(initial)
     }
     var hideChrome by remember(activeEntryId, mode) { mutableStateOf(false) }
@@ -262,7 +259,6 @@ fun ArticleScreen(
 
     fun pushTranslationToWebView(targetMode: AiTranslateMode = translateMode, titleOverride: String? = translatedTitle) {
         val wv = webViewRef.value ?: return
-        if (mode == 2) return
         val titleArg = if (titleOverride != null) jsonCodec.encodeToString(titleOverride) else "null"
         val mapJson = jsonCodec.encodeToString<Map<String, String>>(translatedBlocks.toMap())
         val modeArg = jsonCodec.encodeToString(targetMode.wire)
@@ -274,7 +270,6 @@ fun ArticleScreen(
 
     fun pushTranslationTitleToWebView(titleText: String?, targetMode: AiTranslateMode = translateMode) {
         val wv = webViewRef.value ?: return
-        if (mode == 2) return
         val titleArg = if (titleText != null) jsonCodec.encodeToString(titleText) else "null"
         val modeArg = jsonCodec.encodeToString(targetMode.wire)
         wv.evaluateJavascript(
@@ -285,7 +280,6 @@ fun ArticleScreen(
 
     fun pushTranslationBlockToWebView(blockId: String, blockText: String, targetMode: AiTranslateMode = translateMode) {
         val wv = webViewRef.value ?: return
-        if (mode == 2) return
         val idArg = jsonCodec.encodeToString(blockId)
         val textArg = jsonCodec.encodeToString(blockText)
         val modeArg = jsonCodec.encodeToString(targetMode.wire)
@@ -297,10 +291,6 @@ fun ArticleScreen(
 
     fun startSummary(force: Boolean) {
         val d = detail ?: return
-        if (mode == 2) {
-            toast.show("原页模式不支持 AI 总结，请切回 Feed 或全文")
-            return
-        }
         summaryJob?.cancel()
         summaryLoading = true
         summaryError = null
@@ -340,10 +330,6 @@ fun ArticleScreen(
 
     fun startTranslate(targetMode: AiTranslateMode, force: Boolean = false) {
         val d = detail ?: return
-        if (mode == 2) {
-            toast.show("原页模式不支持翻译，请切回 Feed 或全文")
-            return
-        }
         if (translatableBlocks.isEmpty()) {
             toast.show("当前文章暂无可翻译段落")
             return
@@ -426,11 +412,6 @@ fun ArticleScreen(
     }
     val latestOpenExternal by rememberUpdatedState(openExternal)
 
-    rememberCustomTabsWarmup(
-        url = detail?.url,
-        enabled = state.prefs.useCustomTabsForLinks || state.prefs.originalPageInCustomTabs,
-    )
-
     val navIds = state.articleNavIds.ifEmpty { state.navigableIds }
     val activeIdx = navIds.indexOf(activeEntryId)
     val prevId = if (activeIdx > 0) navIds[activeIdx - 1] else null
@@ -485,7 +466,6 @@ fun ArticleScreen(
                 mode = resolveInitialArticleMode(
                     entry = d,
                     feedFetchFulltext = feedFetchFulltext(d.feedId),
-                    savedMode = store.getEntryViewMode(d.id),
                     feedDefaultMode = store.getFeedViewMode(d.feedId),
                 )
                 if (!d.read) {
@@ -501,7 +481,6 @@ fun ArticleScreen(
     // Hydrate AI cache for current article + mode, honoring lazy rule auto-triggers
     LaunchedEffect(detail?.id, mode) {
         val d = detail ?: return@LaunchedEffect
-        if (mode == 2) return@LaunchedEffect
         store.getEntryAiCache(d.id, sourceMode)
             .onSuccess { cache ->
                 val sum = cache.summary
@@ -524,7 +503,7 @@ fun ArticleScreen(
     // Auto-translate once blocks are ready if rule requested it
     LaunchedEffect(translatableBlocks.size, detail?.id, mode) {
         val d = detail ?: return@LaunchedEffect
-        if (mode == 2 || autoTrTriggered || translatableBlocks.isEmpty()) return@LaunchedEffect
+        if (autoTrTriggered || translatableBlocks.isEmpty()) return@LaunchedEffect
         if (!d.skipAi && d.autoTranslate && translatedBlocks.isEmpty() && !translating) {
             autoTrTriggered = true
             startTranslate(AiTranslateMode.BILINGUAL, force = false)
@@ -640,7 +619,6 @@ fun ArticleScreen(
                     if (res.status == "ok") {
                         lastLoadedKey = ""
                         mode = 1
-                        store.setEntryViewMode(d.id, 1)
                         if (rememberFeedDefault) {
                             store.setFeedViewMode(d.feedId, 1)
                         }
@@ -667,9 +645,6 @@ fun ArticleScreen(
         )
     }
 
-    val currentModeRef = remember { mutableIntStateOf(mode) }
-    currentModeRef.intValue = mode
-
     LaunchedEffect(detail?.id, detail?.extractedHtml, mode, state.config.normalizedBase, webViewRef.value) {
         val d = detail ?: return@LaunchedEffect
         val wv = webViewRef.value ?: return@LaunchedEffect
@@ -678,24 +653,22 @@ fun ArticleScreen(
             store.extractEntry(d.id)
                 .onSuccess { res ->
                     if (res.status != "ok" || res.extractedHtml.isNullOrBlank()) {
-                        toast.show("正文抽取失败", subtitle = res.error ?: "可尝试切换「原页」")
+                        toast.show("正文抽取失败", subtitle = res.error ?: "可点「原页」打开")
                         mode = 0
-                        store.setEntryViewMode(d.id, 0)
                     }
                 }
                 .onFailure { err ->
                     toast.show("正文抽取失败", subtitle = err.message)
                     mode = 0
-                    store.setEntryViewMode(d.id, 0)
                 }
             extracting = false
             return@LaunchedEffect
         }
 
-        val renderKey = when (mode) {
-            2 -> "orig:${d.id}:${d.url}"
-            1 -> "ext:${d.id}:${d.extractedHtml.hashCode()}"
-            else -> "feed:${d.id}:${d.feedHtml.hashCode()}"
+        val renderKey = if (mode == 1) {
+            "ext:${d.id}:${d.extractedHtml.hashCode()}"
+        } else {
+            "feed:${d.id}:${d.feedHtml.hashCode()}"
         }
         if (renderKey == lastLoadedKey) return@LaunchedEffect
         lastLoadedKey = renderKey
@@ -704,43 +677,32 @@ fun ArticleScreen(
         atBottom = false
         wv.scrollTo(0, 0)
 
-        if (mode == 2) {
-            if (d.url.isNotBlank()) {
-                wv.loadUrl(d.url)
-            } else {
-                toast.show("该文章缺少原文链接")
-                mode = 0
-            }
-        } else {
-            val htmlBody = if (mode == 1) d.extractedHtml.orEmpty() else d.feedHtml
-            val doc = withContext(Dispatchers.Default) {
-                ArticleHtmlBuilder.buildDocument(
-                    entry = d,
-                    bodyHtml = htmlBody,
-                    serverBase = state.config.normalizedBase,
-                    isDark = isDark,
-                    fontSizeSp = state.prefs.fontSizeSp,
-                    lineHeight = state.prefs.lineHeight,
-                    topInsetDp = topContentInsetDp,
-                    bottomInsetDp = bottomContentInsetDp,
-                )
-            }
-            wv.loadDataWithBaseURL(
-                d.url.ifBlank { state.config.normalizedBase.ifBlank { "https://localhost/" } },
-                doc,
-                "text/html",
-                "UTF-8",
-                null,
+        val htmlBody = if (mode == 1) d.extractedHtml.orEmpty() else d.feedHtml
+        val doc = withContext(Dispatchers.Default) {
+            ArticleHtmlBuilder.buildDocument(
+                entry = d,
+                bodyHtml = htmlBody,
+                serverBase = state.config.normalizedBase,
+                isDark = isDark,
+                fontSizeSp = state.prefs.fontSizeSp,
+                lineHeight = state.prefs.lineHeight,
+                topInsetDp = topContentInsetDp,
+                bottomInsetDp = bottomContentInsetDp,
             )
         }
+        wv.loadDataWithBaseURL(
+            d.url.ifBlank { state.config.normalizedBase.ifBlank { "https://localhost/" } },
+            doc,
+            "text/html",
+            "UTF-8",
+            null,
+        )
     }
 
-    LaunchedEffect(styleUpdateJs, isDark, mode) {
+    LaunchedEffect(styleUpdateJs, isDark) {
         val wv = webViewRef.value ?: return@LaunchedEffect
         wv.setBackgroundColor(bgInt)
-        if (mode != 2) {
-            wv.evaluateJavascript(styleUpdateJs, null)
-        }
+        wv.evaluateJavascript(styleUpdateJs, null)
     }
 
     DisposableEffect(Unit) {
@@ -800,9 +762,7 @@ fun ArticleScreen(
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
-                            if (currentModeRef.intValue != 2) {
-                                view?.evaluateJavascript(latestStyleJs.value, null)
-                            }
+                            view?.evaluateJavascript(latestStyleJs.value, null)
                         }
 
                         override fun shouldOverrideUrlLoading(
@@ -813,9 +773,6 @@ fun ArticleScreen(
                             if (target.isEmpty()) return false
                             val isHttp = target.startsWith("http://") || target.startsWith("https://")
                             if (request?.isForMainFrame == false) {
-                                return !isHttp
-                            }
-                            if (currentModeRef.intValue == 2) {
                                 return !isHttp
                             }
                             if (isHttp) {
@@ -908,7 +865,7 @@ fun ArticleScreen(
 
         // Bottom prev/next pills shown only when scrolled to the end of the article
         AnimatedVisibility(
-            visible = mode != 2 && atBottom && (prevId != null || nextId != null),
+            visible = atBottom && (prevId != null || nextId != null),
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier
@@ -1081,7 +1038,7 @@ fun ArticleScreen(
                 }
 
                 // Row 2: Symmetric twin 3-option mode tiles (阅读模式 & 双语阅读)
-                val trActive = mode != 2 && (translating || translateMode != AiTranslateMode.ORIGINAL)
+                val trActive = translating || translateMode != AiTranslateMode.ORIGINAL
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
@@ -1146,13 +1103,16 @@ fun ArticleScreen(
                             MochiSegmentedControl(
                                 selectedIndex = mode,
                                 onSelect = { idx ->
-                                    val origUrl = detail?.url.orEmpty()
-                                    if (idx == 2 && state.prefs.originalPageInCustomTabs && origUrl.isNotBlank()) {
+                                    if (idx == 2) {
+                                        val origUrl = detail?.url.orEmpty()
                                         readerHubSheet.hide()
-                                        openWithBrowser(origUrl, true)
+                                        if (origUrl.isNotBlank()) {
+                                            openWithBrowser(origUrl, state.prefs.useCustomTabsForLinks)
+                                        } else {
+                                            toast.show("该文章缺少原文链接")
+                                        }
                                     } else {
                                         mode = idx
-                                        store.setEntryViewMode(activeEntryId, idx)
                                         if (rememberFeedDefault) {
                                             detail?.let { store.setFeedViewMode(it.feedId, idx) }
                                         }
@@ -1189,12 +1149,12 @@ fun ArticleScreen(
                                     MochiLucideIcon(
                                         name = "layers",
                                         size = 14.dp,
-                                        tint = if (mode == 2) cs.onSurfaceVariant else if (trActive) blue else cs.onSurface,
+                                        tint = if (trActive) blue else cs.onSurface,
                                     )
                                     Text(
                                         text = "双语阅读",
                                         style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (mode == 2) cs.onSurfaceVariant else if (trActive) blue else cs.onSurface,
+                                        color = if (trActive) blue else cs.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -1221,7 +1181,7 @@ fun ArticleScreen(
                                             MochiLucideIcon("x", size = 12.dp, tint = cs.error)
                                         }
                                     }
-                                } else if (mode != 2 && translatedBlocks.isNotEmpty()) {
+                                } else if (translatedBlocks.isNotEmpty()) {
                                     MochiCompactSurface(
                                         shape = MochiCapsule,
                                         color = softNeutralTint(),
@@ -1246,39 +1206,21 @@ fun ArticleScreen(
                                 }
                             }
 
-                            if (mode == 2) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(30.dp)
-                                        .clip(MochiRoundedRectangle(8.dp))
-                                        .background(softNeutralTint()),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "原页暂不支持",
-                                        style = MochiTheme.textStyles.footnote,
-                                        color = cs.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                            } else {
-                                MochiSegmentedControl(
-                                    selectedIndex = AiTranslateMode.entries.indexOf(translateMode),
-                                    onSelect = { idx ->
-                                        val target = AiTranslateMode.entries.getOrElse(idx) { AiTranslateMode.ORIGINAL }
-                                        if (target == AiTranslateMode.ORIGINAL) {
-                                            translateMode = AiTranslateMode.ORIGINAL
-                                            pushTranslationToWebView(AiTranslateMode.ORIGINAL)
-                                        } else {
-                                            startTranslate(target, force = false)
-                                        }
-                                    },
-                                    items = AiTranslateMode.entries.map { it.label }.toImmutableList(),
-                                    behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
+                            MochiSegmentedControl(
+                                selectedIndex = AiTranslateMode.entries.indexOf(translateMode),
+                                onSelect = { idx ->
+                                    val target = AiTranslateMode.entries.getOrElse(idx) { AiTranslateMode.ORIGINAL }
+                                    if (target == AiTranslateMode.ORIGINAL) {
+                                        translateMode = AiTranslateMode.ORIGINAL
+                                        pushTranslationToWebView(AiTranslateMode.ORIGINAL)
+                                    } else {
+                                        startTranslate(target, force = false)
+                                    }
+                                },
+                                items = AiTranslateMode.entries.map { it.label }.toImmutableList(),
+                                behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
 
                             if (translating) {
                                 Text(
@@ -1301,7 +1243,7 @@ fun ArticleScreen(
                 }
 
                 // Row 3: Full-width expandable AI Summary tile
-                val summaryHighlighted = mode != 2 && !summaryExpanded && (summaryText.isNotBlank() || summaryLoading)
+                val summaryHighlighted = !summaryExpanded && (summaryText.isNotBlank() || summaryLoading)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1309,47 +1251,7 @@ fun ArticleScreen(
                         .background(if (summaryHighlighted) softTint(purple) else cs.surface)
                         .padding(12.dp),
                 ) {
-                    if (mode == 2) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                MochiLucideIcon("sparkles", size = 15.dp, tint = purple)
-                                Text(
-                                    text = "原页模式暂不支持 AI 总结",
-                                    style = MochiTheme.textStyles.footnote,
-                                    color = cs.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            MochiCompactSurface(
-                                shape = MochiCapsule,
-                                color = softTint(blue),
-                                contentColor = blue,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                onClick = {
-                                    mode = 1
-                                    store.setEntryViewMode(activeEntryId, 1)
-                                    if (rememberFeedDefault) {
-                                        detail?.let { store.setFeedViewMode(it.feedId, 1) }
-                                    }
-                                },
-                            ) {
-                                Text(
-                                    text = "切回全文",
-                                    style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
-                                    color = blue,
-                                )
-                            }
-                        }
-                    } else if (!summaryExpanded) {
+                    if (!summaryExpanded) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

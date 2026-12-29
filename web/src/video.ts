@@ -160,28 +160,93 @@ export function parseVideoUrl(rawUrl: string, fallbackTitle = ''): Omit<Detected
   return null;
 }
 
-function createPlayerElement(doc: Document, video: DetectedVideo): HTMLElement {
+function createFacadeElement(doc: Document, video: DetectedVideo): HTMLElement {
+  const wrapper = doc.createElement('div');
+  wrapper.className = 'video-facade';
+  wrapper.setAttribute('data-video-id', video.id);
+  wrapper.setAttribute('data-embed-type', video.embedType);
+  wrapper.setAttribute('data-embed-url', video.embedUrl);
+  wrapper.setAttribute('data-video-title', video.title || `${video.platformLabel} 视频`);
+  if (video.sourceUrl) {
+    wrapper.setAttribute('data-source-url', video.sourceUrl);
+  }
+
+  const btn = doc.createElement('button');
+  btn.type = 'button';
+  btn.className = 'video-facade-btn';
+  btn.setAttribute('aria-label', `点击播放 ${video.title || video.platformLabel}`);
+
+  const play = doc.createElement('span');
+  play.className = 'video-facade-play';
+  play.setAttribute('aria-hidden', 'true');
+  btn.appendChild(play);
+
+  const meta = doc.createElement('span');
+  meta.className = 'video-facade-meta';
+
+  const badge = doc.createElement('span');
+  badge.className = 'video-facade-badge';
+  badge.textContent = video.platformLabel;
+  meta.appendChild(badge);
+
+  const title = doc.createElement('span');
+  title.className = 'video-facade-title';
+  title.textContent = video.title || `${video.platformLabel} 视频`;
+  meta.appendChild(title);
+
+  const hint = doc.createElement('span');
+  hint.className = 'video-facade-hint';
+  hint.textContent = '点击加载播放器';
+  meta.appendChild(hint);
+
+  btn.appendChild(meta);
+  wrapper.appendChild(btn);
+
+  if (video.sourceUrl) {
+    const ext = doc.createElement('a');
+    ext.className = 'video-facade-ext';
+    ext.setAttribute('href', video.sourceUrl);
+    ext.setAttribute('target', '_blank');
+    ext.setAttribute('rel', 'noopener noreferrer');
+    ext.textContent = '原站打开';
+    wrapper.appendChild(ext);
+  }
+
+  return wrapper;
+}
+
+export function mountVideoPlayer(facade: HTMLElement): boolean {
+  const embedUrl = (facade.getAttribute('data-embed-url') || '').trim();
+  if (!/^https?:\/\//i.test(embedUrl)) return false;
+
+  const doc = facade.ownerDocument;
+  const embedType = facade.getAttribute('data-embed-type') === 'video' ? 'video' : 'iframe';
+  const videoId = facade.getAttribute('data-video-id') || '';
+  const title = facade.getAttribute('data-video-title') || '视频';
+
   const wrapper = doc.createElement('div');
   wrapper.className = 'video-inline-player';
-  wrapper.setAttribute('data-video-id', video.id);
-  if (video.embedType === 'video') {
+  if (videoId) wrapper.setAttribute('data-video-id', videoId);
+
+  if (embedType === 'video') {
     const vid = doc.createElement('video');
-    vid.setAttribute('src', video.embedUrl);
+    vid.setAttribute('src', embedUrl);
     vid.setAttribute('controls', '');
     vid.setAttribute('playsinline', '');
     vid.setAttribute('preload', 'metadata');
     wrapper.appendChild(vid);
   } else {
     const iframe = doc.createElement('iframe');
-    iframe.setAttribute('src', video.embedUrl);
-    iframe.setAttribute('title', video.title || `${video.platformLabel} 视频`);
-    iframe.setAttribute('loading', 'lazy');
+    iframe.setAttribute('src', embedUrl);
+    iframe.setAttribute('title', title);
     iframe.setAttribute('allowfullscreen', '');
     iframe.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
     iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     wrapper.appendChild(iframe);
   }
-  return wrapper;
+
+  facade.replaceWith(wrapper);
+  return true;
 }
 
 function isUrlLikeText(text: string): boolean {
@@ -209,7 +274,7 @@ export function transformVideosInDocument(doc: Document): DetectedVideo[] {
     if (!parsed) continue;
     const video = registerVideo(parsed);
     if (video) {
-      iframe.replaceWith(createPlayerElement(doc, video));
+      iframe.replaceWith(createFacadeElement(doc, video));
     } else {
       iframe.remove();
     }
@@ -230,13 +295,14 @@ export function transformVideosInDocument(doc: Document): DetectedVideo[] {
     };
     const video = registerVideo(parsed);
     if (video) {
-      el.replaceWith(createPlayerElement(doc, video));
+      el.replaceWith(createFacadeElement(doc, video));
     }
   }
 
   // 3. Detect video links (<a href="...">)
   const links = Array.from(doc.querySelectorAll('a[href]'));
   for (const a of links) {
+    if (a.closest('.video-facade')) continue;
     const href = a.getAttribute('href') || '';
     const linkText = (a.textContent || '').trim();
     const labelHint = isUrlLikeText(linkText) ? '' : linkText;
@@ -246,7 +312,7 @@ export function transformVideosInDocument(doc: Document): DetectedVideo[] {
     const video = registerVideo(parsed);
     if (!video) continue;
 
-    const player = createPlayerElement(doc, video);
+    const player = createFacadeElement(doc, video);
     const parent = a.parentElement;
     const parentText = (parent?.textContent || '').trim();
     const isStandaloneInBlock =

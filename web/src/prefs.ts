@@ -69,60 +69,7 @@ export function applyReaderPrefs(prefs: ReaderPrefs): void {
   root.style.setProperty('--reader-line-height', LINE_HEIGHT_MAP[prefs.lineHeight]);
 }
 
-export type EntryViewMode = 'feed' | 'extracted' | 'iframe';
-
-const ENTRY_MODES_KEY = 'rss_reader_entry_modes_v1';
-const MAX_SAVED_ENTRY_MODES = 200;
-
-let entryModesCache: Array<[string, EntryViewMode]> | null = null;
-let entryModesStorageRef: Storage | null = null;
-
-function readEntryModesMap(): Array<[string, EntryViewMode]> {
-  if (typeof localStorage === 'undefined') return [];
-  if (entryModesCache !== null && entryModesStorageRef === localStorage) return entryModesCache;
-  entryModesStorageRef = localStorage;
-  try {
-    const raw = localStorage.getItem(ENTRY_MODES_KEY);
-    if (!raw) {
-      entryModesCache = [];
-      return entryModesCache;
-    }
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const out: Array<[string, EntryViewMode]> = [];
-    for (const [k, v] of Object.entries(parsed)) {
-      if (v === 'feed' || v === 'extracted' || v === 'iframe') {
-        out.push([k, v]);
-      }
-    }
-    entryModesCache = out;
-    return entryModesCache;
-  } catch {
-    entryModesCache = [];
-    return entryModesCache;
-  }
-}
-
-export function loadEntryViewMode(entryId: number): EntryViewMode | null {
-  const key = String(entryId);
-  const found = readEntryModesMap().find(([k]) => k === key);
-  return found ? found[1] : null;
-}
-
-export function saveEntryViewMode(entryId: number, mode: EntryViewMode): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    const key = String(entryId);
-    const entries = readEntryModesMap().filter(([k]) => k !== key);
-    entries.push([key, mode]);
-    const trimmed = entries.slice(-MAX_SAVED_ENTRY_MODES);
-    entryModesCache = trimmed;
-    const obj: Record<string, EntryViewMode> = {};
-    for (const [k, v] of trimmed) obj[k] = v;
-    localStorage.setItem(ENTRY_MODES_KEY, JSON.stringify(obj));
-  } catch {
-    // ignore storage quota errors
-  }
-}
+export type EntryViewMode = 'feed' | 'extracted';
 
 export type DefaultTimelineFilter = 'unread' | 'all';
 
@@ -165,7 +112,7 @@ function readFeedModesMap(): Record<string, EntryViewMode> {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const out: Record<string, EntryViewMode> = {};
     for (const [k, v] of Object.entries(parsed)) {
-      if (v === 'feed' || v === 'extracted' || v === 'iframe') {
+      if (v === 'feed' || v === 'extracted') {
         out[k] = v;
       }
     }
@@ -199,26 +146,13 @@ export function saveFeedViewMode(feedId: number, mode: EntryViewMode | null): vo
 }
 
 export function resolveInitialViewMode(opts: {
-  preferIframe: boolean;
-  hasUrl: boolean;
   hasExtractedHtml: boolean;
   feedFetchFulltext: boolean;
-  savedMode: EntryViewMode | null;
   feedDefaultMode?: EntryViewMode | null;
 }): EntryViewMode {
-  if (opts.savedMode === 'feed' || opts.savedMode === 'extracted' || opts.savedMode === 'iframe') {
-    if (opts.savedMode === 'iframe' && !opts.hasUrl) return 'feed';
-    return opts.savedMode;
-  }
-  if (
-    opts.feedDefaultMode === 'feed' ||
-    opts.feedDefaultMode === 'extracted' ||
-    opts.feedDefaultMode === 'iframe'
-  ) {
-    if (opts.feedDefaultMode === 'iframe' && !opts.hasUrl) return 'feed';
+  if (opts.feedDefaultMode === 'feed' || opts.feedDefaultMode === 'extracted') {
     return opts.feedDefaultMode;
   }
-  if (opts.preferIframe && opts.hasUrl) return 'iframe';
   if (opts.feedFetchFulltext && opts.hasExtractedHtml) return 'extracted';
   return 'feed';
 }

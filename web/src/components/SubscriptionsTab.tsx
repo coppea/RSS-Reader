@@ -11,15 +11,12 @@ import {
   IconChevronsDown,
   IconChevronsUp,
   IconEdit,
-  IconEyeOff,
   IconFolder,
-  IconInbox,
   IconLayers,
   IconMore,
   IconPlus,
   IconRefresh,
-  IconSearch,
-  IconStar
+  IconSearch
 } from './Icons';
 
 export interface ScopedViewTarget {
@@ -31,7 +28,6 @@ export interface ScopedViewTarget {
 
 interface SubscriptionsTabProps {
   feeds: Feed[];
-  unreadTotal: number;
   feedsError?: string | null;
   onRetryLoad?: () => void;
   onOpenScoped: (target: ScopedViewTarget) => void;
@@ -42,7 +38,6 @@ interface SubscriptionsTabProps {
 
 export function SubscriptionsTab({
   feeds,
-  unreadTotal,
   feedsError,
   onRetryLoad,
   onOpenScoped,
@@ -318,31 +313,7 @@ export function SubscriptionsTab({
         {!query && (
           <>
             <section className="ios-section">
-              <div className="ios-section-header">智能视图</div>
               <div className="ios-group-card">
-                <button
-                  type="button"
-                  className="ios-row ios-row-btn"
-                  onClick={() => onOpenScoped({ feedId: null, group: null, filter: 'unread', title: '全部未读' })}
-                >
-                  <span className="ios-icon-tile tone-orange"><IconInbox size={16} /></span>
-                  <span className="ios-row-main">
-                    <span className="ios-row-title">全部未读</span>
-                  </span>
-                  {unreadTotal > 0 && <span className="ios-row-value">{unreadTotal}</span>}
-                  <IconChevronRight size={16} className="ios-chevron" />
-                </button>
-                <button
-                  type="button"
-                  className="ios-row ios-row-btn"
-                  onClick={() => onOpenScoped({ feedId: null, group: null, filter: 'starred', title: '星标收藏' })}
-                >
-                  <span className="ios-icon-tile tone-amber"><IconStar size={16} /></span>
-                  <span className="ios-row-main">
-                    <span className="ios-row-title">星标收藏</span>
-                  </span>
-                  <IconChevronRight size={16} className="ios-chevron" />
-                </button>
                 <button
                   type="button"
                   className="ios-row ios-row-btn"
@@ -361,17 +332,6 @@ export function SubscriptionsTab({
                   {readLaterFeed && readLaterFeed.unread_count > 0 && (
                     <span className="ios-row-value">{readLaterFeed.unread_count}</span>
                   )}
-                  <IconChevronRight size={16} className="ios-chevron" />
-                </button>
-                <button
-                  type="button"
-                  className="ios-row ios-row-btn"
-                  onClick={() => onOpenScoped({ feedId: null, group: null, filter: 'hidden', title: '规则隐藏' })}
-                >
-                  <span className="ios-icon-tile tone-slate"><IconEyeOff size={16} /></span>
-                  <span className="ios-row-main">
-                    <span className="ios-row-title">规则隐藏</span>
-                  </span>
                   <IconChevronRight size={16} className="ios-chevron" />
                 </button>
               </div>

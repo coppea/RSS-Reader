@@ -952,7 +952,6 @@ export default function App() {
         {!scopedView && activeTab === 'feeds' && (
           <SubscriptionsTab
             feeds={feeds}
-            unreadTotal={unreadTotal}
             feedsError={feedsError}
             onRetryLoad={() => void loadFeeds()}
             onOpenScoped={handleOpenScoped}

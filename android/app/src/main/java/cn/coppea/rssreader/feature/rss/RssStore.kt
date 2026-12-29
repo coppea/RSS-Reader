@@ -149,7 +149,6 @@ class RssStore(
     }
 
     private val reportedHosts = HashSet<String>()
-    private val entryViewModes: LinkedHashMap<Long, Int> = loadIntMapPref(KEY_ENTRY_VIEW_MODES)
     private val feedViewModes: LinkedHashMap<Long, Int> = loadIntMapPref(KEY_FEED_VIEW_MODES)
 
     @Volatile
@@ -162,32 +161,9 @@ class RssStore(
         val parsed = runCatching { json.decodeFromString<Map<String, Int>>(raw) }.getOrNull() ?: return out
         parsed.forEach { (k, v) ->
             val id = k.toLongOrNull()
-            if (id != null && v in 0..2) out[id] = v
+            if (id != null && v in 0..1) out[id] = v
         }
         return out
-    }
-
-    fun getEntryViewMode(entryId: Long): Int? = synchronized(entryViewModes) {
-        entryViewModes[entryId]
-    }
-
-    fun setEntryViewMode(entryId: Long, mode: Int) {
-        if (mode !in 0..2) return
-        val snapshot = synchronized(entryViewModes) {
-            entryViewModes.remove(entryId)
-            entryViewModes[entryId] = mode
-            while (entryViewModes.size > MAX_SAVED_VIEW_MODES) {
-                val it = entryViewModes.entries.iterator()
-                if (it.hasNext()) {
-                    it.next()
-                    it.remove()
-                }
-            }
-            entryViewModes.entries.associate { (k, v) -> k.toString() to v }
-        }
-        prefsStore.edit {
-            putString(KEY_ENTRY_VIEW_MODES, json.encodeToString(snapshot))
-        }
     }
 
     fun getFeedViewMode(feedId: Long): Int? = synchronized(feedViewModes) {
@@ -195,7 +171,7 @@ class RssStore(
     }
 
     fun setFeedViewMode(feedId: Long, mode: Int?) {
-        if (mode != null && mode !in 0..2) return
+        if (mode != null && mode !in 0..1) return
         val snapshot = synchronized(feedViewModes) {
             if (mode == null) {
                 feedViewModes.remove(feedId)
@@ -256,13 +232,6 @@ class RssStore(
             defaultFilter = EntryFilter.fromWire(prefsStore.getString(KEY_DEFAULT_FILTER, "unread") ?: "unread"),
             volumeKeyScroll = prefsStore.getBoolean(KEY_VOLUME_SCROLL, false),
             useCustomTabsForLinks = prefsStore.getBoolean(KEY_CUSTOM_TABS_LINKS, true),
-            originalPageInCustomTabs = prefsStore.getBoolean(KEY_CUSTOM_TABS_ORIG, false),
-            rightSwipeAction = SwipeGestureAction.fromWire(prefsStore.getString(KEY_RIGHT_SWIPE, "toggle_read") ?: "toggle_read"),
-            leftSwipeAction = SwipeGestureAction.fromWire(
-                prefsStore.getString(KEY_LEFT_SWIPE, null),
-                default = SwipeGestureAction.TOGGLE_STAR,
-            ),
-            markReadOnScroll = prefsStore.getBoolean(KEY_MARK_READ_ON_SCROLL, false),
             swipeArticleNav = prefsStore.getBoolean(KEY_SWIPE_ARTICLE_NAV, true),
             bgSyncIntervalHours = prefsStore.getInt(KEY_BG_SYNC_HOURS, 2).coerceIn(0, 6),
             offlineWifiOnly = prefsStore.getBoolean(KEY_OFFLINE_WIFI_ONLY, true),
@@ -339,10 +308,8 @@ class RssStore(
         secrets.clear()
         runCatching { legacyCacheFile?.delete() }
         runCatching { storage.clearAll() }
-        synchronized(entryViewModes) { entryViewModes.clear() }
         synchronized(feedViewModes) { feedViewModes.clear() }
         prefsStore.edit {
-            remove(KEY_ENTRY_VIEW_MODES)
             remove(KEY_FEED_VIEW_MODES)
         }
         _state.update {
@@ -386,10 +353,6 @@ class RssStore(
             putString(KEY_DEFAULT_FILTER, next.defaultFilter.wire)
             putBoolean(KEY_VOLUME_SCROLL, next.volumeKeyScroll)
             putBoolean(KEY_CUSTOM_TABS_LINKS, next.useCustomTabsForLinks)
-            putBoolean(KEY_CUSTOM_TABS_ORIG, next.originalPageInCustomTabs)
-            putString(KEY_RIGHT_SWIPE, next.rightSwipeAction.wire)
-            putString(KEY_LEFT_SWIPE, next.leftSwipeAction.wire)
-            putBoolean(KEY_MARK_READ_ON_SCROLL, next.markReadOnScroll)
             putBoolean(KEY_SWIPE_ARTICLE_NAV, next.swipeArticleNav)
             putInt(KEY_BG_SYNC_HOURS, next.bgSyncIntervalHours)
             putBoolean(KEY_OFFLINE_WIFI_ONLY, next.offlineWifiOnly)
@@ -1516,17 +1479,11 @@ class RssStore(
         const val KEY_DEFAULT_FILTER = "default_filter"
         const val KEY_VOLUME_SCROLL = "volume_key_scroll"
         const val KEY_CUSTOM_TABS_LINKS = "custom_tabs_links"
-        const val KEY_CUSTOM_TABS_ORIG = "custom_tabs_original_page"
-        const val KEY_RIGHT_SWIPE = "right_swipe_action"
-        const val KEY_LEFT_SWIPE = "left_swipe_action"
-        const val KEY_MARK_READ_ON_SCROLL = "mark_read_on_scroll"
         const val KEY_SWIPE_ARTICLE_NAV = "swipe_article_nav"
         const val KEY_BG_SYNC_HOURS = "bg_sync_interval_hours"
         const val KEY_OFFLINE_WIFI_ONLY = "offline_wifi_only"
         const val KEY_OFFLINE_MAX_ARTICLES = "offline_max_articles"
-        const val KEY_ENTRY_VIEW_MODES = "entry_view_modes_json"
         const val KEY_FEED_VIEW_MODES = "feed_view_modes_json"
-        const val MAX_SAVED_VIEW_MODES = 200
         const val MAX_OVERRIDES = 200
         const val LEGACY_CACHE_FILE_NAME = "rss_cache_v1.json"
         const val MAX_ENTRY_CACHE = 24

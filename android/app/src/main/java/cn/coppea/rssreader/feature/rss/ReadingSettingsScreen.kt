@@ -38,9 +38,6 @@ fun ReadingSettingsScreen(
         ?: 1
     val defaultFilterOptions = remember { persistentListOf("未读", "全部") }
     val selectedDefaultFilterIdx = if (state.prefs.defaultFilter == EntryFilter.ALL) 1 else 0
-    val swipeLabels = remember { SwipeGestureAction.entries.map { it.label }.toImmutableList() }
-    val selectedRightSwipeIdx = SwipeGestureAction.entries.indexOf(state.prefs.rightSwipeAction).coerceAtLeast(0)
-    val selectedLeftSwipeIdx = SwipeGestureAction.entries.indexOf(state.prefs.leftSwipeAction).coerceAtLeast(0)
 
     FeatureSettingsScaffold(
         title = "阅读与外观",
@@ -133,38 +130,8 @@ fun ReadingSettingsScreen(
 
         MochiListSection(
             header = "手势与快捷操作",
-            footer = "右滑与左滑均可直接触发快捷动作，长按文章可批量标为已读。正文横滑会自动避开系统侧滑返回边缘。",
+            footer = "左滑文章可快捷标读或星标，长按文章可批量标为已读。正文横滑会自动避开系统侧滑返回边缘。",
         ) {
-            MochiListPickerRow(
-                title = "列表右滑动作",
-                options = swipeLabels,
-                selectedIndex = selectedRightSwipeIdx,
-                onSelect = { idx ->
-                    val action = SwipeGestureAction.entries.getOrElse(idx) { SwipeGestureAction.TOGGLE_READ }
-                    store.updatePrefs { it.copy(rightSwipeAction = action) }
-                },
-            )
-            MochiListPickerRow(
-                title = "列表左滑动作",
-                options = swipeLabels,
-                selectedIndex = selectedLeftSwipeIdx,
-                onSelect = { idx ->
-                    val action = SwipeGestureAction.entries.getOrElse(idx) { SwipeGestureAction.TOGGLE_STAR }
-                    store.updatePrefs { it.copy(leftSwipeAction = action) }
-                },
-            )
-            MochiListRow(
-                title = "滚动自动标已读",
-                subtitle = "文章完全滑出屏幕顶部后自动标为已读",
-                trailing = {
-                    MochiSwitch(
-                        checked = state.prefs.markReadOnScroll,
-                        onCheckedChange = { checked ->
-                            store.updatePrefs { it.copy(markReadOnScroll = checked) }
-                        },
-                    )
-                },
-            )
             MochiListRow(
                 title = "正文左右滑切篇",
                 subtitle = "横滑切换上一篇或下一篇",
@@ -185,24 +152,12 @@ fun ReadingSettingsScreen(
         ) {
             MochiListRow(
                 title = "外链使用内置浏览器",
-                subtitle = "点击正文内链接时通过 Custom Tabs 打开",
+                subtitle = "点击正文内链接或「原页」时通过 Custom Tabs 打开",
                 trailing = {
                     MochiSwitch(
                         checked = state.prefs.useCustomTabsForLinks,
                         onCheckedChange = { checked ->
                             store.updatePrefs { it.copy(useCustomTabsForLinks = checked) }
-                        },
-                    )
-                },
-            )
-            MochiListRow(
-                title = "「原页」直接用内置浏览器",
-                subtitle = "关闭时在文章内嵌 WebView 中加载原页",
-                trailing = {
-                    MochiSwitch(
-                        checked = state.prefs.originalPageInCustomTabs,
-                        onCheckedChange = { checked ->
-                            store.updatePrefs { it.copy(originalPageInCustomTabs = checked) }
                         },
                     )
                 },

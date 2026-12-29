@@ -447,19 +447,6 @@ enum class EntryFilter(val wire: String, val label: String) {
     }
 }
 
-enum class SwipeGestureAction(val wire: String, val label: String) {
-    TOGGLE_READ("toggle_read", "切换已读/未读"),
-    TOGGLE_STAR("toggle_star", "切换星标"),
-    OPEN_BROWSER("open_browser", "内置浏览器打开"),
-    NONE("none", "关闭"),
-    ;
-
-    companion object {
-        fun fromWire(value: String?, default: SwipeGestureAction = TOGGLE_READ): SwipeGestureAction =
-            entries.firstOrNull { it.wire == value } ?: default
-    }
-}
-
 data class ReaderPrefs(
     val fontSizeSp: Int = 16,
     val lineHeight: Float = 1.75f,
@@ -467,10 +454,6 @@ data class ReaderPrefs(
     val defaultFilter: EntryFilter = EntryFilter.UNREAD,
     val volumeKeyScroll: Boolean = false,
     val useCustomTabsForLinks: Boolean = true,
-    val originalPageInCustomTabs: Boolean = false,
-    val rightSwipeAction: SwipeGestureAction = SwipeGestureAction.TOGGLE_READ,
-    val leftSwipeAction: SwipeGestureAction = SwipeGestureAction.TOGGLE_STAR,
-    val markReadOnScroll: Boolean = false,
     val swipeArticleNav: Boolean = true,
     val bgSyncIntervalHours: Int = 2,
     val offlineWifiOnly: Boolean = true,
@@ -575,26 +558,19 @@ object RssFormatters {
 }
 
 /**
- * Resolves the initial reader view mode (0 = Feed, 1 = Extracted fulltext, 2 = Original iframe):
- * 1. Explicit per-entry mode chosen by the user (fallback to 0 if iframe has no URL)
- * 2. Per-feed default mode saved by the user (fallback to 0 if iframe has no URL)
- * 3. Rule-forced `preferIframe` (when URL exists)
- * 4. Feed configured with `fetch_fulltext_on_ingest` and extraction succeeded
- * 5. Default to Feed (0)
+ * Resolves the initial reader view mode (0 = Feed, 1 = Extracted fulltext):
+ * 1. Per-feed default mode saved by the user (0 or 1)
+ * 2. Feed configured with `fetch_fulltext_on_ingest` and extraction succeeded
+ * 3. Default to Feed (0)
  */
 fun resolveInitialArticleMode(
     entry: EntryDetailDto,
     feedFetchFulltext: Boolean,
-    savedMode: Int?,
     feedDefaultMode: Int? = null,
 ): Int {
-    if (savedMode != null && savedMode in 0..2) {
-        return if (savedMode == 2 && entry.url.isBlank()) 0 else savedMode
+    if (feedDefaultMode != null && feedDefaultMode in 0..1) {
+        return feedDefaultMode
     }
-    if (feedDefaultMode != null && feedDefaultMode in 0..2) {
-        return if (feedDefaultMode == 2 && entry.url.isBlank()) 0 else feedDefaultMode
-    }
-    if (entry.preferIframe && entry.url.isNotBlank()) return 2
     if (feedFetchFulltext && entry.extractionStatus == "ok" && !entry.extractedHtml.isNullOrBlank()) return 1
     return 0
 }

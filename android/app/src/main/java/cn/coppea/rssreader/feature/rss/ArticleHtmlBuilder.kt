@@ -77,7 +77,7 @@ object ArticleHtmlBuilder {
             }.orEmpty()
 
         val extractWarnHtml = if (entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank()) {
-            "<div class=\"warn-note\"><span>全文抽取失败：${escapeHtml(entry.extractionError)}（已回退为 Feed 原文，可切「原页」浏览）</span><button type=\"button\" class=\"warn-retry-btn\" id=\"warn-retry-btn\">重试抽取</button></div>"
+            "<div class=\"warn-note\"><span>全文抽取失败：${escapeHtml(entry.extractionError)}（已回退为 Feed 原文，可点「原页」打开）</span><button type=\"button\" class=\"warn-retry-btn\" id=\"warn-retry-btn\">重试抽取</button></div>"
         } else {
             ""
         }
@@ -270,6 +270,75 @@ body[data-tr-mode="translated"] .tr-text {
   border-top: 1px solid var(--border);
   margin: 20px 0;
 }
+.video-facade {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--quote-bg);
+}
+.video-facade-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  color: var(--fg);
+  font: inherit;
+}
+.video-facade-play {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--accent);
+  position: relative;
+  flex-shrink: 0;
+}
+.video-facade-play::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  top: 12px;
+  border-style: solid;
+  border-width: 8px 0 8px 13px;
+  border-color: transparent transparent transparent #FFFFFF;
+}
+.video-facade-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.video-facade-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  line-height: 1.2;
+}
+.video-facade-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.video-facade-hint {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.3;
+}
 .video-inline-player {
   position: relative;
   width: 100%;
@@ -407,7 +476,7 @@ body[data-tr-mode="translated"] .tr-text {
 <div class="article-title-tr" id="title-tr"></div>
 $ruleHitHtml
 $extractWarnHtml
-<article class="article-body" id="content">${processedBody.ifBlank { "<p class=\"empty-hint\">当前内容为空，可切换「全文」或「原页」查看。</p>" }}</article>
+<article class="article-body" id="content">${processedBody.ifBlank { "<p class=\"empty-hint\">当前内容为空，可切换「全文」或打开「原页」查看。</p>" }}</article>
 $pullOpenFooterHtml
 <script>
 (function() {
@@ -557,26 +626,74 @@ $pullOpenFooterHtml
     return null;
   }
 
-  function createVideoPlayer(info) {
+  function mountVideoFacade(facade) {
+    var embedUrl = String(facade.getAttribute('data-embed-url') || '').trim();
+    if (!/^https?:\/\//i.test(embedUrl)) return;
+    var embedType = facade.getAttribute('data-embed-type') === 'video' ? 'video' : 'iframe';
+    var title = facade.getAttribute('data-video-title') || '视频';
     var wrap = document.createElement('div');
     wrap.className = 'video-inline-player';
-    if (info.embedType === 'video') {
+    if (embedType === 'video') {
       var el = document.createElement('video');
-      el.src = info.embedUrl;
+      el.src = embedUrl;
       el.controls = true;
       el.playsInline = true;
       el.preload = 'metadata';
       wrap.appendChild(el);
     } else {
       var fr = document.createElement('iframe');
-      fr.src = info.embedUrl;
-      fr.title = info.title || info.platformLabel;
-      fr.loading = 'lazy';
+      fr.src = embedUrl;
+      fr.title = title;
       fr.allowFullscreen = true;
       fr.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
       fr.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
       wrap.appendChild(fr);
     }
+    if (facade.parentNode) facade.parentNode.replaceChild(wrap, facade);
+  }
+
+  function createVideoFacade(info) {
+    var wrap = document.createElement('div');
+    wrap.className = 'video-facade';
+    wrap.setAttribute('data-embed-type', info.embedType || 'iframe');
+    wrap.setAttribute('data-embed-url', info.embedUrl || '');
+    wrap.setAttribute('data-video-title', info.title || info.platformLabel || '视频');
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'video-facade-btn';
+    btn.setAttribute('aria-label', '点击播放 ' + (info.title || info.platformLabel || '视频'));
+
+    var play = document.createElement('span');
+    play.className = 'video-facade-play';
+    play.setAttribute('aria-hidden', 'true');
+    btn.appendChild(play);
+
+    var meta = document.createElement('span');
+    meta.className = 'video-facade-meta';
+
+    var badge = document.createElement('span');
+    badge.className = 'video-facade-badge';
+    badge.textContent = info.platformLabel || '视频';
+    meta.appendChild(badge);
+
+    var title = document.createElement('span');
+    title.className = 'video-facade-title';
+    title.textContent = info.title || info.platformLabel || '视频';
+    meta.appendChild(title);
+
+    var hint = document.createElement('span');
+    hint.className = 'video-facade-hint';
+    hint.textContent = '点击加载播放器';
+    meta.appendChild(hint);
+
+    btn.appendChild(meta);
+    btn.addEventListener('click', function(ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      mountVideoFacade(wrap);
+    });
+    wrap.appendChild(btn);
     return wrap;
   }
 
@@ -593,7 +710,7 @@ $pullOpenFooterHtml
     var parsed = parseVideoUrl(src, frame.getAttribute('title') || '');
     if (!parsed) return;
     if (registerVideo(parsed)) {
-      if (frame.parentNode) frame.parentNode.replaceChild(createVideoPlayer(parsed), frame);
+      if (frame.parentNode) frame.parentNode.replaceChild(createVideoFacade(parsed), frame);
     } else if (frame.parentNode) {
       frame.parentNode.removeChild(frame);
     }
@@ -612,19 +729,19 @@ $pullOpenFooterHtml
       sourceUrl: src
     };
     if (registerVideo(parsed) && v.parentNode) {
-      v.parentNode.replaceChild(createVideoPlayer(parsed), v);
+      v.parentNode.replaceChild(createVideoFacade(parsed), v);
     }
   });
 
   var links = Array.prototype.slice.call(document.querySelectorAll('#content a[href]'));
   links.forEach(function(a) {
-    if (a.closest('.video-inline-player')) return;
+    if (a.closest('.video-inline-player, .video-facade')) return;
     var href = a.getAttribute('href') || '';
     var linkText = (a.textContent || '').trim();
     var labelHint = isUrlLikeText(linkText) ? '' : linkText;
     var parsed = parseVideoUrl(href, labelHint);
     if (!parsed || !registerVideo(parsed)) return;
-    var player = createVideoPlayer(parsed);
+    var player = createVideoFacade(parsed);
     var parent = a.parentElement;
     var parentText = (parent && parent.textContent ? parent.textContent : '').trim();
     var blockTags = { P: 1, DIV: 1, LI: 1, BLOCKQUOTE: 1 };
@@ -642,7 +759,7 @@ $pullOpenFooterHtml
   });
 
   var imgs = Array.prototype.slice.call(document.querySelectorAll('#content img')).filter(function(im) {
-    return !im.closest('.video-inline-player');
+    return !im.closest('.video-inline-player, .video-facade');
   });
   imgs.forEach(function(img, idx) {
     img.setAttribute('decoding', 'async');
@@ -677,8 +794,8 @@ $pullOpenFooterHtml
   var bIdx = 0;
   for (var i = 0; i < candidates.length; i++) {
     var el = candidates[i];
-    if (el.closest('pre, code, script, style, svg, .video-inline-player')) continue;
-    if (el.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, table, pre, .video-inline-player')) continue;
+    if (el.closest('pre, code, script, style, svg, .video-inline-player, .video-facade')) continue;
+    if (el.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, table, pre, .video-inline-player, .video-facade')) continue;
     var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
     if (text.length < 4 || PURE_URL.test(text) || PURE_SYMBOL.test(text)) continue;
     var id = 'b' + (bIdx++);
@@ -910,7 +1027,7 @@ $pullOpenFooterHtml
       if (tag === 'PRE' || tag === 'TABLE' || tag === 'IFRAME' || tag === 'VIDEO' || tag === 'CODE') {
         return true;
       }
-      if (el.classList && el.classList.contains('video-inline-player')) return true;
+      if (el.classList && (el.classList.contains('video-inline-player') || el.classList.contains('video-facade'))) return true;
       if (el.scrollWidth && el.clientWidth && el.scrollWidth > el.clientWidth + 4) {
         var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
         if (cs && (cs.overflowX === 'auto' || cs.overflowX === 'scroll')) return true;

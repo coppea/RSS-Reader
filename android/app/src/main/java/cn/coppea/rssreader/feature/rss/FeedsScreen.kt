@@ -279,42 +279,7 @@ fun FeedsScreen(
             }
 
             if (trimmedQuery.isEmpty()) {
-                mochiListSection(key = "smart-views", header = "智能视图") {
-                    row(key = "smart-unread") {
-                        MochiListRow(
-                            title = "全部未读",
-                            value = if (state.unreadTotal > 0) "${state.unreadTotal}" else null,
-                            chevron = true,
-                            leadingStyle = MochiListLeadingStyle.Tile,
-                            leading = {
-                                MochiListIconTile(containerColor = orange) {
-                                    MochiLucideIcon("inbox", size = 16.dp)
-                                }
-                            },
-                            onClick = {
-                                onOpenScopedTimeline(
-                                    AppRoute.ScopedTimeline(filterWire = "unread", title = "全部未读"),
-                                )
-                            },
-                        )
-                    }
-                    row(key = "smart-starred") {
-                        MochiListRow(
-                            title = "星标收藏",
-                            chevron = true,
-                            leadingStyle = MochiListLeadingStyle.Tile,
-                            leading = {
-                                MochiListIconTile(containerColor = amber) {
-                                    MochiLucideIcon("star", size = 16.dp)
-                                }
-                            },
-                            onClick = {
-                                onOpenScopedTimeline(
-                                    AppRoute.ScopedTimeline(filterWire = "starred", title = "星标收藏"),
-                                )
-                            },
-                        )
-                    }
+                mochiListSection(key = "read-later") {
                     row(key = "smart-read-later") {
                         val rlUnread = readLaterFeed?.unreadCount ?: 0
                         MochiListRow(
@@ -336,23 +301,6 @@ fun FeedsScreen(
                                 } else {
                                     toast.show("暂无稍后阅读文章", subtitle = "从其他 App 分享链接即可保存")
                                 }
-                            },
-                        )
-                    }
-                    row(key = "smart-hidden") {
-                        MochiListRow(
-                            title = "规则隐藏",
-                            chevron = true,
-                            leadingStyle = MochiListLeadingStyle.Tile,
-                            leading = {
-                                MochiListIconTile(containerColor = slate) {
-                                    MochiLucideIcon("eye-off", size = 16.dp)
-                                }
-                            },
-                            onClick = {
-                                onOpenScopedTimeline(
-                                    AppRoute.ScopedTimeline(filterWire = "hidden", title = "规则隐藏"),
-                                )
                             },
                         )
                     }

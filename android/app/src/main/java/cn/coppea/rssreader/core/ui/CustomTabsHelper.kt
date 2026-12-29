@@ -2,19 +2,12 @@ package cn.coppea.rssreader.core.ui
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabColorSchemeParams
-import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.browser.customtabs.CustomTabsServiceConnection
-import androidx.browser.customtabs.CustomTabsSession
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.LocalContext
 
 object CustomTabsHelper {
     private const val DARK_TOOLBAR_COLOR = 0xFF000000.toInt()
@@ -76,50 +69,5 @@ object CustomTabsHelper {
         is Activity -> this
         is ContextWrapper -> baseContext.findActivity()
         else -> null
-    }
-}
-
-@Composable
-fun rememberCustomTabsWarmup(url: String?, enabled: Boolean) {
-    val context = LocalContext.current
-    DisposableEffect(context, url, enabled) {
-        val clean = url?.trim().orEmpty()
-        val isHttp = clean.startsWith("http://", ignoreCase = true) ||
-            clean.startsWith("https://", ignoreCase = true)
-        if (!enabled || !isHttp) {
-            return@DisposableEffect onDispose {}
-        }
-
-        val packageName = runCatching { CustomTabsClient.getPackageName(context, null) }.getOrNull()
-        if (packageName.isNullOrBlank()) {
-            return@DisposableEffect onDispose {}
-        }
-
-        var bound = false
-        var activeSession: CustomTabsSession? = null
-        val connection = object : CustomTabsServiceConnection() {
-            override fun onCustomTabsServiceConnected(name: ComponentName, client: CustomTabsClient) {
-                runCatching {
-                    client.warmup(0L)
-                    activeSession = client.newSession(null)
-                    activeSession?.mayLaunchUrl(Uri.parse(clean), null, null)
-                }
-            }
-
-            override fun onServiceDisconnected(name: ComponentName) {
-                activeSession = null
-            }
-        }
-
-        bound = runCatching {
-            CustomTabsClient.bindCustomTabsService(context, packageName, connection)
-        }.getOrDefault(false)
-
-        onDispose {
-            activeSession = null
-            if (bound) {
-                runCatching { context.unbindService(connection) }
-            }
-        }
     }
 }

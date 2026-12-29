@@ -17,10 +17,9 @@ import {
 } from '../api';
 import { copyText, openExternalUrl, shareOrCopy } from '../clipboard';
 import {
-  loadEntryViewMode,
+  type EntryViewMode,
   loadFeedViewMode,
   resolveInitialViewMode,
-  saveEntryViewMode,
   saveFeedViewMode
 } from '../prefs';
 import {
@@ -28,6 +27,7 @@ import {
   applyTranslationsToContainer,
   prepareArticleHtml
 } from '../translate';
+import { mountVideoPlayer } from '../video';
 import {
   IconArrowUp,
   IconBack,
@@ -67,8 +67,6 @@ interface ArticleSheetProps {
   onStateChange: (id: number, patch: { read?: boolean; starred?: boolean }, feedId?: number) => void;
   onToast: (msg: string) => void;
 }
-
-type ReaderViewMode = 'feed' | 'extracted' | 'iframe';
 
 function hostOf(rawUrl: string): string {
   try {
@@ -153,7 +151,7 @@ export function ArticleSheet({
   const [detail, setDetail] = useState<EntryDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [extracting, setExtracting] = useState(false);
-  const [viewMode, setViewMode] = useState<ReaderViewMode>('feed');
+  const [viewMode, setViewMode] = useState<EntryViewMode>('feed');
   const [rememberFeedDefault, setRememberFeedDefault] = useState(false);
   const [lightbox, setLightbox] = useState<{
     images: Array<{ src: string; alt: string }>;
@@ -260,8 +258,7 @@ export function ArticleSheet({
 
   // Track scroll progress (GPU scaleX) and auto-hide/show floating header without re-rendering React
   useEffect(() => {
-    const isFloatingMode = viewMode !== 'iframe';
-    if (!open || !isFloatingMode) return;
+    if (!open) return;
     const el = scrollRef.current;
     if (!el) return;
 
@@ -350,11 +347,8 @@ export function ArticleSheet({
       const feedCfg = feeds.find((f) => f.id === data.feed_id);
       setViewMode(
         resolveInitialViewMode({
-          preferIframe: Boolean(data.prefer_iframe),
-          hasUrl: Boolean(data.url),
           hasExtractedHtml: Boolean(data.extracted_html),
           feedFetchFulltext: Boolean(feedCfg?.fetch_fulltext_on_ingest),
-          savedMode: loadEntryViewMode(data.id),
           feedDefaultMode
         })
       );
@@ -401,7 +395,7 @@ export function ArticleSheet({
   // Attach image error listener: direct-first fallback to signed /img proxy + auto-learn host
   useEffect(() => {
     const container = contentRef.current;
-    if (!container || viewMode === 'iframe') return;
+    if (!container) return;
 
     function handleImgError(e: Event) {
       const target = e.target;
@@ -430,15 +424,15 @@ export function ArticleSheet({
     : '';
 
   const { html: renderedHtml, blocks: translatableBlocks } = useMemo(
-    () => (viewMode === 'iframe' ? { html: '', blocks: [] } : prepareArticleHtml(activeHtml)),
-    [activeHtml, viewMode]
+    () => prepareArticleHtml(activeHtml),
+    [activeHtml]
   );
 
   const sourceMode: 'feed' | 'extracted' = viewMode === 'extracted' && detail?.extracted_html ? 'extracted' : 'feed';
 
   const runSummary = useCallback(
     async (force: boolean) => {
-      if (!detail || viewMode === 'iframe') return;
+      if (!detail) return;
       if (summaryAbortRef.current) summaryAbortRef.current.abort();
       const ctrl = new AbortController();
       summaryAbortRef.current = ctrl;
@@ -491,12 +485,12 @@ export function ArticleSheet({
         }
       }
     },
-    [detail, viewMode, sourceMode]
+    [detail, sourceMode]
   );
 
   const runTranslate = useCallback(
     async (force: boolean) => {
-      if (!detail || viewMode === 'iframe') return;
+      if (!detail) return;
       if (translatableBlocks.length === 0 && !detail.title.trim()) {
         onToast('没有可翻译的文本段落');
         return;
@@ -577,12 +571,12 @@ export function ArticleSheet({
         }
       }
     },
-    [detail, viewMode, sourceMode, translatableBlocks, defaultTranslateDisplay, onToast]
+    [detail, sourceMode, translatableBlocks, defaultTranslateDisplay, onToast]
   );
 
   // Load cached AI summary & translation when opening an article (and lazy-run rule actions)
   useEffect(() => {
-    if (!open || !detail || loading || viewMode === 'iframe') return;
+    if (!open || !detail || loading) return;
     const key = `${detail.id}:${sourceMode}`;
     if (autoTriggeredRef.current === key) return;
     autoTriggeredRef.current = key;
@@ -617,18 +611,16 @@ export function ArticleSheet({
     return () => {
       cancelled = true;
     };
-  }, [open, detail, loading, viewMode, sourceMode, defaultTranslateDisplay, runSummary, runTranslate]);
+  }, [open, detail, loading, sourceMode, defaultTranslateDisplay, runSummary, runTranslate]);
 
   // Apply bilingual / translated DOM overlay whenever HTML, translation blocks, or mode changes
   useEffect(() => {
-    if (viewMode === 'iframe') return;
     applyTranslationsToContainer(contentRef.current, trBlocks, trMode);
-  }, [renderedHtml, trBlocks, trMode, viewMode]);
+  }, [renderedHtml, trBlocks, trMode]);
 
   async function triggerExtraction(force: boolean) {
     if (!detail || extracting) return;
     if (!force && detail.extracted_html) {
-      saveEntryViewMode(detail.id, 'extracted');
       if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'extracted');
       setViewMode('extracted');
       return;
@@ -645,7 +637,6 @@ export function ArticleSheet({
         };
         patchCachedEntry(detail.id, patch);
         setDetail((prev) => (prev ? { ...prev, ...patch } : prev));
-        saveEntryViewMode(detail.id, 'extracted');
         if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'extracted');
         setViewMode('extracted');
         onToast(force ? '已更新全文' : `全文抽取成功（${res.method}）`);
@@ -674,7 +665,7 @@ export function ArticleSheet({
 
   // Inoreader-style bottom pull-up touch gesture (direct DOM updates, zero React re-renders)
   useEffect(() => {
-    if (!open || viewMode === 'iframe' || !detail?.url) return;
+    if (!open || !detail?.url) return;
     const scroller = scrollRef.current;
     if (!scroller) return;
 
@@ -761,7 +752,7 @@ export function ArticleSheet({
       scroller.removeEventListener('touchend', finishPull);
       scroller.removeEventListener('touchcancel', cancelPull);
     };
-  }, [open, viewMode, detail?.url, handleOpenOriginal]);
+  }, [open, detail?.url, handleOpenOriginal]);
 
   async function handleCopyUrl() {
     if (!detail?.url) return;
@@ -810,18 +801,29 @@ export function ArticleSheet({
     else if (result === 'failed') onToast('分享不可用，且复制失败');
   }
 
-  // Delegated click handler for fullscreen image lightbox
+  // Delegated click handler for video facades and fullscreen image lightbox
   useEffect(() => {
     const container = contentRef.current;
-    if (!container || viewMode === 'iframe') return;
+    if (!container) return;
 
     function handleClick(e: MouseEvent) {
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
+      // Click-to-play video facade
+      const facadeBtn = target.closest('.video-facade-btn') as HTMLElement | null;
+      if (facadeBtn) {
+        const facade = facadeBtn.closest('.video-facade') as HTMLElement | null;
+        if (facade) {
+          e.preventDefault();
+          mountVideoPlayer(facade);
+          return;
+        }
+      }
+
       // Fullscreen image lightbox (preserve external non-image links)
       const imgEl = target.closest('img') as HTMLImageElement | null;
-      if (imgEl && !imgEl.closest('.video-inline-player')) {
+      if (imgEl && !imgEl.closest('.video-inline-player, .video-facade')) {
         const parentLink = imgEl.closest('a') as HTMLAnchorElement | null;
         if (parentLink) {
           const href = parentLink.href || '';
@@ -830,7 +832,7 @@ export function ArticleSheet({
           e.preventDefault();
         }
         const allImgs = Array.from(container!.querySelectorAll('img')).filter(
-          (im) => !im.closest('.video-inline-player') && (im.currentSrc || im.src)
+          (im) => !im.closest('.video-inline-player, .video-facade') && (im.currentSrc || im.src)
         );
         const images = allImgs.map((im) => ({ src: im.currentSrc || im.src, alt: im.alt || '' }));
         const index = Math.max(0, allImgs.indexOf(imgEl));
@@ -843,7 +845,7 @@ export function ArticleSheet({
 
     container.addEventListener('click', handleClick);
     return () => container.removeEventListener('click', handleClick);
-  }, [viewMode]);
+  }, []);
 
   useEffect(() => {
     if (!lightbox) return;
@@ -869,17 +871,16 @@ export function ArticleSheet({
   }, [lightbox]);
 
   const hasTranslation = Boolean(trTitle) || Object.keys(trBlocks).length > 0;
-  const isFloatingHeader = viewMode !== 'iframe';
   const aiActive = Boolean(summaryText) || summaryStreaming || trLoading || trMode !== 'original';
   const detailHost = detail?.url ? hostOf(detail.url) : '';
-  const trActive = viewMode !== 'iframe' && (trLoading || trMode !== 'original');
-  const summaryHighlighted = viewMode !== 'iframe' && !summaryExpanded && (Boolean(summaryText) || summaryStreaming);
+  const trActive = trLoading || trMode !== 'original';
+  const summaryHighlighted = !summaryExpanded && (Boolean(summaryText) || summaryStreaming);
 
   return (
     <aside className={`sheet article-sheet-shell ${open ? 'open' : ''}`} aria-hidden={!open} role="dialog" aria-label="文章详情">
       <header
         ref={headerRef}
-        className={`sheet-header article-sheet-header${isFloatingHeader ? ' is-floating is-at-top' : ''}`}
+        className="sheet-header article-sheet-header is-floating is-at-top"
       >
         <button type="button" className="icon-btn header-back-btn" onClick={onBack}>
           <IconBack size={16} />
@@ -901,107 +902,88 @@ export function ArticleSheet({
         </button>
       </header>
 
-      {isFloatingHeader && detail && !loading && (
+      {detail && !loading && (
         <div className="reading-progress-track" aria-hidden="true">
           <div ref={progressBarRef} className="reading-progress-bar" />
         </div>
       )}
 
-      {viewMode === 'iframe' && detail && !loading ? (
-        <div className="iframe-container">
-          <div className="iframe-tip-bar">
-            <span>内嵌原页 · 若显示空白或拒绝连接，请点右侧浏览器打开</span>
-            <a href={detail.url} target="_blank" rel="noopener noreferrer" className="btn btn-xs btn-accent">
-              浏览器打开
-            </a>
-          </div>
-          <iframe
-            key={detail.url}
-            src={detail.url}
-            title={detail.title}
-            className="article-iframe"
-            referrerPolicy="no-referrer"
-            allow="fullscreen"
-          />
-        </div>
-      ) : (
-        <div ref={scrollRef} className="sheet-body article-sheet-body">
-          {loading && <div className="state-box">加载中…</div>}
-          {error && <div className="state-box error">{error}</div>}
-          {detail && !loading && (
-            <article className="reader-article">
-              <div className="article-meta">
-                <span className="source-tag">{detail.feed_title}</span>
-                {detail.author && <span className="meta-muted">{detail.author}</span>}
-                <span className="meta-muted">{formatRelativeTime(detail.published_at)}</span>
-                {detail.labels.map((lbl) => (
-                  <span key={lbl} className="label-pill">{lbl}</span>
-                ))}
+      <div ref={scrollRef} className="sheet-body article-sheet-body">
+        {loading && <div className="state-box">加载中…</div>}
+        {error && <div className="state-box error">{error}</div>}
+        {detail && !loading && (
+          <article className="reader-article">
+            <div className="article-meta">
+              <span className="source-tag">{detail.feed_title}</span>
+              {detail.author && <span className="meta-muted">{detail.author}</span>}
+              <span className="meta-muted">{formatRelativeTime(detail.published_at)}</span>
+              {detail.labels.map((lbl) => (
+                <span key={lbl} className="label-pill">{lbl}</span>
+              ))}
+            </div>
+
+            {!(trTitle && trMode === 'translated') && (
+              <h2 className="article-title">{detail.title}</h2>
+            )}
+            {trTitle && trMode !== 'original' && (
+              <h2 className={`article-title-tr ${trMode === 'translated' ? 'is-primary' : ''}`}>
+                {trTitle}
+              </h2>
+            )}
+
+            {detail.rule_hits.length > 0 && (
+              <div className="rule-hit-note">
+                命中规则：{detail.rule_hits.map((h) => h.ruleName).join('、')}
               </div>
+            )}
 
-              {!(trTitle && trMode === 'translated') && (
-                <h2 className="article-title">{detail.title}</h2>
-              )}
-              {trTitle && trMode !== 'original' && (
-                <h2 className={`article-title-tr ${trMode === 'translated' ? 'is-primary' : ''}`}>
-                  {trTitle}
-                </h2>
-              )}
-
-              {detail.rule_hits.length > 0 && (
-                <div className="rule-hit-note">
-                  命中规则：{detail.rule_hits.map((h) => h.ruleName).join('、')}
-                </div>
-              )}
-
-              {detail.extraction_status === 'failed' && detail.extraction_error && (
-                <div className="warn-note">
-                  <span>全文抽取失败：{detail.extraction_error}（已回退为 Feed 原文，可切「原页」浏览）</span>
-                  <button
-                    type="button"
-                    className="warn-retry-btn"
-                    disabled={extracting}
-                    onClick={() => void handleForceExtract()}
-                  >
-                    {extracting ? '抽取中' : '重试抽取'}
-                  </button>
-                </div>
-              )}
-
-              <div
-                ref={contentRef}
-                className="article-content"
-                dangerouslySetInnerHTML={{
-                  __html: renderedHtml || '<p class="meta-muted">（该条没有正文，请点击右上角「•••」切「全文」或「原页」）</p>'
-                }}
-              />
-
-              {detail.url && (
+            {detail.extraction_status === 'failed' && detail.extraction_error && (
+              <div className="warn-note">
+                <span>全文抽取失败：{detail.extraction_error}（已回退为 Feed 原文，可点「原页」打开）</span>
                 <button
-                  ref={pullFooterRef}
                   type="button"
-                  className="pull-open-footer"
-                  onClick={handleOpenOriginal}
+                  className="warn-retry-btn"
+                  disabled={extracting}
+                  onClick={() => void handleForceExtract()}
                 >
-                  <span className="pull-open-head">
-                    <span className="pull-open-arrow"><IconArrowUp size={15} /></span>
-                    <span ref={pullLabelRef}>继续上拉，打开原文</span>
-                  </span>
-                  <span className="pull-open-track">
-                    <div ref={pullFillRef} className="pull-open-fill" />
-                  </span>
-                  <span className="pull-open-host">
-                    <IconGlobe size={13} />
-                    <span>{detailHost || '原文网页'}</span>
-                  </span>
+                  {extracting ? '抽取中' : '重试抽取'}
                 </button>
-              )}
-            </article>
-          )}
-        </div>
-      )}
+              </div>
+            )}
 
-      {isFloatingHeader && detail && !loading && (prevEntry || nextEntry) && (
+            <div
+              ref={contentRef}
+              className="article-content"
+              dangerouslySetInnerHTML={{
+                __html: renderedHtml || '<p class="meta-muted">（该条没有正文，请点击右上角「•••」切「全文」或打开「原页」）</p>'
+              }}
+            />
+
+            {detail.url && (
+              <button
+                ref={pullFooterRef}
+                type="button"
+                className="pull-open-footer"
+                onClick={handleOpenOriginal}
+              >
+                <span className="pull-open-head">
+                  <span className="pull-open-arrow"><IconArrowUp size={15} /></span>
+                  <span ref={pullLabelRef}>继续上拉，打开原文</span>
+                </span>
+                <span className="pull-open-track">
+                  <div ref={pullFillRef} className="pull-open-fill" />
+                </span>
+                <span className="pull-open-host">
+                  <IconGlobe size={13} />
+                  <span>{detailHost || '原文网页'}</span>
+                </span>
+              </button>
+            )}
+          </article>
+        )}
+      </div>
+
+      {detail && !loading && (prevEntry || nextEntry) && (
         <div ref={bottomPillsRef} className="article-bottom-pills" aria-label="上下篇导航">
           {prevEntry && (
             <button
@@ -1125,7 +1107,6 @@ export function ArticleSheet({
                       type="button"
                       className={`bento-seg-btn is-orange${viewMode === 'feed' ? ' active' : ''}`}
                       onClick={() => {
-                        saveEntryViewMode(detail.id, 'feed');
                         if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'feed');
                         setViewMode('feed');
                       }}
@@ -1142,12 +1123,11 @@ export function ArticleSheet({
                     </button>
                     <button
                       type="button"
-                      className={`bento-seg-btn is-orange${viewMode === 'iframe' ? ' active' : ''}`}
+                      className="bento-seg-btn is-orange"
                       disabled={!detail.url}
                       onClick={() => {
-                        saveEntryViewMode(detail.id, 'iframe');
-                        if (rememberFeedDefault) saveFeedViewMode(detail.feed_id, 'iframe');
-                        setViewMode('iframe');
+                        setHubSheetOpen(false);
+                        handleOpenOriginal();
                       }}
                     >
                       原页
@@ -1155,9 +1135,9 @@ export function ArticleSheet({
                   </div>
                 </div>
 
-                <div className={`bento-mode-tile${trActive ? ' is-blue' : ''}${viewMode === 'iframe' ? ' is-muted' : ''}`}>
+                <div className={`bento-mode-tile${trActive ? ' is-blue' : ''}`}>
                   <div className="bento-tile-head">
-                    <span className={`bento-tile-label${viewMode === 'iframe' ? ' is-muted' : trActive ? ' is-blue' : ''}`}>
+                    <span className={`bento-tile-label${trActive ? ' is-blue' : ''}`}>
                       <IconLayers size={14} />
                       <span>双语阅读</span>
                     </span>
@@ -1176,7 +1156,7 @@ export function ArticleSheet({
                       >
                         <IconX size={12} />
                       </button>
-                    ) : viewMode !== 'iframe' && hasTranslation ? (
+                    ) : hasTranslation ? (
                       <button
                         type="button"
                         className={`bento-icon-btn is-tiny${trActive ? ' is-blue' : ' is-muted'}`}
@@ -1191,31 +1171,27 @@ export function ArticleSheet({
                       </button>
                     ) : null}
                   </div>
-                  {viewMode === 'iframe' ? (
-                    <div className="bento-seg-placeholder">原页暂不支持</div>
-                  ) : (
-                    <div className="bento-seg" role="group" aria-label="译文显示模式">
-                      {(['original', 'bilingual', 'translated'] as AiTranslateMode[]).map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          className={`bento-seg-btn is-blue${trMode === m ? ' active' : ''}`}
-                          onClick={() => {
-                            if (m === 'original') {
-                              setTrMode('original');
-                              return;
-                            }
-                            setTrMode(m);
-                            if (!hasTranslation && !trLoading) {
-                              void runTranslate(false);
-                            }
-                          }}
-                        >
-                          {m === 'original' ? '原文' : m === 'bilingual' ? '双语' : '译文'}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <div className="bento-seg" role="group" aria-label="译文显示模式">
+                    {(['original', 'bilingual', 'translated'] as AiTranslateMode[]).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`bento-seg-btn is-blue${trMode === m ? ' active' : ''}`}
+                        onClick={() => {
+                          if (m === 'original') {
+                            setTrMode('original');
+                            return;
+                          }
+                          setTrMode(m);
+                          if (!hasTranslation && !trLoading) {
+                            void runTranslate(false);
+                          }
+                        }}
+                      >
+                        {m === 'original' ? '原文' : m === 'bilingual' ? '双语' : '译文'}
+                      </button>
+                    ))}
+                  </div>
                   {trLoading && trProgress && (
                     <div className="bento-tile-sub">
                       正在翻译 {trProgress.done}/{trProgress.total}
@@ -1226,21 +1202,7 @@ export function ArticleSheet({
 
               {/* Row 3: Full-width expandable AI Summary tile */}
               <div className={`bento-summary-tile${summaryHighlighted ? ' is-purple' : ''}`}>
-                {viewMode === 'iframe' ? (
-                  <div className="bento-summary-row">
-                    <div className="bento-summary-head-left">
-                      <IconSparkles size={15} />
-                      <span className="bento-summary-sub">原页模式暂不支持 AI 总结</span>
-                    </div>
-                    <button
-                      type="button"
-                      className="bento-pill-btn is-blue"
-                      onClick={() => void handleSelectExtracted()}
-                    >
-                      切回全文
-                    </button>
-                  </div>
-                ) : !summaryExpanded ? (
+                {!summaryExpanded ? (
                   <div className="bento-summary-row">
                     <div className="bento-summary-head-left">
                       <IconSparkles size={16} />

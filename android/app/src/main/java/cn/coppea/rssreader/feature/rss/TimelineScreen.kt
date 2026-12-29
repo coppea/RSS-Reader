@@ -15,21 +15,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
-import cn.coppea.rssreader.core.ui.ClipboardHelper
-import cn.coppea.rssreader.core.ui.CustomTabsHelper
-import cn.coppea.rssreader.core.ui.QuickSwipeContainer
-import cn.coppea.rssreader.core.ui.QuickSwipeSpec
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
-import cn.coppea.rssreader.core.ui.rememberScrollReadTracker
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
@@ -47,6 +38,7 @@ import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListStatusChip
+import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
@@ -65,27 +57,12 @@ fun TimelineScreen(
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val clipboardHelper = remember(context) { ClipboardHelper(context) }
 
     var searchInput by rememberSaveable { mutableStateOf(state.searchQuery) }
     var expandedCollapsedIds by remember(state.filter) { mutableStateOf(setOf<Long>()) }
     var actionEntry by remember { mutableStateOf<EntrySummaryDto?>(null) }
     val actionSheet = rememberSaveableMochiSheetState()
-
-    val topThresholdPx = remember(density) { with(density) { 104.dp.toPx() } }
-    val scrollReadTracker = rememberScrollReadTracker(
-        resetKey = Triple(state.filter, state.selectedLabel, state.searchQuery),
-        onMarkReadBatch = { ids ->
-            if (state.prefs.markReadOnScroll && ids.isNotEmpty()) {
-                scope.launch {
-                    store.batchSetEntryState(ids, read = true)
-                }
-            }
-        },
-    )
 
     LaunchedEffect(state.config.normalizedBase, state.config.apiToken) {
         if (state.config.isReady) {
@@ -116,25 +93,11 @@ fun TimelineScreen(
     }
 
     val cs = MochiTheme.colorScheme
-    val isDark = cs.isDark
     val orange = appTone(AppTone.Orange)
     val blue = appTone(AppTone.Blue)
     val amber = appTone(AppTone.Amber)
     val slate = appTone(AppTone.Slate)
     val purple = appTone(AppTone.Purple)
-
-    fun triggerSwipeAction(action: SwipeGestureAction, entry: EntrySummaryDto) {
-        triggerTimelineSwipeAction(
-            action = action,
-            entry = entry,
-            scope = scope,
-            store = store,
-            context = context,
-            isDark = isDark,
-            clipboardHelper = clipboardHelper,
-            toast = toast,
-        )
-    }
 
     val selectedFilterIdx = PRIMARY_FILTERS.indexOf(state.filter).coerceAtLeast(0)
 
@@ -274,94 +237,60 @@ fun TimelineScreen(
                 else -> {
                     mochiListSection(
                         key = "entries",
-                        footer = buildTimelineGestureFooter(
-                            rightAction = state.prefs.rightSwipeAction,
-                            leftAction = state.prefs.leftSwipeAction,
-                        ),
+                        footer = "左滑快捷标读或星标，长按批量标为已读。",
                     ) {
                         rows(state.entries, key = { it.id }) { entry ->
-                            val rightActionType = state.prefs.rightSwipeAction
-                            val leftActionType = state.prefs.leftSwipeAction
-                            val rightVisual = resolveSwipeActionVisual(
-                                action = rightActionType,
-                                entry = entry,
-                                blue = blue,
-                                slate = slate,
-                                amber = amber,
-                                purple = purple,
-                            )
-                            val leftVisual = resolveSwipeActionVisual(
-                                action = leftActionType,
-                                entry = entry,
-                                blue = blue,
-                                slate = slate,
-                                amber = amber,
-                                purple = purple,
-                            )
-                            val rightEnabled = isSwipeActionEnabled(rightActionType, entry)
-                            val leftEnabled = isSwipeActionEnabled(leftActionType, entry)
-
                             val isCollapsed = entry.ruleState == "collapsed" && entry.id !in expandedCollapsedIds
-                            QuickSwipeContainer(
-                                rightAction = QuickSwipeSpec(
-                                    enabled = rightEnabled,
-                                    label = rightVisual.label,
-                                    iconName = rightVisual.iconName,
-                                    tint = rightVisual.tint,
-                                    onTriggered = { triggerSwipeAction(rightActionType, entry) },
+                            MochiSwipeRow(
+                                actions = buildTimelineSwipeActions(
+                                    entry = entry,
+                                    blue = blue,
+                                    slate = slate,
+                                    amber = amber,
+                                    scope = scope,
+                                    store = store,
+                                    toast = toast,
                                 ),
-                                leftAction = QuickSwipeSpec(
-                                    enabled = leftEnabled,
-                                    label = leftVisual.label,
-                                    iconName = leftVisual.iconName,
-                                    tint = leftVisual.tint,
-                                    onTriggered = { triggerSwipeAction(leftActionType, entry) },
-                                ),
-                                modifier = Modifier
-                                    .optionalScrollReadTracking(
-                                        enabled = state.prefs.markReadOnScroll && !isCollapsed,
-                                        entryId = entry.id,
-                                        unread = !entry.read,
-                                        tracker = scrollReadTracker,
-                                        topThresholdPx = topThresholdPx,
-                                    )
-                                    .onLongPressOverlay(entry.id) {
+                            ) {
+                                Box(
+                                    modifier = Modifier.onLongPressOverlay(entry.id) {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         actionEntry = entry
                                         actionSheet.show()
                                     },
-                            ) {
-                                if (isCollapsed) {
-                                    CollapsedEntryRow(
-                                        entry = entry,
-                                        slate = slate,
-                                        onExpand = { expandedCollapsedIds = expandedCollapsedIds + entry.id },
-                                    )
-                                } else {
-                                    TimelineEntryRow(
-                                        entry = entry,
-                                        serverBase = state.config.normalizedBase,
-                                        showThumbnail = state.prefs.showThumbnails,
-                                        showHiddenReason = false,
-                                        imageLoader = imageLoader,
-                                        orange = orange,
-                                        blue = blue,
-                                        amber = amber,
-                                        purple = purple,
-                                        onHostFallback = { host -> store.reportImgHost(host) },
-                                        onLabelClick = { lbl ->
-                                            scope.launch {
-                                                store.selectLabel(if (state.selectedLabel == lbl) null else lbl)
-                                            }
-                                        },
-                                        onClick = {
-                                            val navIds = state.entries
-                                                .filter { it.ruleState != "hidden" }
-                                                .map { it.id }
-                                            store.setArticleNavIds(navIds)
-                                            onOpenArticle(entry.id)
-                                        },
-                                    )
+                                ) {
+                                    if (isCollapsed) {
+                                        CollapsedEntryRow(
+                                            entry = entry,
+                                            slate = slate,
+                                            onExpand = { expandedCollapsedIds = expandedCollapsedIds + entry.id },
+                                        )
+                                    } else {
+                                        TimelineEntryRow(
+                                            entry = entry,
+                                            serverBase = state.config.normalizedBase,
+                                            showThumbnail = state.prefs.showThumbnails,
+                                            showHiddenReason = false,
+                                            imageLoader = imageLoader,
+                                            orange = orange,
+                                            blue = blue,
+                                            amber = amber,
+                                            purple = purple,
+                                            onHostFallback = { host -> store.reportImgHost(host) },
+                                            onLabelClick = { lbl ->
+                                                scope.launch {
+                                                    store.selectLabel(if (state.selectedLabel == lbl) null else lbl)
+                                                }
+                                            },
+                                            onClick = {
+                                                val navIds = state.entries
+                                                    .filter { it.ruleState != "hidden" }
+                                                    .map { it.id }
+                                                store.setArticleNavIds(navIds)
+                                                onOpenArticle(entry.id)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }

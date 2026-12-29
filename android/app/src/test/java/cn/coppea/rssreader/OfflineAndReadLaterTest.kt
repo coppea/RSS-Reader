@@ -1,6 +1,5 @@
 package cn.coppea.rssreader
 
-import cn.coppea.rssreader.core.ui.ScrollReadTracker
 import cn.coppea.rssreader.feature.rss.AiEntryCacheResponseDto
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
 import cn.coppea.rssreader.feature.rss.BatchStateMutationPayload
@@ -16,20 +15,14 @@ import cn.coppea.rssreader.feature.rss.OfflineMutationReplayer
 import cn.coppea.rssreader.feature.rss.PendingMutationKind
 import cn.coppea.rssreader.feature.rss.PendingMutationRecord
 import cn.coppea.rssreader.feature.rss.READ_LATER_FEED_URL
-import cn.coppea.rssreader.feature.rss.ReaderPrefs
 import cn.coppea.rssreader.feature.rss.RssClient
 import cn.coppea.rssreader.feature.rss.RssFormatters
 import cn.coppea.rssreader.feature.rss.SaveUrlMutationPayload
 import cn.coppea.rssreader.feature.rss.SetStateMutationPayload
-import cn.coppea.rssreader.feature.rss.SwipeGestureAction
 import cn.coppea.rssreader.feature.rss.TimelineResponseDto
-import cn.coppea.rssreader.feature.rss.buildTimelineGestureFooter
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -223,26 +216,6 @@ class OfflineAndReadLaterTest {
         assertEquals("512 B", RssFormatters.formatBytes(512L))
         assertEquals("2.0 KB", RssFormatters.formatBytes(2048L))
         assertEquals(READ_LATER_FEED_URL, "internal://read-later")
-        assertEquals(SwipeGestureAction.TOGGLE_STAR, SwipeGestureAction.fromWire("toggle_star"))
-        assertEquals(
-            SwipeGestureAction.TOGGLE_STAR,
-            SwipeGestureAction.fromWire(null, default = SwipeGestureAction.TOGGLE_STAR),
-        )
-        val defaultPrefs = ReaderPrefs()
-        assertEquals(SwipeGestureAction.TOGGLE_READ, defaultPrefs.rightSwipeAction)
-        assertEquals(SwipeGestureAction.TOGGLE_STAR, defaultPrefs.leftSwipeAction)
-        assertEquals(
-            "右滑已读/未读，左滑星标，长按批量已读。",
-            buildTimelineGestureFooter(SwipeGestureAction.TOGGLE_READ, SwipeGestureAction.TOGGLE_STAR),
-        )
-        assertEquals(
-            "左滑星标，长按批量已读。",
-            buildTimelineGestureFooter(SwipeGestureAction.NONE, SwipeGestureAction.TOGGLE_STAR),
-        )
-        assertEquals(
-            "长按批量已读。",
-            buildTimelineGestureFooter(SwipeGestureAction.NONE, SwipeGestureAction.NONE),
-        )
     }
 
     @Test
@@ -436,41 +409,6 @@ class OfflineAndReadLaterTest {
         } finally {
             server.stop(0)
         }
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun scrollReadTrackerBatchesAndCancelsOnReset() = runTest {
-        val dispatched = mutableListOf<List<Long>>()
-        val tracker = ScrollReadTracker(scope = this, debounceMs = 500L) { batch ->
-            dispatched.add(batch)
-        }
-
-        // Entry 1 & 2 become visible, entry 3 is already read
-        tracker.onRowPositioned(entryId = 1L, unread = true, topY = 200f, bottomY = 300f, topThresholdPx = 100f)
-        tracker.onRowPositioned(entryId = 2L, unread = true, topY = 320f, bottomY = 420f, topThresholdPx = 100f)
-        tracker.onRowPositioned(entryId = 3L, unread = false, topY = 440f, bottomY = 540f, topThresholdPx = 100f)
-
-        // Scroll past top threshold
-        tracker.onRowPositioned(entryId = 1L, unread = true, topY = -50f, bottomY = 50f, topThresholdPx = 100f)
-        tracker.onRowPositioned(entryId = 2L, unread = true, topY = -20f, bottomY = 80f, topThresholdPx = 100f)
-        tracker.onRowPositioned(entryId = 3L, unread = false, topY = -10f, bottomY = 90f, topThresholdPx = 100f)
-
-        assertTrue(dispatched.isEmpty())
-        advanceTimeBy(550L)
-        assertEquals(listOf(listOf(1L, 2L)), dispatched)
-
-        // Duplicate scroll doesn't re-dispatch
-        tracker.onRowPositioned(entryId = 1L, unread = true, topY = -50f, bottomY = 50f, topThresholdPx = 100f)
-        advanceTimeBy(600L)
-        assertEquals(1, dispatched.size)
-
-        // Reset cancels pending batch
-        tracker.onRowPositioned(entryId = 4L, unread = true, topY = 200f, bottomY = 300f, topThresholdPx = 100f)
-        tracker.onRowPositioned(entryId = 4L, unread = true, topY = -20f, bottomY = 80f, topThresholdPx = 100f)
-        tracker.reset()
-        advanceTimeBy(600L)
-        assertEquals(1, dispatched.size)
     }
 
     @Test
