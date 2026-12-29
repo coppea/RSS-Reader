@@ -201,6 +201,7 @@ fun RssReaderApp(container: AppContainer) {
                         clipboardHelper = container.clipboardHelper,
                         toast = toast,
                         backTitle = backTitle,
+                        onOpenAiSettings = { nav.push(AppRoute.AiSettings) },
                         onRegisterVolumeScroll = { handler ->
                             container.volumeScrollHandler = handler
                         },

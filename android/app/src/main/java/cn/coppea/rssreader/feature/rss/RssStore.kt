@@ -27,6 +27,7 @@ data class RssUiState(
     val filter: EntryFilter = EntryFilter.UNREAD,
     val selectedFeedId: Long? = null,
     val selectedGroup: String? = null,
+    val selectedLabel: String? = null,
     val searchQuery: String = "",
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
@@ -189,6 +190,7 @@ class RssStore(
                 hasMore = false,
                 selectedFeedId = null,
                 selectedGroup = null,
+                selectedLabel = null,
                 entryCache = emptyMap(),
                 articleNavIds = emptyList(),
                 entryStateOverrides = emptyMap(),
@@ -262,6 +264,7 @@ class RssStore(
             filter = st.filter,
             feedId = st.selectedFeedId,
             group = st.selectedGroup,
+            label = st.selectedLabel,
             query = st.searchQuery,
             cursor = null,
             limit = 30,
@@ -276,7 +279,7 @@ class RssStore(
                     error = null,
                 )
             }
-            if (st.selectedFeedId == null && st.selectedGroup == null && st.searchQuery.isBlank() && st.filter != EntryFilter.HIDDEN) {
+            if (st.selectedFeedId == null && st.selectedGroup == null && st.selectedLabel.isNullOrBlank() && st.searchQuery.isBlank() && st.filter != EntryFilter.HIDDEN) {
                 persistCacheAsync()
             }
         }.onFailure { err ->
@@ -295,6 +298,7 @@ class RssStore(
             filter = st.filter,
             feedId = st.selectedFeedId,
             group = st.selectedGroup,
+            label = st.selectedLabel,
             query = st.searchQuery,
             cursor = st.nextCursor,
             limit = 30,
@@ -319,6 +323,7 @@ class RssStore(
         filter: EntryFilter,
         feedId: Long? = null,
         group: String? = null,
+        label: String? = null,
         query: String = "",
         cursor: String? = null,
         limit: Int = 30,
@@ -331,6 +336,7 @@ class RssStore(
             filter = filter,
             feedId = feedId,
             group = group,
+            label = label,
             query = query,
             cursor = cursor,
             limit = limit,
@@ -428,6 +434,16 @@ class RssStore(
                 if (_state.value.selectedFeedId == feedId) {
                     _state.update { it.copy(selectedFeedId = null) }
                 }
+                reloadFeeds()
+                reloadTimeline(showSpinner = false)
+            }
+    }
+
+    suspend fun seedDefaultFeeds(): Result<SeedDefaultsResultDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.seedDefaultFeeds(cfg.normalizedBase, cfg.apiToken)
+            .onSuccess {
                 reloadFeeds()
                 reloadTimeline(showSpinner = false)
             }
@@ -610,6 +626,13 @@ class RssStore(
                 hasMore = false,
             )
         }
+        reloadTimeline(showSpinner = true)
+    }
+
+    suspend fun selectLabel(label: String?) {
+        val clean = label?.trim()?.takeIf { it.isNotEmpty() }
+        if (_state.value.selectedLabel == clean) return
+        _state.update { it.copy(selectedLabel = clean, nextCursor = null, hasMore = false) }
         reloadTimeline(showSpinner = true)
     }
 

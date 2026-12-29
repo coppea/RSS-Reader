@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RetentionStatus } from '@rss-reader/shared';
 import { api, formatRelativeTime } from '../api';
+import { ConfirmDialog } from './ConfirmDialog';
 import { IconBack } from './Icons';
 
 interface DataSettingsSheetProps {
@@ -20,6 +21,7 @@ export function DataSettingsSheet({
 }: DataSettingsSheetProps) {
   const [retention, setRetention] = useState<RetentionStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmPurge, setConfirmPurge] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -46,20 +48,19 @@ export function DataSettingsSheet({
     }
   }
 
-  async function handlePurgeNow() {
+  function handleRequestPurge() {
     const days = retention?.retentionDays ?? 0;
     if (days <= 0) {
       onToast('请先选择大于 0 的保留天数');
       return;
     }
-    const hint = retention?.expirableEntries ?? 0;
-    if (
-      !window.confirm(
-        `确定清理超过 ${days} 天且未加星标的旧文章？（当前预计可清理 ${hint} 篇，星标文章永不删除）`
-      )
-    ) {
-      return;
-    }
+    setConfirmPurge(true);
+  }
+
+  async function handleConfirmPurge() {
+    setConfirmPurge(false);
+    const days = retention?.retentionDays ?? 0;
+    if (days <= 0) return;
     setBusy(true);
     try {
       const res = await api.purgeOldEntries(days);
@@ -67,7 +68,7 @@ export function DataSettingsSheet({
       setRetention(updated);
       onRetentionUpdated(updated);
       await onDataChanged();
-      onToast(`清理完成：已删除 ${res.deleted} 篇旧文章，剩余 ${res.remaining} 篇`);
+      onToast(`已清理 ${res.deleted} 篇旧文章，剩余 ${res.remaining} 篇`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : '清理失败');
     } finally {
@@ -185,7 +186,7 @@ export function DataSettingsSheet({
               type="button"
               className="ios-row ios-row-btn is-danger"
               disabled={busy || !retention || retention.retentionDays <= 0}
-              onClick={() => void handlePurgeNow()}
+              onClick={handleRequestPurge}
             >
               立即清理过期未星标文章
             </button>
@@ -228,6 +229,16 @@ export function DataSettingsSheet({
           </div>
         </section>
       </div>
+
+      <ConfirmDialog
+        open={confirmPurge}
+        title="清理过期文章？"
+        message={`将立即删除超过 ${retention?.retentionDays ?? 0} 天且未加星标的旧文章（预计 ${retention?.expirableEntries ?? 0} 篇），星标文章不受影响。`}
+        confirmLabel="清理"
+        destructive
+        onCancel={() => setConfirmPurge(false)}
+        onConfirm={() => void handleConfirmPurge()}
+      />
     </aside>
   );
 }

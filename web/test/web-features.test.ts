@@ -164,7 +164,7 @@ describe('web reader prefs', () => {
     applyReaderPrefs(prefs);
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
     expect(document.documentElement.style.getPropertyValue('--reader-font-size')).toBe('18px');
-    expect(document.documentElement.style.getPropertyValue('--reader-line-height')).toBe('1.62');
+    expect(document.documentElement.style.getPropertyValue('--reader-line-height')).toBe('1.55');
   });
 
   it('persists per-entry view mode and resolves initial mode with user priority', () => {

@@ -74,7 +74,7 @@ fun FeedsScreen(
 
     val groupedFeeds = remember(state.feeds) {
         state.feeds
-            .groupBy { it.groupName.trim().ifEmpty { "未分组" } }
+            .groupBy { it.groupName.trim().ifEmpty { "默认" } }
             .toSortedMap()
     }
 

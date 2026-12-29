@@ -55,7 +55,7 @@ fun FeedEditorSheet(
         mutableStateOf(editingFeed?.title.orEmpty())
     }
     var groupInput by remember(editingFeed?.id, state.isVisible) {
-        mutableStateOf(editingFeed?.groupName.orEmpty())
+        mutableStateOf(editingFeed?.groupName?.takeIf { it.isNotBlank() } ?: "默认")
     }
     var useProxy by remember(editingFeed?.id, state.isVisible) {
         mutableStateOf(editingFeed?.useProxy ?: false)
@@ -83,7 +83,7 @@ fun FeedEditorSheet(
                 store.createFeed(
                     url = urlInput,
                     title = titleInput.takeIf { it.isNotBlank() },
-                    groupName = groupInput,
+                    groupName = groupInput.trim().ifEmpty { "默认" },
                     useProxy = useProxy,
                     fetchFulltext = fetchFulltext,
                 ).map { it.feed }
@@ -91,7 +91,7 @@ fun FeedEditorSheet(
                 store.updateFeed(
                     feedId = editingFeed.id,
                     title = titleInput.ifBlank { editingFeed.title },
-                    groupName = groupInput,
+                    groupName = groupInput.trim().ifEmpty { "默认" },
                     enabled = enabled,
                     useProxy = useProxy,
                     fetchFulltext = fetchFulltext,
@@ -161,7 +161,7 @@ fun FeedEditorSheet(
                         label = "分组",
                         value = groupInput,
                         onValueChange = { groupInput = it },
-                        placeholder = "例如：科技 / 资讯",
+                        placeholder = "默认",
                     )
                 }
 

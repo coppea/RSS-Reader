@@ -59,7 +59,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.coppea.rssreader.core.theme.AppTone
@@ -146,6 +149,7 @@ fun ArticleScreen(
     clipboardHelper: ClipboardHelper,
     toast: MochiToastState,
     backTitle: (String) -> String,
+    onOpenAiSettings: () -> Unit = {},
     onRegisterVolumeScroll: (((Boolean) -> Unit)?) -> Unit = {},
 ) {
     val state by store.state.collectAsState()
@@ -549,6 +553,7 @@ fun ArticleScreen(
     }
 
     val isStarred = detail?.starred ?: state.entries.firstOrNull { it.id == activeEntryId }?.starred ?: false
+    val isRead = detail?.read ?: state.entries.firstOrNull { it.id == activeEntryId }?.read ?: true
     val headerBg = if (isDark) Color(0xE6000000) else Color(0xEBF7F7FA)
 
     Box(
@@ -919,13 +924,20 @@ fun ArticleScreen(
 
                             if (summaryText.isNotBlank()) {
                                 SelectionContainer {
-                                    Text(
-                                        text = summaryText,
-                                        style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Normal),
-                                        color = cs.onSurface,
+                                    SummaryMarkdownText(
+                                        markdown = summaryText,
                                     )
                                 }
                             }
+                        }
+                        if (!summaryLoading && !summaryError.isNullOrBlank() && summaryError!!.contains("尚未配置")) {
+                            MochiListButton(
+                                text = "前往配置 AI",
+                                onClick = {
+                                    aiSheet.hide()
+                                    onOpenAiSettings()
+                                },
+                            )
                         }
                         if (summaryText.isNotBlank() && !summaryLoading) {
                             MochiListButton(
@@ -1022,10 +1034,49 @@ fun ArticleScreen(
                         },
                     )
                     MochiListButton(
+                        text = if (isRead) "标为未读" else "标为已读",
+                        onClick = {
+                            appearanceSheet.hide()
+                            scope.launch {
+                                val nextRead = !isRead
+                                store.setEntryState(activeEntryId, read = nextRead)
+                                    .onSuccess {
+                                        toast.show(if (nextRead) "已标为已读" else "已标为未读")
+                                    }
+                                    .onFailure { toast.show("操作失败", subtitle = it.message) }
+                            }
+                        },
+                    )
+                    MochiListButton(
                         text = "在浏览器打开原文",
                         onClick = {
                             appearanceSheet.hide()
                             detail?.url?.let(openExternal)
+                        },
+                    )
+                    MochiListButton(
+                        text = "分享链接",
+                        onClick = {
+                            appearanceSheet.hide()
+                            val d = detail ?: return@MochiListButton
+                            val url = d.url
+                            if (url.isNotBlank()) {
+                                try {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, d.title)
+                                        putExtra(Intent.EXTRA_TEXT, url)
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(shareIntent, "分享文章").apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        },
+                                    )
+                                } catch (_: ActivityNotFoundException) {
+                                    clipboardHelper.copy("rss_url", url)
+                                    toast.show("未能打开分享面板，已复制链接")
+                                }
+                            }
                         },
                     )
                     MochiListButton(
@@ -1073,6 +1124,70 @@ fun ArticleScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+@Composable
+private fun SummaryMarkdownText(markdown: String) {
+    val cs = MochiTheme.colorScheme
+    val bodyStyle = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Normal)
+    val headingStyle = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.SemiBold)
+    val lines = remember(markdown) { markdown.lines() }
+    val headingRegex = remember { Regex("^#{1,6}\\s+") }
+    val bulletRegex = remember { Regex("^[-*•]\\s+") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        lines.forEach { rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty()) return@forEach
+            when {
+                headingRegex.containsMatchIn(line) -> {
+                    Text(
+                        text = buildBoldAnnotated(line.replaceFirst(headingRegex, "")),
+                        style = headingStyle,
+                        color = cs.onSurface,
+                    )
+                }
+                bulletRegex.containsMatchIn(line) -> {
+                    Text(
+                        text = buildBoldAnnotated("• ${line.replaceFirst(bulletRegex, "")}"),
+                        style = bodyStyle,
+                        color = cs.onSurface,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+                else -> {
+                    Text(
+                        text = buildBoldAnnotated(line),
+                        style = bodyStyle,
+                        color = cs.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun buildBoldAnnotated(text: String) = buildAnnotatedString {
+    var idx = 0
+    while (idx < text.length) {
+        val start = text.indexOf("**", idx)
+        if (start == -1) {
+            append(text.substring(idx))
+            break
+        }
+        val end = text.indexOf("**", start + 2)
+        if (end == -1) {
+            append(text.substring(idx))
+            break
+        }
+        if (start > idx) {
+            append(text.substring(idx, start))
+        }
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+            append(text.substring(start + 2, end))
+        }
+        idx = end + 2
     }
 }
 

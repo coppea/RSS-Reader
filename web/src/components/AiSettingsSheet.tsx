@@ -6,6 +6,7 @@ import type {
   AiTranslateProvider
 } from '@rss-reader/shared';
 import { api } from '../api';
+import { IconBack } from './Icons';
 
 interface AiSettingsSheetProps {
   open: boolean;
@@ -15,8 +16,8 @@ interface AiSettingsSheetProps {
 }
 
 const BILI_MODELS = [
-  { id: 'Index-Translate-9B', label: 'Index-Translate-9B（推荐 · 均衡）' },
-  { id: 'Index-Translate-2B', label: 'Index-Translate-2B（极速 · 轻量）' },
+  { id: 'Index-Translate-9B', label: 'Index-Translate-9B（均衡）' },
+  { id: 'Index-Translate-2B', label: 'Index-Translate-2B（极速）' },
   { id: 'Index-Translate-35B-A3B', label: 'Index-Translate-35B-A3B（高质量）' }
 ];
 
@@ -106,7 +107,7 @@ export function AiSettingsSheet({ open, onBack, onSaved, onToast }: AiSettingsSh
       });
       applySettings(updated);
       onSaved(updated);
-      if (showSuccessToast) onToast('AI 设置已保存');
+      if (showSuccessToast) onToast('已保存 AI 配置');
       return updated;
     } catch (err) {
       onToast(err instanceof Error ? err.message : '保存失败');
@@ -135,7 +136,8 @@ export function AiSettingsSheet({ open, onBack, onSaved, onToast }: AiSettingsSh
       const res = await api.testAiChannel(channel);
       if (channel === 'summary') setSummaryTest(res);
       else setTranslateTest(res);
-      onToast(res.ok ? `连通性正常（${res.latencyMs}ms）` : `测试失败：${res.error}`);
+      const label = channel === 'summary' ? '总结通道' : '翻译通道';
+      onToast(res.ok ? `${label}正常（${res.latencyMs}ms）` : `${label}失败：${res.error}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '测试失败';
       const fail: AiTestResult = { ok: false, channel, latencyMs: 0, error: msg };
@@ -149,15 +151,16 @@ export function AiSettingsSheet({ open, onBack, onSaved, onToast }: AiSettingsSh
   }
 
   return (
-    <aside className={`sheet ${open ? 'open' : ''}`} aria-hidden={!open} role="dialog" aria-label="AI 设置">
+    <aside className={`sheet ${open ? 'open' : ''}`} aria-hidden={!open} role="dialog" aria-label="AI 总结与翻译">
       <header className="sheet-header">
-        <button type="button" className="icon-btn" onClick={onBack}>
-          ← 返回
+        <button type="button" className="icon-btn header-back-btn" onClick={onBack}>
+          <IconBack size={16} />
+          <span>设置</span>
         </button>
-        <div className="sheet-title">AI 摘要与翻译设置</div>
+        <div className="sheet-title">AI 总结与翻译</div>
         <button
           type="button"
-          className="icon-btn icon-btn-primary"
+          className="icon-btn icon-btn-primary header-add-btn"
           disabled={saving || loading}
           onClick={() => void saveCurrent(true)}
         >
@@ -167,50 +170,129 @@ export function AiSettingsSheet({ open, onBack, onSaved, onToast }: AiSettingsSh
 
       <div className="sheet-body diag-body">
         {loading ? (
-          <div className="state-box">加载中…</div>
+          <section className="ios-section">
+            <div className="ios-group-card">
+              <div className="ios-row is-static">
+                <div className="ios-row-main">
+                  <div className="ios-row-title">正在读取 AI 配置…</div>
+                </div>
+              </div>
+            </div>
+          </section>
         ) : (
-          <form onSubmit={handleSubmit}>
-            <section className="card">
-              <div className="card-head">
-                <h2>双语翻译引擎</h2>
+          <form className="hub-container" style={{ padding: 0 }} onSubmit={handleSubmit}>
+            <section className="ios-section">
+              <div className="ios-section-header">总结通道（OpenAI 兼容）</div>
+              <div className="ios-group-card">
+                <div className="ios-field-row">
+                  <label className="ios-field-label" htmlFor="ai-sum-url">接口</label>
+                  <input
+                    id="ai-sum-url"
+                    type="url"
+                    className="ios-field-input"
+                    placeholder="https://api.openai.com/v1"
+                    value={summaryBaseUrl}
+                    onChange={(e) => setSummaryBaseUrl(e.target.value)}
+                  />
+                </div>
+                <div className="ios-field-row">
+                  <label className="ios-field-label" htmlFor="ai-sum-key">Key</label>
+                  <input
+                    id="ai-sum-key"
+                    type="password"
+                    className="ios-field-input"
+                    placeholder={summaryHasKey && !clearSummaryKey ? `已保存：${summaryKeyPreview}` : '留空保持不变'}
+                    value={summaryApiKey}
+                    onChange={(e) => {
+                      setSummaryApiKey(e.target.value);
+                      if (e.target.value) setClearSummaryKey(false);
+                    }}
+                  />
+                </div>
+                {summaryHasKey && !clearSummaryKey && (
+                  <button
+                    type="button"
+                    className="ios-row ios-row-btn is-danger is-centered"
+                    onClick={() => setClearSummaryKey(true)}
+                  >
+                    清空已存总结 Key
+                  </button>
+                )}
+                <div className="ios-field-row">
+                  <label className="ios-field-label" htmlFor="ai-sum-models">模型</label>
+                  <input
+                    id="ai-sum-models"
+                    type="text"
+                    className="ios-field-input"
+                    placeholder="gpt-4o-mini, deepseek-chat"
+                    value={summaryModels}
+                    onChange={(e) => setSummaryModels(e.target.value)}
+                  />
+                </div>
+                <div className="ios-field-row">
+                  <label className="ios-field-label" htmlFor="ai-sum-prompt">提示词</label>
+                  <input
+                    id="ai-sum-prompt"
+                    type="text"
+                    className="ios-field-input"
+                    placeholder="可选附加总结要求"
+                    value={summaryPromptExtra}
+                    onChange={(e) => setSummaryPromptExtra(e.target.value)}
+                  />
+                </div>
                 <button
                   type="button"
-                  className="btn btn-xs btn-outline"
-                  disabled={testingTranslate || saving}
-                  onClick={() => void handleTest('translate')}
+                  className="ios-row ios-row-btn is-accent is-centered"
+                  disabled={testingSummary || saving}
+                  onClick={() => void handleTest('summary')}
                 >
-                  {testingTranslate ? '测试中…' : '测试连通'}
+                  {testingSummary ? '正在测试总结通道…' : '保存并测试总结通道'}
                 </button>
+                {summaryTest && (
+                  <div className={`ios-row-test-box ${summaryTest.ok ? 'is-ok' : 'is-error'}`}>
+                    {summaryTest.ok
+                      ? `正常：${summaryTest.model || ''}（${summaryTest.latencyMs}ms） ${summaryTest.sample || ''}`
+                      : `失败：${summaryTest.error}`}
+                  </div>
+                )}
               </div>
+              <div className="ios-section-footer">多个模型可用英文逗号分隔，调用失败时服务端会自动顺延回退。</div>
+            </section>
 
-              <div className="ai-form-grid">
-                <div className="form-group">
-                  <label className="form-label">翻译通道</label>
+            <section className="ios-section">
+              <div className="ios-section-header">翻译通道</div>
+              <div className="ios-group-card">
+                <div className="ios-row is-static">
+                  <div className="ios-row-main">
+                    <div className="ios-row-title">服务来源</div>
+                  </div>
                   <select
-                    className="input"
+                    className="ios-select"
                     value={translateProvider}
                     onChange={(e) => {
                       const next = e.target.value as AiTranslateProvider;
                       setTranslateProvider(next);
                       if (next === 'bilibili') {
                         setTranslateBaseUrl('https://index-translate.bilibili.com/v1');
-                        if (!translateModel.startsWith('Index-Translate')) {
+                        if (!BILI_MODELS.some((m) => m.id === translateModel)) {
                           setTranslateModel('Index-Translate-9B');
                         }
                       }
                     }}
                   >
-                    <option value="bilibili">B 站 Index-Translate（免费 · 国内直连 · 免 Key）</option>
-                    <option value="shared">复用下方 AI 摘要引擎</option>
-                    <option value="custom">自定义 OpenAI 兼容接口</option>
+                    <option value="bilibili">B站免费</option>
+                    <option value="shared">复用总结</option>
+                    <option value="custom">自定义</option>
                   </select>
                 </div>
 
                 {translateProvider === 'bilibili' && (
-                  <div className="form-group">
-                    <label className="form-label">B 站翻译模型（失败时若已配摘要引擎会自动回退）</label>
+                  <div className="ios-row is-static">
+                    <div className="ios-row-main">
+                      <div className="ios-row-title">翻译模型</div>
+                    </div>
                     <select
-                      className="input"
+                      className="ios-select"
                       value={BILI_MODELS.some((m) => m.id === translateModel) ? translateModel : 'Index-Translate-9B'}
                       onChange={(e) => setTranslateModel(e.target.value)}
                     >
@@ -223,187 +305,98 @@ export function AiSettingsSheet({ open, onBack, onSaved, onToast }: AiSettingsSh
 
                 {translateProvider === 'custom' && (
                   <>
-                    <div className="form-group">
-                      <label className="form-label">翻译 Base URL</label>
+                    <div className="ios-field-row">
+                      <label className="ios-field-label" htmlFor="ai-tr-url">接口</label>
                       <input
+                        id="ai-tr-url"
                         type="url"
-                        className="input"
-                        placeholder="https://api.example.com/v1"
+                        className="ios-field-input"
+                        placeholder="https://example.com/v1"
                         value={translateBaseUrl}
                         onChange={(e) => setTranslateBaseUrl(e.target.value)}
                       />
                     </div>
-                    <div className="form-group">
-                      <label className="form-label">翻译模型名（支持逗号分隔回退）</label>
+                    <div className="ios-field-row">
+                      <label className="ios-field-label" htmlFor="ai-tr-key">Key</label>
                       <input
+                        id="ai-tr-key"
+                        type="password"
+                        className="ios-field-input"
+                        placeholder={translateHasKey && !clearTranslateKey ? `已保存：${translateKeyPreview}` : '可选'}
+                        value={translateApiKey}
+                        onChange={(e) => {
+                          setTranslateApiKey(e.target.value);
+                          if (e.target.value) setClearTranslateKey(false);
+                        }}
+                      />
+                    </div>
+                    {translateHasKey && !clearTranslateKey && (
+                      <button
+                        type="button"
+                        className="ios-row ios-row-btn is-danger is-centered"
+                        onClick={() => setClearTranslateKey(true)}
+                      >
+                        清空已存翻译 Key
+                      </button>
+                    )}
+                    <div className="ios-field-row">
+                      <label className="ios-field-label" htmlFor="ai-tr-model">模型</label>
+                      <input
+                        id="ai-tr-model"
                         type="text"
-                        className="input"
-                        placeholder="deepseek-chat"
+                        className="ios-field-input"
+                        placeholder="Index-Translate-9B"
                         value={translateModel}
                         onChange={(e) => setTranslateModel(e.target.value)}
                       />
                     </div>
-                    <div className="form-group">
-                      <label className="form-label">
-                        翻译 API Key
-                        {translateHasKey && !clearTranslateKey && (
-                          <span className="meta-muted"> · 已保存：{translateKeyPreview}</span>
-                        )}
-                      </label>
-                      <div className="row-actions">
-                        <input
-                          type="password"
-                          className="input input-sm"
-                          placeholder={translateHasKey ? '留空表示保持原 Key' : 'sk-...'}
-                          value={translateApiKey}
-                          onChange={(e) => {
-                            setTranslateApiKey(e.target.value);
-                            if (e.target.value) setClearTranslateKey(false);
-                          }}
-                        />
-                        {translateHasKey && (
-                          <label className="inline-check">
-                            <input
-                              type="checkbox"
-                              checked={clearTranslateKey}
-                              onChange={(e) => setClearTranslateKey(e.target.checked)}
-                            />
-                            清除
-                          </label>
-                        )}
-                      </div>
-                    </div>
                   </>
                 )}
 
-                <div className="ai-two-col">
-                  <div className="form-group">
-                    <label className="form-label">目标语言</label>
-                    <select className="input" value={targetLang} onChange={(e) => setTargetLang(e.target.value)}>
-                      <option value="zh-CN">简体中文 (zh-CN)</option>
-                      <option value="zh-TW">繁體中文 (zh-TW)</option>
-                      <option value="en">English (en)</option>
-                    </select>
+                <div className="ios-row is-static">
+                  <div className="ios-row-main">
+                    <div className="ios-row-title">目标语言</div>
                   </div>
-                  <div className="form-group">
-                    <label className="form-label">默认译文显示</label>
-                    <select
-                      className="input"
-                      value={defaultTranslateDisplay}
-                      onChange={(e) => setDefaultTranslateDisplay(e.target.value as AiTranslateDisplay)}
-                    >
-                      <option value="bilingual">双语对照</option>
-                      <option value="translated">仅译文</option>
-                    </select>
-                  </div>
+                  <select className="ios-select" value={targetLang} onChange={(e) => setTargetLang(e.target.value)}>
+                    <option value="zh-CN">简体中文</option>
+                    <option value="zh-TW">繁體中文</option>
+                    <option value="en">English</option>
+                    <option value="ja">日本語</option>
+                  </select>
                 </div>
 
-                {translateTest && (
-                  <div className={translateTest.ok ? 'ai-test-ok' : 'feed-error'}>
-                    {translateTest.ok
-                      ? `✅ ${translateTest.model} · ${translateTest.latencyMs}ms · 示例：${translateTest.sample}`
-                      : `❌ ${translateTest.error}`}
+                <div className="ios-row is-static">
+                  <div className="ios-row-main">
+                    <div className="ios-row-title">默认样式</div>
                   </div>
-                )}
-              </div>
-            </section>
+                  <select
+                    className="ios-select"
+                    value={defaultTranslateDisplay}
+                    onChange={(e) => setDefaultTranslateDisplay(e.target.value as AiTranslateDisplay)}
+                  >
+                    <option value="bilingual">双语对照</option>
+                    <option value="translated">仅译文</option>
+                  </select>
+                </div>
 
-            <section className="card">
-              <div className="card-head">
-                <h2>AI 摘要引擎（OpenAI 兼容）</h2>
                 <button
                   type="button"
-                  className="btn btn-xs btn-outline"
-                  disabled={testingSummary || saving}
-                  onClick={() => void handleTest('summary')}
+                  className="ios-row ios-row-btn is-accent is-centered"
+                  disabled={testingTranslate || saving}
+                  onClick={() => void handleTest('translate')}
                 >
-                  {testingSummary ? '测试中…' : '测试连通'}
+                  {testingTranslate ? '正在测试翻译通道…' : '保存并测试翻译通道'}
                 </button>
-              </div>
-              <p className="ai-hint">
-                兼容 EdgeOne AI 网关、DeepSeek、硅基流动、OpenAI、OpenRouter 等；模型名支持逗号分隔多模型自动回退。配置仅存于你的 VPS SQLite 中。
-              </p>
-
-              <div className="ai-form-grid">
-                <div className="form-group">
-                  <label className="form-label">Base URL</label>
-                  <input
-                    type="url"
-                    className="input"
-                    placeholder="https://api.deepseek.com/v1"
-                    value={summaryBaseUrl}
-                    onChange={(e) => setSummaryBaseUrl(e.target.value)}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">
-                    API Key
-                    {summaryHasKey && !clearSummaryKey && (
-                      <span className="meta-muted"> · 已保存：{summaryKeyPreview}</span>
-                    )}
-                  </label>
-                  <div className="row-actions">
-                    <input
-                      type="password"
-                      className="input input-sm"
-                      placeholder={summaryHasKey ? '留空表示保持原 Key' : 'sk-...'}
-                      value={summaryApiKey}
-                      onChange={(e) => {
-                        setSummaryApiKey(e.target.value);
-                        if (e.target.value) setClearSummaryKey(false);
-                      }}
-                    />
-                    {summaryHasKey && (
-                      <label className="inline-check">
-                        <input
-                          type="checkbox"
-                          checked={clearSummaryKey}
-                          onChange={(e) => setClearSummaryKey(e.target.checked)}
-                        />
-                        清除
-                      </label>
-                    )}
-                  </div>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">模型链（逗号分隔，主用在前）</label>
-                  <input
-                    type="text"
-                    className="input"
-                    placeholder="deepseek-chat,gpt-4o-mini"
-                    value={summaryModels}
-                    onChange={(e) => setSummaryModels(e.target.value)}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">附加摘要偏好（可选）</label>
-                  <input
-                    type="text"
-                    className="input"
-                    placeholder="例如：偏重技术架构与数据指标"
-                    value={summaryPromptExtra}
-                    onChange={(e) => setSummaryPromptExtra(e.target.value)}
-                  />
-                </div>
-
-                {summaryTest && (
-                  <div className={summaryTest.ok ? 'ai-test-ok' : 'feed-error'}>
-                    {summaryTest.ok
-                      ? `✅ ${summaryTest.model} · ${summaryTest.latencyMs}ms · 回复：${summaryTest.sample}`
-                      : `❌ ${summaryTest.error}`}
+                {translateTest && (
+                  <div className={`ios-row-test-box ${translateTest.ok ? 'is-ok' : 'is-error'}`}>
+                    {translateTest.ok
+                      ? `正常：${translateTest.model || ''}（${translateTest.latencyMs}ms） ${translateTest.sample || ''}`
+                      : `失败：${translateTest.error}`}
                   </div>
                 )}
               </div>
+              <div className="ios-section-footer">默认使用 B 站免费 Index-Translate-9B 接口，无需 API Key。</div>
             </section>
-
-            <div className="card" style={{ textAlign: 'center' }}>
-              <button type="submit" className="btn btn-accent" style={{ width: '100%' }} disabled={saving}>
-                {saving ? '保存中…' : '保存 AI 设置'}
-              </button>
-            </div>
           </form>
         )}
       </div>

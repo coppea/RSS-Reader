@@ -133,6 +133,17 @@ class RssClient(
             }
         }
 
+    suspend fun seedDefaultFeeds(base: String, token: String): Result<SeedDefaultsResultDto> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                executeJson(
+                    authRequest("$base/api/feeds/seed-defaults", token)
+                        .post("{}".toRequestBody(jsonMediaType))
+                        .build(),
+                )
+            }
+        }
+
     suspend fun importOpml(base: String, token: String, xml: String): Result<OpmlImportResultDto> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -253,6 +264,7 @@ class RssClient(
         filter: EntryFilter,
         feedId: Long? = null,
         group: String? = null,
+        label: String? = null,
         query: String = "",
         cursor: String? = null,
         limit: Int = 30,
@@ -265,6 +277,7 @@ class RssClient(
                 .addQueryParameter("limit", limit.toString())
             if (feedId != null) urlBuilder.addQueryParameter("feedId", feedId.toString())
             if (!group.isNullOrBlank()) urlBuilder.addQueryParameter("group", group.trim())
+            if (!label.isNullOrBlank()) urlBuilder.addQueryParameter("label", label.trim())
             if (query.isNotBlank()) urlBuilder.addQueryParameter("q", query.trim())
             if (!cursor.isNullOrBlank()) urlBuilder.addQueryParameter("cursor", cursor)
 

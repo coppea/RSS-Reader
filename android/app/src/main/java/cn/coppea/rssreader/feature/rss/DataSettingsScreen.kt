@@ -26,8 +26,8 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 
-private val RETENTION_OPTIONS = listOf(30, 60, 90, 180, 0)
-private val RETENTION_LABELS = persistentListOf("保留 30 天", "保留 60 天", "保留 90 天", "保留 180 天", "永久保留")
+private val RETENTION_OPTIONS = listOf(30, 60, 90, 180, 365, 0)
+private val RETENTION_LABELS = persistentListOf("保留 30 天", "保留 60 天", "保留 90 天", "保留 180 天", "保留 365 天", "永久保留")
 
 @Composable
 fun DataSettingsScreen(
@@ -41,6 +41,7 @@ fun DataSettingsScreen(
 
     var retention by remember(state.retentionSummary) { mutableStateOf(state.retentionSummary) }
     var purging by remember { mutableStateOf(false) }
+    var seeding by remember { mutableStateOf(false) }
     var confirmPurge by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.config.isReady) {
@@ -112,6 +113,7 @@ fun DataSettingsScreen(
             )
             MochiListRow(
                 title = "可清理旧文章",
+                subtitle = ret?.lastPurgeAt?.let { "上次清理：${RssFormatters.relativeTime(it)}" },
                 value = if (ret != null) "${ret.expirableEntries} 篇" else null,
             )
         }
@@ -141,6 +143,10 @@ fun DataSettingsScreen(
                 destructive = true,
                 onClick = {
                     if (purging) return@MochiListButton
+                    if (ret == null || ret.retentionDays <= 0) {
+                        toast.show("请先选择大于 0 的保留天数")
+                        return@MochiListButton
+                    }
                     confirmPurge = true
                 },
             )
@@ -160,6 +166,24 @@ fun DataSettingsScreen(
                 text = "导出 OPML 文件",
                 onClick = {
                     exportOpmlLauncher.launch("rss-reader-feeds.opml")
+                },
+            )
+            MochiListButton(
+                text = if (seeding) "正在导入示例源…" else "导入示例订阅源",
+                onClick = {
+                    if (seeding) return@MochiListButton
+                    seeding = true
+                    scope.launch {
+                        try {
+                            store.seedDefaultFeeds()
+                                .onSuccess { res ->
+                                    toast.show("示例源已导入", subtitle = "新增 ${res.added} 个，跳过 ${res.skipped} 个")
+                                }
+                                .onFailure { toast.show("导入失败", subtitle = it.message) }
+                        } finally {
+                            seeding = false
+                        }
+                    }
                 },
             )
         }

@@ -58,6 +58,8 @@ export function SettingsTab({
   const readingSummary = `${THEME_LABEL[prefs.theme]} / ${prefs.fontSize}px / ${LH_LABEL[prefs.lineHeight]}`;
   const retentionSummary =
     retentionDays === null ? '' : retentionDays === 0 ? '永久保留' : `保留 ${retentionDays} 天`;
+  const serverHost =
+    typeof window !== 'undefined' && window.location.host ? window.location.host : 'RSS 服务';
 
   return (
     <div className="tab-page">
@@ -77,7 +79,7 @@ export function SettingsTab({
                 <IconServer size={20} />
               </span>
               <span className="ios-row-main">
-                <span className="ios-row-title">RSS 服务</span>
+                <span className="ios-row-title">{serverHost}</span>
                 <span className="ios-row-sub">
                   {feedsCount} 个订阅源，{unreadTotal} 篇未读
                 </span>

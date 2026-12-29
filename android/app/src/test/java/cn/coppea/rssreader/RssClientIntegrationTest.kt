@@ -100,6 +100,12 @@ class RssClientIntegrationTest {
                 "application/json",
                 """{"results":[{"feedId":1,"status":"ok","added":2,"skipped":0}]}""",
             )
+            method == "POST" && path == "/api/feeds/seed-defaults" -> respond(
+                ex,
+                200,
+                "application/json",
+                """{"added":3,"skipped":1}""",
+            )
             method == "POST" && path == "/api/feeds/import-opml" -> respond(
                 ex,
                 200,
@@ -253,6 +259,9 @@ class RssClientIntegrationTest {
         assertTrue(client.deleteFeed(baseUrl, "tok", 2L).isSuccess)
         assertEquals(3, client.refreshFeed(baseUrl, "tok", 1L).getOrThrow().added)
         assertEquals(2, client.refreshAllFeeds(baseUrl, "tok").getOrThrow().results.first().added)
+        val seeded = client.seedDefaultFeeds(baseUrl, "tok").getOrThrow()
+        assertEquals(3, seeded.added)
+        assertEquals(1, seeded.skipped)
         assertEquals(2, client.importOpml(baseUrl, "tok", "<opml/>").getOrThrow().added)
         assertTrue(client.exportOpml(baseUrl, "tok").getOrThrow().contains("<opml"))
 
@@ -269,12 +278,12 @@ class RssClientIntegrationTest {
         assertEquals(10, client.deleteRule(baseUrl, "tok", 2L, replay = true).getOrThrow().replay?.processed)
         assertEquals(8, client.replayRules(baseUrl, "tok").getOrThrow().collapsed)
 
-        val tl = client.getTimeline(baseUrl, "tok", EntryFilter.HIDDEN, feedId = 3L, group = "杂谈", query = "包邮", cursor = "c1", limit = 20).getOrThrow()
+        val tl = client.getTimeline(baseUrl, "tok", EntryFilter.HIDDEN, feedId = 3L, group = "杂谈", label = "推广", query = "包邮", cursor = "c1", limit = 20).getOrThrow()
         assertEquals("collapsed", tl.items.first().ruleState)
         assertEquals("折叠线报推广", tl.items.first().ruleHits.first().ruleName)
         assertTrue(tl.items.first().preferIframe)
         assertTrue(tl.items.first().hasVideo)
-        assertTrue(recordedRequests.any { it.contains("filter=hidden") && it.contains("feedId=3") && it.contains("cursor=c1") })
+        assertTrue(recordedRequests.any { it.contains("filter=hidden") && it.contains("feedId=3") && it.contains("label=") && it.contains("cursor=c1") })
 
         assertEquals("文章标题", client.getEntry(baseUrl, "tok", 53L).getOrThrow().title)
         assertEquals("ok", client.extractEntry(baseUrl, "tok", 53L).getOrThrow().status)

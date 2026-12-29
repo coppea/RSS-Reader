@@ -173,6 +173,12 @@ data class OpmlImportResultDto(
 )
 
 @Serializable
+data class SeedDefaultsResultDto(
+    val added: Int = 0,
+    val skipped: Int = 0,
+)
+
+@Serializable
 data class RetentionStatusDto(
     val retentionDays: Int = 90,
     val lastPurgeAt: Long? = null,

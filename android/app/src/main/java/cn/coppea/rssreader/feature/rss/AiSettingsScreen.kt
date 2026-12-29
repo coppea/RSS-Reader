@@ -28,8 +28,14 @@ import ui.feice.mochi.theme.MochiTheme
 
 private val TRANSLATE_PROVIDERS = listOf("bilibili", "shared", "custom")
 private val TRANSLATE_PROVIDER_LABELS = persistentListOf("B站免费", "复用总结", "自定义")
-private val TARGET_LANGS = listOf("zh-CN", "en", "ja")
-private val TARGET_LANG_LABELS = persistentListOf("简体中文", "English", "日本語")
+private val BILI_MODELS = listOf("Index-Translate-9B", "Index-Translate-2B", "Index-Translate-35B-A3B")
+private val BILI_MODEL_LABELS = persistentListOf(
+    "Index-Translate-9B（均衡）",
+    "Index-Translate-2B（极速）",
+    "Index-Translate-35B-A3B（高质量）",
+)
+private val TARGET_LANGS = listOf("zh-CN", "zh-TW", "en", "ja")
+private val TARGET_LANG_LABELS = persistentListOf("简体中文", "繁體中文", "English", "日本語")
 private val DISPLAY_MODES = listOf("bilingual", "translated")
 private val DISPLAY_MODE_LABELS = persistentListOf("双语对照", "仅译文")
 
@@ -216,8 +222,25 @@ fun AiSettingsScreen(
                 title = "服务来源",
                 options = TRANSLATE_PROVIDER_LABELS,
                 selectedIndex = TRANSLATE_PROVIDERS.indexOf(translateProvider).coerceAtLeast(0),
-                onSelect = { idx -> translateProvider = TRANSLATE_PROVIDERS.getOrElse(idx) { "bilibili" } },
+                onSelect = { idx ->
+                    val next = TRANSLATE_PROVIDERS.getOrElse(idx) { "bilibili" }
+                    translateProvider = next
+                    if (next == "bilibili") {
+                        translateBaseUrl = "https://index-translate.bilibili.com/v1"
+                        if (translateModel !in BILI_MODELS) {
+                            translateModel = "Index-Translate-9B"
+                        }
+                    }
+                },
             )
+            if (translateProvider == "bilibili") {
+                MochiListPickerRow(
+                    title = "翻译模型",
+                    options = BILI_MODEL_LABELS,
+                    selectedIndex = BILI_MODELS.indexOf(translateModel).takeIf { it >= 0 } ?: 0,
+                    onSelect = { idx -> translateModel = BILI_MODELS.getOrElse(idx) { "Index-Translate-9B" } },
+                )
+            }
             if (translateProvider == "custom") {
                 MochiListTextFieldRow(
                     label = "接口",

@@ -19,6 +19,15 @@ import {
 } from '../prefs';
 import { annotateTranslatableHtml, applyTranslationsToContainer } from '../translate';
 import { transformArticleVideos } from '../video';
+import {
+  IconBack,
+  IconChevronLeft,
+  IconChevronRight,
+  IconSparkles,
+  IconStar,
+  IconType,
+  IconX
+} from './Icons';
 
 interface ArticleNavTarget {
   id: number;
@@ -126,7 +135,8 @@ export function ArticleSheet({
     index: number;
     zoomed: boolean;
   } | null>(null);
-  const [showPrefs, setShowPrefs] = useState(false);
+  const [aiSheetOpen, setAiSheetOpen] = useState(false);
+  const [prefsSheetOpen, setPrefsSheetOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // M3: AI Summary state
@@ -150,6 +160,7 @@ export function ArticleSheet({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
+  const bottomPillsRef = useRef<HTMLDivElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const headerHiddenRef = useRef(false);
   const atTopRef = useRef(true);
@@ -184,7 +195,8 @@ export function ArticleSheet({
     setTrBlocks({});
     setTrMeta(null);
     setLightbox(null);
-    setShowPrefs(false);
+    setAiSheetOpen(false);
+    setPrefsSheetOpen(false);
     autoTriggeredRef.current = '';
   }, [entryId, open, viewMode, abortAiRequests]);
 
@@ -204,6 +216,7 @@ export function ArticleSheet({
     deltaAccumRef.current = 0;
     headerRef.current?.classList.remove('is-hidden');
     headerRef.current?.classList.add('is-at-top');
+    bottomPillsRef.current?.classList.remove('is-hidden');
     if (progressBarRef.current) {
       progressBarRef.current.style.transform = 'scaleX(0)';
     }
@@ -239,6 +252,7 @@ export function ArticleSheet({
         if (nextHidden !== headerHiddenRef.current) {
           headerHiddenRef.current = nextHidden;
           headerRef.current?.classList.toggle('is-hidden', nextHidden);
+          bottomPillsRef.current?.classList.toggle('is-hidden', nextHidden);
         }
       };
 
@@ -597,6 +611,52 @@ export function ArticleSheet({
     }
   }
 
+  async function handleForceExtract() {
+    if (!detail || extracting) return;
+    setPrefsSheetOpen(false);
+    setExtracting(true);
+    try {
+      const res = await api.extractEntry(detail.id);
+      if (res.status === 'ok' && res.extracted_html) {
+        setDetail((prev) =>
+          prev
+            ? {
+                ...prev,
+                extracted_html: res.extracted_html,
+                plain_text: res.plain_text,
+                extraction_status: 'ok',
+                extraction_error: null
+              }
+            : prev
+        );
+        saveEntryViewMode(detail.id, 'extracted');
+        setViewMode('extracted');
+        onToast('已更新全文');
+      } else {
+        setDetail((prev) =>
+          prev ? { ...prev, extraction_status: 'failed', extraction_error: res.error } : prev
+        );
+        onToast(`抽取失败${res.error ? `：${res.error}` : ''}`);
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : '抽取请求失败');
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  async function handleCopyUrl() {
+    if (!detail?.url) return;
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(detail.url);
+        onToast('已复制原文链接');
+      }
+    } catch {
+      onToast('复制失败');
+    }
+  }
+
   async function handleToggleStar() {
     if (!detail) return;
     const next = !detail.starred;
@@ -701,16 +761,18 @@ export function ArticleSheet({
 
   const hasTranslation = Boolean(trTitle) || Object.keys(trBlocks).length > 0;
   const isFloatingHeader = viewMode !== 'iframe';
-  const showSummaryCard = summaryStreaming || Boolean(summaryText) || Boolean(summaryError);
+  const aiActive = Boolean(summaryText) || trLoading || trMode !== 'original';
+  const canWebShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   return (
-    <aside className={`sheet ${open ? 'open' : ''}`} aria-hidden={!open} role="dialog" aria-label="文章详情">
+    <aside className={`sheet article-sheet-shell ${open ? 'open' : ''}`} aria-hidden={!open} role="dialog" aria-label="文章详情">
       <header
         ref={headerRef}
         className={`sheet-header article-sheet-header${isFloatingHeader ? ' is-floating is-at-top' : ''}`}
       >
-        <button type="button" className="icon-btn" onClick={onBack}>
-          ←
+        <button type="button" className="icon-btn header-back-btn" onClick={onBack}>
+          <IconBack size={16} />
+          <span>返回</span>
         </button>
 
         <div className="view-switch" role="tablist" aria-label="阅读视图切换">
@@ -746,28 +808,38 @@ export function ArticleSheet({
           </button>
         </div>
 
-        <div className="sheet-header-actions">
+        <div className="article-bar-group">
           <button
             type="button"
-            className="icon-btn"
-            onClick={handleToggleStar}
+            className={`article-bar-group-btn ${aiActive ? 'is-purple' : ''}`}
+            disabled={!detail}
+            aria-label="AI 总结与翻译"
+            title="AI 总结与翻译"
+            onClick={() => setAiSheetOpen(true)}
+          >
+            <IconSparkles size={17} />
+          </button>
+          <button
+            type="button"
+            className={`article-bar-group-btn ${detail?.starred ? 'is-amber' : ''}`}
+            onClick={() => void handleToggleStar()}
             disabled={!detail}
             aria-pressed={detail?.starred}
-            title="星标"
+            aria-label={detail?.starred ? '取消星标' : '星标'}
+            title={detail?.starred ? '取消星标' : '星标'}
           >
-            {detail?.starred ? '★' : '☆'}
+            <IconStar size={17} fill={detail?.starred ? 'currentColor' : 'none'} />
           </button>
-          {detail && (
-            <a
-              href={detail.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="icon-btn"
-              title="浏览器打开原页"
-            >
-              ↗
-            </a>
-          )}
+          <button
+            type="button"
+            className="article-bar-group-btn"
+            disabled={!detail}
+            aria-label="排版与操作"
+            title="排版与操作"
+            onClick={() => setPrefsSheetOpen(true)}
+          >
+            <IconType size={17} />
+          </button>
         </div>
       </header>
 
@@ -818,222 +890,6 @@ export function ArticleSheet({
                 </h2>
               )}
 
-              <div className="article-ai-bar">
-                <button
-                  type="button"
-                  className={`ai-bar-btn ${showSummaryCard && !summaryCollapsed ? 'active' : ''}`}
-                  disabled={summaryStreaming}
-                  onClick={() => {
-                    if (summaryText && !summaryError) {
-                      setSummaryCollapsed((v) => !v);
-                    } else {
-                      void runSummary(false);
-                    }
-                  }}
-                >
-                  {summaryStreaming ? '✨ 总结中…' : summaryText ? '✨ 摘要' : '✨ AI 摘要'}
-                </button>
-
-                {trLoading ? (
-                  <div className="ai-bar-group">
-                    <span className="ai-progress-pill">
-                      译 {trProgress ? `${trProgress.done}/${trProgress.total}` : '准备中…'}
-                    </span>
-                    <button
-                      type="button"
-                      className="ai-bar-btn"
-                      onClick={() => {
-                        trAbortRef.current?.abort();
-                        trAbortRef.current = null;
-                        setTrLoading(false);
-                        setTrProgress(null);
-                      }}
-                    >
-                      停止
-                    </button>
-                  </div>
-                ) : hasTranslation ? (
-                  <div className="ai-bar-group">
-                    <div className="tr-switch" role="group" aria-label="译文显示模式">
-                      {(['original', 'bilingual', 'translated'] as AiTranslateMode[]).map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          className={`tr-switch-btn ${trMode === m ? 'active' : ''}`}
-                          onClick={() => setTrMode(m)}
-                        >
-                          {m === 'original' ? '原文' : m === 'bilingual' ? '双语' : '译文'}
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      className="ai-bar-icon"
-                      title="强制重新翻译"
-                      onClick={() => void runTranslate(true)}
-                    >
-                      ↻
-                    </button>
-                  </div>
-                ) : (
-                  <div className="ai-bar-group">
-                    <button
-                      type="button"
-                      className="ai-bar-btn"
-                      onClick={() => void runTranslate(false)}
-                    >
-                      译 双语翻译
-                    </button>
-                  </div>
-                )}
-
-                {trMeta && trMode !== 'original' && !trLoading && (
-                  <span className="ai-meta-chip">
-                    {trMeta.provider}{trMeta.cached ? ' · 缓存' : ''}
-                  </span>
-                )}
-
-                <button
-                  type="button"
-                  className={`ai-bar-btn ai-bar-aa ${showPrefs ? 'active' : ''}`}
-                  title="排版与主题设置"
-                  onClick={() => setShowPrefs((v) => !v)}
-                >
-                  Aa
-                </button>
-              </div>
-
-              {showPrefs && (
-                <div className="reader-prefs-panel" role="group" aria-label="排版与主题设置">
-                  <div className="prefs-row">
-                    <span className="prefs-label">主题</span>
-                    <div className="prefs-chips">
-                      {([
-                        ['system', '跟随'],
-                        ['light', '浅色'],
-                        ['dark', '深色']
-                      ] as Array<[ReaderTheme, string]>).map(([val, label]) => (
-                        <button
-                          key={val}
-                          type="button"
-                          className={`prefs-chip ${prefs.theme === val ? 'active' : ''}`}
-                          onClick={() => onChangePrefs({ theme: val })}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="prefs-row">
-                    <span className="prefs-label">字号</span>
-                    <div className="prefs-chips">
-                      {([14, 16, 18, 20] as ReaderFontSize[]).map((sz) => (
-                        <button
-                          key={sz}
-                          type="button"
-                          className={`prefs-chip ${prefs.fontSize === sz ? 'active' : ''}`}
-                          onClick={() => onChangePrefs({ fontSize: sz })}
-                        >
-                          {sz}px
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="prefs-row">
-                    <span className="prefs-label">行距</span>
-                    <div className="prefs-chips">
-                      {([
-                        ['compact', '紧凑'],
-                        ['normal', '标准'],
-                        ['relaxed', '宽松']
-                      ] as Array<[ReaderLineHeight, string]>).map(([val, label]) => (
-                        <button
-                          key={val}
-                          type="button"
-                          className={`prefs-chip ${prefs.lineHeight === val ? 'active' : ''}`}
-                          onClick={() => onChangePrefs({ lineHeight: val })}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {showSummaryCard && (
-                <section className="ai-summary-card" aria-label="AI 摘要">
-                  <div className="ai-summary-head">
-                    <span className="ai-summary-title">
-                      ✨ AI 摘要
-                      {summary?.model && (
-                        <span className="ai-summary-badge">
-                          {summary.model}{summary.cached ? ' · 缓存' : ''}
-                        </span>
-                      )}
-                      {summaryStreaming && <span className="ai-summary-badge">生成中…</span>}
-                    </span>
-                    <div className="ai-summary-actions">
-                      {summaryText && !summaryStreaming && (
-                        <button
-                          type="button"
-                          className="ai-mini-btn"
-                          onClick={async () => {
-                            if (navigator.clipboard) {
-                              await navigator.clipboard.writeText(summaryText);
-                              onToast('已复制摘要');
-                            }
-                          }}
-                        >
-                          复制
-                        </button>
-                      )}
-                      {!summaryStreaming && (
-                        <button
-                          type="button"
-                          className="ai-mini-btn"
-                          title="重新生成"
-                          onClick={() => void runSummary(true)}
-                        >
-                          ↻
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="ai-mini-btn"
-                        onClick={() => setSummaryCollapsed((v) => !v)}
-                      >
-                        {summaryCollapsed ? '展开' : '收起'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {!summaryCollapsed && (
-                    <>
-                      {summaryError && (
-                        <div className="ai-summary-error">
-                          <span>{summaryError}</span>
-                          {onOpenAiSettings && summaryError.includes('尚未配置') && (
-                            <button
-                              type="button"
-                              className="btn btn-xs btn-accent"
-                              onClick={onOpenAiSettings}
-                            >
-                              去配置 AI
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      {summaryText && <SummaryMarkdown text={summaryText} />}
-                      {summaryStreaming && !summaryText && (
-                        <div className="meta-muted">正在流式生成…</div>
-                      )}
-                      {summaryStreaming && summaryText && <span className="ai-cursor" aria-hidden="true" />}
-                    </>
-                  )}
-                </section>
-              )}
-
               {detail.rule_hits.length > 0 && (
                 <div className="rule-hit-note">
                   命中规则：{detail.rule_hits.map((h) => h.ruleName).join('、')}
@@ -1042,7 +898,7 @@ export function ArticleSheet({
 
               {detail.extraction_status === 'failed' && detail.extraction_error && (
                 <div className="warn-note">
-                  全文抽取失败：{detail.extraction_error}（已回退为 Feed 原文，可切「原页」或右上角 ↗ 浏览）
+                  全文抽取失败：{detail.extraction_error}（已回退为 Feed 原文，可切「原页」浏览）
                 </div>
               )}
 
@@ -1053,54 +909,365 @@ export function ArticleSheet({
                   __html: renderedHtml || '<p class="meta-muted">（该条没有正文，请点击顶部「全文」或「原页」）</p>'
                 }}
               />
-
-              <div className="article-footer-actions">
-                <button type="button" className="btn btn-outline" onClick={handleToggleRead}>
-                  {detail.read ? '标为未读' : '标为已读'}
-                </button>
-                <button type="button" className="btn btn-outline" onClick={handleShare}>
-                  分享链接
-                </button>
-                <a
-                  href={detail.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-accent"
-                >
-                  浏览器打开原页 ↗
-                </a>
-              </div>
-
-              {(prevEntry || nextEntry) && (
-                <nav className="article-nav-row" aria-label="上下篇导航">
-                  {prevEntry ? (
-                    <button
-                      type="button"
-                      className="article-nav-btn"
-                      onClick={() => onNavigateEntry(prevEntry.id)}
-                    >
-                      <span className="article-nav-dir">← 上一篇</span>
-                      <span className="article-nav-title">{prevEntry.title}</span>
-                    </button>
-                  ) : (
-                    <div />
-                  )}
-                  {nextEntry ? (
-                    <button
-                      type="button"
-                      className="article-nav-btn is-next"
-                      onClick={() => onNavigateEntry(nextEntry.id)}
-                    >
-                      <span className="article-nav-dir">下一篇 →</span>
-                      <span className="article-nav-title">{nextEntry.title}</span>
-                    </button>
-                  ) : (
-                    <div />
-                  )}
-                </nav>
-              )}
             </article>
           )}
+        </div>
+      )}
+
+      {isFloatingHeader && detail && !loading && (prevEntry || nextEntry) && (
+        <div ref={bottomPillsRef} className="article-bottom-pills" aria-label="上下篇导航">
+          {prevEntry && (
+            <button
+              type="button"
+              className="article-nav-pill"
+              onClick={() => onNavigateEntry(prevEntry.id)}
+            >
+              <IconChevronLeft size={16} />
+              <span>上一篇</span>
+            </button>
+          )}
+          {nextEntry && (
+            <button
+              type="button"
+              className="article-nav-pill"
+              onClick={() => onNavigateEntry(nextEntry.id)}
+            >
+              <span>下一篇</span>
+              <IconChevronRight size={16} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {aiSheetOpen && detail && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="AI 总结与翻译"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAiSheetOpen(false);
+          }}
+        >
+          <div className="modal-sheet">
+            <div className="modal-header">
+              <span style={{ width: 30 }} aria-hidden="true" />
+              <h3>AI 总结与翻译</h3>
+              <button
+                type="button"
+                className="modal-close-btn"
+                aria-label="关闭"
+                onClick={() => setAiSheetOpen(false)}
+              >
+                <IconX size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <section className="ios-section">
+                <div className="ios-section-header">双语阅读</div>
+                <div className="ios-group-card">
+                  <div className="ios-row is-static">
+                    <div className="ios-row-main">
+                      <div className="ios-row-title">显示模式</div>
+                      <div className="ios-row-sub">
+                        {trLoading
+                          ? `正在翻译 ${trProgress ? `${trProgress.done} / ${trProgress.total}` : '准备中…'}`
+                          : hasTranslation
+                            ? `已缓存 ${Object.keys(trBlocks).length} 段译文，切换瞬时生效`
+                            : '切换双语或译文后将流式回填正文'}
+                      </div>
+                    </div>
+                    <div className="tr-switch tr-switch-inline" role="group" aria-label="译文显示模式">
+                      {(['original', 'bilingual', 'translated'] as AiTranslateMode[]).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          className={`tr-switch-btn ${trMode === m ? 'active' : ''}`}
+                          onClick={() => {
+                            if (viewMode === 'iframe') {
+                              onToast('原页模式不支持翻译，请切回 Feed 或全文');
+                              return;
+                            }
+                            if (m === 'original') {
+                              setTrMode('original');
+                              return;
+                            }
+                            setTrMode(m);
+                            if (!hasTranslation && !trLoading) {
+                              void runTranslate(false);
+                            }
+                          }}
+                        >
+                          {m === 'original' ? '原文' : m === 'bilingual' ? '双语' : '译文'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {trLoading && (
+                    <button
+                      type="button"
+                      className="ios-row ios-row-btn is-danger is-centered"
+                      onClick={() => {
+                        trAbortRef.current?.abort();
+                        trAbortRef.current = null;
+                        setTrLoading(false);
+                        setTrProgress(null);
+                      }}
+                    >
+                      停止翻译
+                    </button>
+                  )}
+                  {hasTranslation && !trLoading && (
+                    <button
+                      type="button"
+                      className="ios-row ios-row-btn is-accent is-centered"
+                      onClick={() => {
+                        if (viewMode === 'iframe') {
+                          onToast('原页模式不支持翻译，请切回 Feed 或全文');
+                          return;
+                        }
+                        if (trMode === 'original') setTrMode(defaultTranslateDisplay);
+                        void runTranslate(true);
+                      }}
+                    >
+                      重新翻译全文
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              <section className="ios-section">
+                <div className="ios-section-header">AI 文章总结</div>
+                <div className="ios-group-card">
+                  {!summaryText && !summaryStreaming && !summaryError ? (
+                    <div className="sheet-section-pad">
+                      <p className="ios-row-sub" style={{ whiteSpace: 'normal', margin: 0 }}>
+                        点击生成当前文章的结构化中文总结，结果会缓存在服务端。
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-accent"
+                        style={{ width: '100%' }}
+                        onClick={() => {
+                          if (viewMode === 'iframe') {
+                            onToast('原页模式不支持 AI 总结，请切回 Feed 或全文');
+                            return;
+                          }
+                          void runSummary(false);
+                        }}
+                      >
+                        生成 AI 总结
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="ai-summary-card-bare">
+                        <div className="sheet-pill-row">
+                          {summaryStreaming && (
+                            <span className="label-pill is-purple">流式生成中…</span>
+                          )}
+                          {!summaryStreaming && summary?.model && (
+                            <span className="label-pill is-purple">{summary.model}</span>
+                          )}
+                          {!summaryStreaming && summary?.cached && (
+                            <span className="label-pill">已缓存</span>
+                          )}
+                        </div>
+                        {summaryError && (
+                          <div className="ai-summary-error" style={{ marginTop: 0 }}>
+                            <span>{summaryError}</span>
+                          </div>
+                        )}
+                        {summaryText && <SummaryMarkdown text={summaryText} />}
+                        {summaryStreaming && summaryText && <span className="ai-cursor" aria-hidden="true" />}
+                      </div>
+                      {!summaryStreaming && summaryError && summaryError.includes('尚未配置') && onOpenAiSettings && (
+                        <button
+                          type="button"
+                          className="ios-row ios-row-btn is-accent is-centered"
+                          onClick={() => {
+                            setAiSheetOpen(false);
+                            onOpenAiSettings();
+                          }}
+                        >
+                          前往配置 AI
+                        </button>
+                      )}
+                      {summaryText && !summaryStreaming && (
+                        <>
+                          <button
+                            type="button"
+                            className="ios-row ios-row-btn is-accent is-centered"
+                            onClick={async () => {
+                              if (navigator.clipboard) {
+                                await navigator.clipboard.writeText(summaryText);
+                                onToast('已复制总结');
+                              }
+                            }}
+                          >
+                            复制总结内容
+                          </button>
+                          <button
+                            type="button"
+                            className="ios-row ios-row-btn is-centered"
+                            onClick={() => void runSummary(true)}
+                          >
+                            重新生成总结
+                          </button>
+                        </>
+                      )}
+                      {!summaryStreaming && summaryError && !summaryText && (
+                        <button
+                          type="button"
+                          className="ios-row ios-row-btn is-accent is-centered"
+                          onClick={() => void runSummary(true)}
+                        >
+                          重试生成总结
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {prefsSheetOpen && detail && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="排版与操作"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPrefsSheetOpen(false);
+          }}
+        >
+          <div className="modal-sheet">
+            <div className="modal-header">
+              <span style={{ width: 30 }} aria-hidden="true" />
+              <h3>排版与操作</h3>
+              <button
+                type="button"
+                className="modal-close-btn"
+                aria-label="关闭"
+                onClick={() => setPrefsSheetOpen(false)}
+              >
+                <IconX size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <section className="ios-section">
+                <div className="ios-section-header">阅读排版</div>
+                <div className="ios-group-card">
+                  <div className="ios-row is-static">
+                    <div className="ios-row-main">
+                      <div className="ios-row-title">主题</div>
+                    </div>
+                    <select
+                      className="ios-select"
+                      value={prefs.theme}
+                      onChange={(e) => onChangePrefs({ theme: e.target.value as ReaderTheme })}
+                    >
+                      <option value="system">跟随系统</option>
+                      <option value="light">浅色</option>
+                      <option value="dark">深色</option>
+                    </select>
+                  </div>
+                  <div className="ios-row is-static">
+                    <div className="ios-row-main">
+                      <div className="ios-row-title">正文字号</div>
+                    </div>
+                    <select
+                      className="ios-select"
+                      value={prefs.fontSize}
+                      onChange={(e) => onChangePrefs({ fontSize: Number(e.target.value) as ReaderFontSize })}
+                    >
+                      <option value={14}>14 px</option>
+                      <option value={16}>16 px</option>
+                      <option value={18}>18 px</option>
+                      <option value={20}>20 px</option>
+                    </select>
+                  </div>
+                  <div className="ios-row is-static">
+                    <div className="ios-row-main">
+                      <div className="ios-row-title">正文行距</div>
+                    </div>
+                    <select
+                      className="ios-select"
+                      value={prefs.lineHeight}
+                      onChange={(e) => onChangePrefs({ lineHeight: e.target.value as ReaderLineHeight })}
+                    >
+                      <option value="compact">紧凑</option>
+                      <option value="normal">舒适</option>
+                      <option value="relaxed">宽松</option>
+                    </select>
+                  </div>
+                </div>
+              </section>
+
+              <section className="ios-section">
+                <div className="ios-section-header">文章操作</div>
+                <div className="ios-group-card">
+                  <button
+                    type="button"
+                    className="ios-row ios-row-btn is-accent is-centered"
+                    disabled={extracting}
+                    onClick={() => void handleForceExtract()}
+                  >
+                    {extracting ? '正在抽取全文…' : '重新抽取全文'}
+                  </button>
+                  <button
+                    type="button"
+                    className="ios-row ios-row-btn is-centered"
+                    onClick={() => {
+                      setPrefsSheetOpen(false);
+                      void handleToggleRead();
+                    }}
+                  >
+                    {detail.read ? '标为未读' : '标为已读'}
+                  </button>
+                  {detail.url && (
+                    <a
+                      href={detail.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ios-row ios-row-btn is-centered"
+                      style={{ textDecoration: 'none' }}
+                      onClick={() => setPrefsSheetOpen(false)}
+                    >
+                      在浏览器打开原文
+                    </a>
+                  )}
+                  {canWebShare && detail.url && (
+                    <button
+                      type="button"
+                      className="ios-row ios-row-btn is-centered"
+                      onClick={() => {
+                        setPrefsSheetOpen(false);
+                        void handleShare();
+                      }}
+                    >
+                      分享链接
+                    </button>
+                  )}
+                  {detail.url && (
+                    <button
+                      type="button"
+                      className="ios-row ios-row-btn is-centered"
+                      onClick={() => {
+                        setPrefsSheetOpen(false);
+                        void handleCopyUrl();
+                      }}
+                    >
+                      复制原文链接
+                    </button>
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
         </div>
       )}
 

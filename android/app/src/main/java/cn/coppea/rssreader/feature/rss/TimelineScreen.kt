@@ -187,6 +187,18 @@ fun TimelineScreen(
                 )
             }
 
+            if (!state.selectedLabel.isNullOrBlank()) {
+                mochiListSection(key = "label-filter") {
+                    row(key = "label-filter-row") {
+                        MochiListRow(
+                            title = "标签筛选：${state.selectedLabel}",
+                            value = "清除",
+                            onClick = { scope.launch { store.selectLabel(null) } },
+                        )
+                    }
+                }
+            }
+
             if (!state.error.isNullOrBlank()) {
                 item(key = "error-banner") {
                     Text(
@@ -286,6 +298,11 @@ fun TimelineScreen(
                                         amber = amber,
                                         purple = purple,
                                         onHostFallback = { host -> store.reportImgHost(host) },
+                                        onLabelClick = { lbl ->
+                                            scope.launch {
+                                                store.selectLabel(if (state.selectedLabel == lbl) null else lbl)
+                                            }
+                                        },
                                         onClick = {
                                             val navIds = state.entries
                                                 .filter { it.ruleState != "hidden" }

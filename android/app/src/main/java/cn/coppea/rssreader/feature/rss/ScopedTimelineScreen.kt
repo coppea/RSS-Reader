@@ -72,6 +72,7 @@ fun ScopedTimelineScreen(
     }
     var searchInput by rememberSaveable(route.feedId, route.group, route.filterWire) { mutableStateOf("") }
     var searchQuery by rememberSaveable(route.feedId, route.group, route.filterWire) { mutableStateOf("") }
+    var selectedLabel by rememberSaveable(route.feedId, route.group, route.filterWire) { mutableStateOf<String?>(null) }
     var entries by remember { mutableStateOf<List<EntrySummaryDto>>(emptyList()) }
     var nextCursor by remember { mutableStateOf<String?>(null) }
     var hasMore by remember { mutableStateOf(false) }
@@ -93,6 +94,7 @@ fun ScopedTimelineScreen(
             filter = activeFilter,
             feedId = route.feedId,
             group = if (route.feedId == null) route.group else null,
+            label = selectedLabel,
             query = searchQuery,
             cursor = if (reset) null else nextCursor,
             limit = 30,
@@ -112,7 +114,7 @@ fun ScopedTimelineScreen(
         if (reset) loading = false else loadingMore = false
     }
 
-    LaunchedEffect(route.feedId, route.group, activeFilter, searchQuery, state.config.isReady) {
+    LaunchedEffect(route.feedId, route.group, activeFilter, selectedLabel, searchQuery, state.config.isReady) {
         if (state.config.isReady) {
             loadPage(reset = true)
         }
@@ -180,6 +182,18 @@ fun ScopedTimelineScreen(
                     behavior = MochiSegmentedDefaults.behavior(height = 34.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+
+        if (!selectedLabel.isNullOrBlank()) {
+            mochiListSection(key = "label-filter") {
+                row(key = "label-filter-row") {
+                    MochiListRow(
+                        title = "标签筛选：$selectedLabel",
+                        value = "清除",
+                        onClick = { selectedLabel = null },
+                    )
+                }
             }
         }
 
@@ -282,6 +296,9 @@ fun ScopedTimelineScreen(
                                     amber = amber,
                                     purple = purple,
                                     onHostFallback = { host -> store.reportImgHost(host) },
+                                    onLabelClick = { lbl ->
+                                        selectedLabel = if (selectedLabel == lbl) null else lbl
+                                    },
                                     onClick = {
                                         val navIds = displayedEntries
                                             .filter { it.ruleState != "hidden" }

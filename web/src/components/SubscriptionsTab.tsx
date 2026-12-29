@@ -1,15 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EntryFilter, Feed } from '@rss-reader/shared';
 import { api, formatRelativeTime } from '../api';
+import { ConfirmDialog } from './ConfirmDialog';
 import { FeedEditorModal } from './FeedEditorModal';
 import {
   IconAlert,
+  IconCheckCheck,
   IconChevronRight,
+  IconChevronsDown,
+  IconChevronsUp,
   IconEdit,
   IconEyeOff,
   IconFolder,
   IconInbox,
   IconLayers,
+  IconMore,
   IconPlus,
   IconRefresh,
   IconSearch,
@@ -46,6 +51,20 @@ export function SubscriptionsTab({
   const [editingFeed, setEditingFeed] = useState<Feed | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [expandInitialized, setExpandInitialized] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmMarkAll, setConfirmMarkAll] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [menuOpen]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, Feed[]>();
@@ -59,7 +78,7 @@ export function SubscriptionsTab({
   }, [feeds]);
 
   const errorFeeds = useMemo(
-    () => feeds.filter((f) => f.consecutive_failures > 0 && f.last_error),
+    () => feeds.filter((f) => Boolean(f.last_error?.trim())),
     [feeds]
   );
 
@@ -87,8 +106,6 @@ export function SubscriptionsTab({
       .filter((item): item is [string, Feed[]] => item !== null);
   }, [grouped, query]);
 
-  const allExpanded = grouped.length > 0 && grouped.every(([name]) => expandedGroups.has(name));
-
   function toggleGroup(name: string) {
     setExpandedGroups((prev) => {
       const next = new Set(prev);
@@ -98,11 +115,13 @@ export function SubscriptionsTab({
     });
   }
 
-  function handleToggleExpandAll() {
-    if (allExpanded) {
-      setExpandedGroups(new Set());
-    } else {
-      setExpandedGroups(new Set(grouped.map(([name]) => name)));
+  async function handleMarkAllRead() {
+    try {
+      const res = await api.markAllRead();
+      await onFeedsChanged();
+      onToast(`已标读 ${res.updated} 篇文章`);
+    } catch {
+      onToast('操作失败');
     }
   }
 
@@ -138,18 +157,70 @@ export function SubscriptionsTab({
           <div className="brand">
             <h1>订阅</h1>
           </div>
-          <div className="header-actions">
+          <div className="header-actions" ref={menuRef}>
             <button
               type="button"
-              className="icon-btn icon-btn-primary header-add-btn"
+              className="icon-btn icon-btn-round"
+              aria-label="添加订阅源"
+              title="添加订阅源"
               onClick={() => {
                 setEditingFeed(null);
                 setEditorOpen(true);
               }}
             >
-              <IconPlus size={16} />
-              <span>添加</span>
+              <IconPlus size={18} />
             </button>
+            <div className="more-menu-wrap">
+              <button
+                type="button"
+                className="icon-btn icon-btn-round"
+                aria-label="更多操作"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((v) => !v)}
+              >
+                <IconMore size={18} />
+              </button>
+              {menuOpen && (
+                <div className="more-menu-panel" role="menu">
+                  <button
+                    type="button"
+                    className="more-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setExpandedGroups(new Set(grouped.map(([name]) => name)));
+                    }}
+                  >
+                    <IconChevronsDown size={16} />
+                    <span>全部展开</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="more-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setExpandedGroups(new Set());
+                    }}
+                  >
+                    <IconChevronsUp size={16} />
+                    <span>全部收起</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="more-menu-item has-divider"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmMarkAll(true);
+                    }}
+                  >
+                    <IconCheckCheck size={16} />
+                    <span>全部标为已读</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
         <div className="toolbar">
@@ -223,8 +294,9 @@ export function SubscriptionsTab({
                         <span className="ios-icon-tile tone-red"><IconAlert size={16} /></span>
                         <span className="ios-row-main">
                           <span className="ios-row-title">{f.title}</span>
-                          <span className="ios-row-sub is-danger">{f.last_error}</span>
+                          <span className="ios-row-sub is-danger">错误：{f.last_error}</span>
                         </span>
+                        <span className="status-pill is-error">异常</span>
                       </button>
                       <div className="sub-feed-actions">
                         <button
@@ -257,14 +329,7 @@ export function SubscriptionsTab({
         )}
 
         <section className="ios-section">
-          <div className="ios-section-header-row">
-            <span className="ios-section-header">分组与订阅源（{feeds.length}）</span>
-            {grouped.length > 0 && !query && (
-              <button type="button" className="ios-section-link" onClick={handleToggleExpandAll}>
-                {allExpanded ? '全部收起' : '全部展开'}
-              </button>
-            )}
-          </div>
+          <div className="ios-section-header">分组与订阅源（{feeds.length}）</div>
 
           {feeds.length === 0 ? (
             <div className="state-box">
@@ -330,7 +395,16 @@ export function SubscriptionsTab({
                             <IconChevronRight size={15} className="ios-chevron" />
                           </button>
                         )}
-                        {groupFeeds.map((f) => (
+                        {groupFeeds.map((f) => {
+                          const hasErr = Boolean(f.last_error?.trim());
+                          const subText = hasErr
+                            ? `错误：${f.last_error}`
+                            : !f.enabled
+                              ? '已暂停定时更新'
+                              : f.last_fetched_at
+                                ? `更新于 ${formatRelativeTime(f.last_fetched_at)}`
+                                : f.url;
+                          return (
                           <div key={f.id} className="ios-row sub-feed-row">
                             <button
                               type="button"
@@ -339,15 +413,15 @@ export function SubscriptionsTab({
                             >
                               <span className="ios-row-main">
                                 <span className="ios-row-title">{f.title}</span>
-                                <span className={`ios-row-sub ${f.consecutive_failures > 0 && f.last_error ? 'is-danger' : ''}`}>
-                                  {f.consecutive_failures > 0 && f.last_error
-                                    ? f.last_error
-                                    : f.last_fetched_at
-                                      ? `更新于 ${formatRelativeTime(f.last_fetched_at)}`
-                                      : '尚未抓取'}
+                                <span className={`ios-row-sub ${hasErr ? 'is-danger' : ''}`}>
+                                  {subText}
                                 </span>
                               </span>
-                              {f.unread_count > 0 && <span className="unread-pill">{f.unread_count}</span>}
+                              {hasErr ? (
+                                <span className="status-pill is-error">异常</span>
+                              ) : (
+                                f.unread_count > 0 && <span className="unread-pill">{f.unread_count}</span>
+                              )}
                             </button>
                             <div className="sub-feed-actions">
                               <button
@@ -372,7 +446,8 @@ export function SubscriptionsTab({
                               </button>
                             </div>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -394,6 +469,19 @@ export function SubscriptionsTab({
         onSaved={onFeedsChanged}
         onDeleted={onFeedDeleted}
         onToast={onToast}
+      />
+
+      <ConfirmDialog
+        open={confirmMarkAll}
+        title="全部标为已读？"
+        message="将所有订阅源的未读文章全部标为已读。"
+        confirmLabel="确认"
+        destructive
+        onCancel={() => setConfirmMarkAll(false)}
+        onConfirm={() => {
+          setConfirmMarkAll(false);
+          void handleMarkAllRead();
+        }}
       />
     </div>
   );

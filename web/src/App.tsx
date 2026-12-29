@@ -18,16 +18,19 @@ import { ReadingSettingsSheet } from './components/ReadingSettingsSheet';
 import { DataSettingsSheet } from './components/DataSettingsSheet';
 import { RulesSheet } from './components/RulesSheet';
 import { AiSettingsSheet } from './components/AiSettingsSheet';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import {
   IconBack,
   IconCheckCheck,
+  IconChevronDown,
   IconEyeOff,
   IconMore,
   IconNewspaper,
   IconRefresh,
   IconRss,
   IconSearch,
-  IconSettings
+  IconSettings,
+  IconStar
 } from './components/Icons';
 
 type MainTab = 'timeline' | 'feeds' | 'settings';
@@ -61,6 +64,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<MainTab>('timeline');
   const [activeSheet, setActiveSheet] = useState<SheetKind>(null);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [confirmMarkAll, setConfirmMarkAll] = useState(false);
 
   const [prefs, setPrefs] = useState<ReaderPrefs>(() => loadReaderPrefs());
   const [openArticleId, setOpenArticleId] = useState<number | null>(null);
@@ -74,6 +78,7 @@ export default function App() {
   const reportedThumbHostsRef = useRef<Set<string>>(new Set());
   const ptrStartYRef = useRef<number | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -444,8 +449,26 @@ export default function App() {
     }
   }
 
+  // Auto-load next timeline page when scrolling near bottom
+  useEffect(() => {
+    if (!isTimelineView || openArticleId !== null || activeSheet !== null) return;
+    if (!hasMore || loadingMore || loading) return;
+    const node = loadMoreRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadTimeline({ reset: false, cursor: nextCursor });
+        }
+      },
+      { rootMargin: '200px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isTimelineView, openArticleId, activeSheet, hasMore, loadingMore, loading, nextCursor, loadTimeline]);
+
   const hasFeedError = useMemo(
-    () => feeds.some((f) => f.consecutive_failures > 0 && f.last_error),
+    () => feeds.some((f) => Boolean(f.last_error?.trim())),
     [feeds]
   );
 
@@ -490,7 +513,7 @@ export default function App() {
           <header className="app-header">
             <div className="header-inner">
               <div className="brand">
-                {scopedView ? (
+                {scopedView && (
                   <button
                     type="button"
                     className="icon-btn header-back-btn"
@@ -499,53 +522,61 @@ export default function App() {
                     <IconBack size={16} />
                     <span>{activeTab === 'feeds' ? '订阅' : '阅读'}</span>
                   </button>
-                ) : (
-                  <img src="/icon-192.png" alt="RSS" className="brand-icon" width={24} height={24} />
                 )}
                 <h1>{headerTitle}</h1>
               </div>
 
               <div className="header-actions" ref={moreMenuRef}>
-                <div className="more-menu-wrap">
-                  <button
-                    type="button"
-                    className="icon-btn icon-btn-round"
-                    aria-label="更多操作"
-                    aria-expanded={moreMenuOpen}
-                    onClick={() => setMoreMenuOpen((v) => !v)}
-                  >
-                    <IconMore size={18} />
-                  </button>
-                  {moreMenuOpen && (
-                    <div className="more-menu-panel" role="menu">
-                      {!isHiddenLocked && (
+                {scopedView ? (
+                  !isHiddenLocked && items.some((it) => !it.read) && (
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-round"
+                      aria-label="全部标为已读"
+                      title="全部标为已读"
+                      onClick={() => setConfirmMarkAll(true)}
+                    >
+                      <IconCheckCheck size={18} />
+                    </button>
+                  )
+                ) : (
+                  <div className="more-menu-wrap">
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-round"
+                      aria-label="更多操作"
+                      aria-expanded={moreMenuOpen}
+                      onClick={() => setMoreMenuOpen((v) => !v)}
+                    >
+                      <IconMore size={18} />
+                    </button>
+                    {moreMenuOpen && (
+                      <div className="more-menu-panel" role="menu">
                         <button
                           type="button"
                           className="more-menu-item"
                           role="menuitem"
                           onClick={() => {
                             setMoreMenuOpen(false);
-                            void handleMarkAllRead();
+                            setConfirmMarkAll(true);
                           }}
                         >
                           <IconCheckCheck size={16} />
                           <span>全部标为已读</span>
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="more-menu-item"
-                        role="menuitem"
-                        disabled={refreshing}
-                        onClick={() => {
-                          setMoreMenuOpen(false);
-                          void handleRefresh();
-                        }}
-                      >
-                        <IconRefresh size={16} />
-                        <span>{refreshing ? '刷新中…' : effectiveFeedId ? '刷新当前源' : '刷新全部订阅'}</span>
-                      </button>
-                      {!isHiddenLocked && (
+                        <button
+                          type="button"
+                          className="more-menu-item"
+                          role="menuitem"
+                          disabled={refreshing}
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            void handleRefresh();
+                          }}
+                        >
+                          <IconRefresh size={16} />
+                          <span>{refreshing ? '刷新中…' : '刷新全部订阅'}</span>
+                        </button>
                         <button
                           type="button"
                           className="more-menu-item has-divider"
@@ -562,10 +593,10 @@ export default function App() {
                           <IconEyeOff size={16} />
                           <span>查看规则隐藏</span>
                         </button>
-                      )}
-                    </div>
-                  )}
-                </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -645,7 +676,7 @@ export default function App() {
               </div>
             ) : (
               <>
-                <ul className="feed-list">
+                <ul className="feed-list ios-group-card">
                   {items.map((item) => {
                     const isCollapsed = item.rule_state === 'collapsed' && !expandedCollapsedIds.has(item.id);
                     if (isCollapsed) {
@@ -662,10 +693,11 @@ export default function App() {
                           }}
                         >
                           <span className="collapsed-badge">折叠</span>
-                          <span className="collapsed-title">{item.title}</span>
-                          <span className="meta-muted">
-                            {item.rule_hits[0]?.ruleName || '规则命中'} / 展开
+                          <span className="collapsed-title">{item.title || '无标题'}</span>
+                          <span className="collapsed-reason">
+                            {item.rule_hits[0]?.ruleName || '规则命中'}
                           </span>
+                          <IconChevronDown size={14} className="ios-chevron" />
                         </li>
                       );
                     }
@@ -676,35 +708,37 @@ export default function App() {
                         className={`feed-item ${item.read ? 'is-read' : ''}`}
                         onClick={() => handleOpenArticle(item.id)}
                       >
-                        <div className="feed-item-top">
-                          <div className="item-left-meta">
-                            <span className="source-tag">{item.feed_title}</span>
-                            {item.has_video && <span className="video-badge" title="含视频">▶ 视频</span>}
-                            {item.prefer_iframe && <span className="view-pill">原页</span>}
-                            {item.labels.slice(0, 2).map((lbl) => (
-                              <button
-                                key={lbl}
-                                type="button"
-                                className="label-pill label-pill-btn"
-                                title={`按标签「${lbl}」筛选`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedLabel(selectedLabel === lbl ? null : lbl);
-                                }}
-                              >
-                                {lbl}
-                              </button>
-                            ))}
-                          </div>
-                          <div className="item-right-meta">
-                            {item.starred && <span className="star-mark">★</span>}
-                            <span className="time-text">{formatRelativeTime(item.published_at)}</span>
-                          </div>
-                        </div>
                         <div className="feed-item-main">
                           <div className="feed-item-text">
-                            <h3 className="feed-item-title">{item.title}</h3>
+                            <div className="item-left-meta" style={{ marginBottom: 5 }}>
+                              {!item.read && <span className="unread-dot" aria-label="未读" />}
+                              <span className="source-tag">{item.feed_title}</span>
+                              <span className="time-text">{formatRelativeTime(item.published_at)}</span>
+                              {item.has_video && <span className="video-badge">视频</span>}
+                              {item.prefer_iframe && <span className="view-pill">原页</span>}
+                              {item.starred && <IconStar size={13} className="star-icon-inline" fill="currentColor" />}
+                              {item.labels.slice(0, 2).map((lbl) => (
+                                <button
+                                  key={lbl}
+                                  type="button"
+                                  className="label-pill label-pill-btn"
+                                  title={`按标签「${lbl}」筛选`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedLabel(selectedLabel === lbl ? null : lbl);
+                                  }}
+                                >
+                                  {lbl}
+                                </button>
+                              ))}
+                            </div>
+                            <h3 className="feed-item-title">{item.title || '无标题'}</h3>
                             {item.snippet && <p className="feed-item-summary">{item.snippet}</p>}
+                            {isHiddenLocked && item.rule_hits.length > 0 && (
+                              <div className="hidden-reason">
+                                命中规则：{item.rule_hits.map((h) => h.ruleName).join('、')}
+                              </div>
+                            )}
                           </div>
                           {prefs.showThumbnails && item.thumbnail_url && (
                             <img
@@ -731,17 +765,12 @@ export default function App() {
                             />
                           )}
                         </div>
-                        {isHiddenLocked && item.rule_hits.length > 0 && (
-                          <div className="hidden-reason">
-                            命中规则：{item.rule_hits.map((h) => h.ruleName).join('、')}
-                          </div>
-                        )}
                       </li>
                     );
                   })}
                 </ul>
 
-                <div className="timeline-footer">
+                <div ref={loadMoreRef} className="timeline-footer">
                   {hasMore ? (
                     <button
                       type="button"
@@ -749,10 +778,10 @@ export default function App() {
                       disabled={loadingMore}
                       onClick={() => void loadTimeline({ reset: false, cursor: nextCursor })}
                     >
-                      {loadingMore ? '加载中…' : '加载更多'}
+                      {loadingMore ? '加载更多…' : '加载更多'}
                     </button>
                   ) : (
-                    <span className="meta-muted">已显示全部匹配条目</span>
+                    <span className="ios-timeline-footer-hint">下拉同步最新文章</span>
                   )}
                 </div>
               </>
@@ -891,6 +920,25 @@ export default function App() {
           setTranslateProvider(s.translateProvider);
         }}
         onToast={showToast}
+      />
+
+      <ConfirmDialog
+        open={confirmMarkAll}
+        title="全部标为已读？"
+        message={
+          effectiveFeedId
+            ? `将「${headerTitle}」的未读文章全部标为已读。`
+            : effectiveGroup
+              ? `将分组「${effectiveGroup}」下的未读文章全部标为已读。`
+              : '将所有订阅源的未读文章全部标为已读。'
+        }
+        confirmLabel="确认"
+        destructive
+        onCancel={() => setConfirmMarkAll(false)}
+        onConfirm={() => {
+          setConfirmMarkAll(false);
+          void handleMarkAllRead();
+        }}
       />
 
       {toast && <div className="toast show">{toast}</div>}

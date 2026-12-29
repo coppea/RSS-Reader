@@ -19,8 +19,8 @@ const DEFAULT_PREFS: ReaderPrefs = {
 };
 
 const LINE_HEIGHT_MAP: Record<ReaderLineHeight, string> = {
-  compact: '1.62',
-  normal: '1.78',
+  compact: '1.55',
+  normal: '1.75',
   relaxed: '1.95'
 };
 
