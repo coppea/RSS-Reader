@@ -10,6 +10,7 @@ import cn.coppea.rssreader.feature.rss.OpmlImportResultDto
 import cn.coppea.rssreader.feature.rss.RetentionStatusDto
 import cn.coppea.rssreader.feature.rss.RssFormatters
 import cn.coppea.rssreader.feature.rss.RuleDto
+import cn.coppea.rssreader.feature.rss.RuleHitDto
 import cn.coppea.rssreader.feature.rss.TimelineResponseDto
 import cn.coppea.rssreader.feature.rss.resolveInitialArticleMode
 import kotlinx.serialization.json.Json
@@ -62,11 +63,13 @@ class RssModelsAndHtmlTest {
         assertEquals("译文", cache.translation?.blocks?.get("b0"))
 
         val rule = json.decodeFromString<RuleDto>(
-            """{"id":5,"name":"跳过AI","scope":"feed","feed_id":1,"enabled":true,"match":{"mode":"all","conditions":[{"field":"title","op":"contains","value":"广告"}]},"actions":{"hide":true,"skip_ai":true,"label":"水帖"}}""",
+            """{"id":5,"name":"跳过AI","scope":"feed","feed_id":1,"enabled":true,"match":{"mode":"all","conditions":[{"field":"title","op":"contains","value":"广告"}]},"actions":{"hide":true,"skip_ai":true,"label":"水帖","rewrites":[{"target":"title","pattern":"^\\[广告\\]","replacement":"","isRegex":true}]}}""",
         )
         assertTrue(rule.actions.hide)
         assertTrue(rule.actions.skipAi)
         assertEquals("水帖", rule.actions.label)
+        assertEquals(1, rule.actions.rewrites.size)
+        assertTrue(rule.actions.rewrites.first().isRegex)
 
         val ret = json.decodeFromString<RetentionStatusDto>("""{"retentionDays":90,"totalEntries":500,"starredEntries":12,"expirableEntries":30}""")
         assertEquals(90, ret.retentionDays)
@@ -95,6 +98,9 @@ class RssModelsAndHtmlTest {
             feedTitle = "Test <Feed>",
             title = "Hello \"World\" & <Tag>",
             feedHtml = """<p>Body</p><img src="https://cdn.example.com/a.jpg" data-proxy-src="/img?u=1" data-img-host="cdn.example.com" />""",
+            ruleHits = listOf(RuleHitDto(ruleId = 2L, ruleName = "规则 <A>")),
+            extractionStatus = "failed",
+            extractionError = "Timeout <504>",
         )
         val html = ArticleHtmlBuilder.buildDocument(
             entry = entry,
@@ -106,6 +112,10 @@ class RssModelsAndHtmlTest {
         )
         assertTrue(html.contains("Hello &quot;World&quot; &amp; &lt;Tag&gt;"))
         assertTrue(html.contains("Test &lt;Feed&gt;"))
+        assertTrue(html.contains("rule-hit-note"))
+        assertTrue(html.contains("规则 &lt;A&gt;"))
+        assertTrue(html.contains("warn-note"))
+        assertTrue(html.contains("Timeout &lt;504&gt;"))
         assertTrue(html.contains("data-proxy-src=\"https://rss.example.com/img?u=1\""))
         assertTrue(html.contains("getAttribute('data-proxy-src')"))
         assertTrue(html.contains("getAttribute('data-img-host')"))

@@ -38,6 +38,7 @@ data class RssUiState(
     val entryStateOverrides: Map<Long, Pair<Boolean, Boolean>> = emptyMap(),
     val retentionSummary: RetentionStatusDto? = null,
     val aiSettingsSummary: AiSettingsPublicDto? = null,
+    val rules: List<RuleDto> = emptyList(),
     val enabledRulesCount: Int? = null,
 ) {
     val groups: List<String>
@@ -196,6 +197,7 @@ class RssStore(
                 entryStateOverrides = emptyMap(),
                 retentionSummary = null,
                 aiSettingsSummary = null,
+                rules = emptyList(),
                 enabledRulesCount = null,
                 error = null,
             )
@@ -491,7 +493,42 @@ class RssStore(
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.getRules(cfg.normalizedBase, cfg.apiToken)
-            .onSuccess { list -> _state.update { it.copy(enabledRulesCount = list.count { r -> r.enabled }) } }
+            .onSuccess { list ->
+                _state.update {
+                    it.copy(
+                        rules = list,
+                        enabledRulesCount = list.count { r -> r.enabled },
+                    )
+                }
+            }
+    }
+
+    suspend fun createRule(input: RuleInputDto): Result<RuleMutateResponseDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.createRule(cfg.normalizedBase, cfg.apiToken, input)
+            .onSuccess {
+                loadRules()
+                reloadFeeds()
+                reloadTimeline(showSpinner = false)
+            }
+    }
+
+    suspend fun updateRule(ruleId: Long, input: RuleInputDto): Result<RuleMutateResponseDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.updateRule(cfg.normalizedBase, cfg.apiToken, ruleId, input)
+            .onSuccess {
+                loadRules()
+                reloadFeeds()
+                reloadTimeline(showSpinner = false)
+            }
+    }
+
+    suspend fun previewRule(input: RuleInputDto): Result<RulePreviewResultDto> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        return api.previewRule(cfg.normalizedBase, cfg.apiToken, input)
     }
 
     suspend fun toggleRuleEnabled(ruleId: Long, enabled: Boolean): Result<RuleMutateResponseDto> {
@@ -499,8 +536,9 @@ class RssStore(
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.setRuleEnabled(cfg.normalizedBase, cfg.apiToken, ruleId, enabled, replayAfter = true)
             .onSuccess {
-                reloadTimeline(showSpinner = false)
                 loadRules()
+                reloadFeeds()
+                reloadTimeline(showSpinner = false)
             }
     }
 
@@ -509,8 +547,9 @@ class RssStore(
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.deleteRule(cfg.normalizedBase, cfg.apiToken, ruleId, replay = true)
             .onSuccess {
-                reloadTimeline(showSpinner = false)
                 loadRules()
+                reloadFeeds()
+                reloadTimeline(showSpinner = false)
             }
     }
 
@@ -518,7 +557,10 @@ class RssStore(
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.replayRules(cfg.normalizedBase, cfg.apiToken)
-            .onSuccess { reloadTimeline(showSpinner = false) }
+            .onSuccess {
+                reloadFeeds()
+                reloadTimeline(showSpinner = false)
+            }
     }
 
     suspend fun loadAiSettings(): Result<AiSettingsPublicDto> {

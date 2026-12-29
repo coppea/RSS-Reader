@@ -51,6 +51,8 @@ fun AiSettingsScreen(
     var saving by remember { mutableStateOf(false) }
     var testingSummary by remember { mutableStateOf(false) }
     var testingTranslate by remember { mutableStateOf(false) }
+    var summaryTestResult by remember { mutableStateOf<AiTestResultDto?>(null) }
+    var translateTestResult by remember { mutableStateOf<AiTestResultDto?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     var summaryBaseUrl by remember { mutableStateOf("") }
@@ -194,24 +196,43 @@ fun AiSettingsScreen(
                 onClick = {
                     if (testingSummary || saving) return@MochiListButton
                     testingSummary = true
+                    summaryTestResult = null
                     scope.launch {
                         try {
                             if (!saveCurrent(showToastAndPop = false)) return@launch
                             store.testAiChannel("summary")
                                 .onSuccess { res ->
+                                    summaryTestResult = res
                                     if (res.ok) {
                                         toast.show("总结通道正常", subtitle = "${res.model.orEmpty()} ${res.latencyMs}ms")
                                     } else {
                                         toast.show("总结通道失败", subtitle = res.error)
                                     }
                                 }
-                                .onFailure { toast.show("测试失败", subtitle = it.message) }
+                                .onFailure { err ->
+                                    summaryTestResult = AiTestResultDto(
+                                        ok = false,
+                                        channel = "summary",
+                                        error = err.message ?: "测试失败",
+                                    )
+                                    toast.show("测试失败", subtitle = err.message)
+                                }
                         } finally {
                             testingSummary = false
                         }
                     }
                 },
             )
+            summaryTestResult?.let { res ->
+                MochiListRow(
+                    title = if (res.ok) "通道正常" else "通道测试失败",
+                    subtitle = if (res.ok) {
+                        "${res.model.orEmpty()} (${res.latencyMs}ms) ${res.sample.orEmpty()}".trim()
+                    } else {
+                        res.error.orEmpty()
+                    },
+                )
+            }
         }
 
         MochiListSection(
@@ -290,24 +311,43 @@ fun AiSettingsScreen(
                 onClick = {
                     if (testingTranslate || saving) return@MochiListButton
                     testingTranslate = true
+                    translateTestResult = null
                     scope.launch {
                         try {
                             if (!saveCurrent(showToastAndPop = false)) return@launch
                             store.testAiChannel("translate")
                                 .onSuccess { res ->
+                                    translateTestResult = res
                                     if (res.ok) {
                                         toast.show("翻译通道正常", subtitle = "${res.model.orEmpty()} ${res.latencyMs}ms")
                                     } else {
                                         toast.show("翻译通道失败", subtitle = res.error)
                                     }
                                 }
-                                .onFailure { toast.show("测试失败", subtitle = it.message) }
+                                .onFailure { err ->
+                                    translateTestResult = AiTestResultDto(
+                                        ok = false,
+                                        channel = "translate",
+                                        error = err.message ?: "测试失败",
+                                    )
+                                    toast.show("测试失败", subtitle = err.message)
+                                }
                         } finally {
                             testingTranslate = false
                         }
                     }
                 },
             )
+            translateTestResult?.let { res ->
+                MochiListRow(
+                    title = if (res.ok) "通道正常" else "通道测试失败",
+                    subtitle = if (res.ok) {
+                        "${res.model.orEmpty()} (${res.latencyMs}ms) ${res.sample.orEmpty()}".trim()
+                    } else {
+                        res.error.orEmpty()
+                    },
+                )
+            }
         }
 
         if (!errorText.isNullOrBlank()) {

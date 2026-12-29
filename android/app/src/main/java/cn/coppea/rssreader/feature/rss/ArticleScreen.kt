@@ -849,7 +849,17 @@ fun ArticleScreen(
                             )
                         },
                     )
-                    if (translatedBlocks.isNotEmpty()) {
+                    if (translating) {
+                        MochiListButton(
+                            text = "停止翻译",
+                            destructive = true,
+                            onClick = {
+                                translateJob?.cancel()
+                                translateJob = null
+                                translating = false
+                            },
+                        )
+                    } else if (translatedBlocks.isNotEmpty()) {
                         MochiListButton(
                             text = "重新翻译全文",
                             onClick = { startTranslate(if (translateMode == AiTranslateMode.ORIGINAL) AiTranslateMode.BILINGUAL else translateMode, force = true) },
@@ -930,6 +940,17 @@ fun ArticleScreen(
                                     )
                                 }
                             }
+                        }
+                        if (summaryLoading) {
+                            MochiListButton(
+                                text = "停止生成",
+                                destructive = true,
+                                onClick = {
+                                    summaryJob?.cancel()
+                                    summaryJob = null
+                                    summaryLoading = false
+                                },
+                            )
                         }
                         if (!summaryLoading && !summaryError.isNullOrBlank() && summaryError!!.contains("尚未配置")) {
                             MochiListButton(

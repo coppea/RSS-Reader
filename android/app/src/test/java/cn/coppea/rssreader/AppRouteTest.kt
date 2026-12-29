@@ -22,6 +22,8 @@ class AppRouteTest {
             AppRoute.DataSettings,
             AppRoute.AiSettings,
             AppRoute.Rules,
+            AppRoute.RuleEditor(null),
+            AppRoute.RuleEditor(7L),
         )
         for (route in routes) {
             val encoded = json.encodeToString<AppRoute>(route)

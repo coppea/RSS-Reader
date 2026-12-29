@@ -61,6 +61,20 @@ object ArticleHtmlBuilder {
             }
         }
 
+        val ruleHitHtml = entry.ruleHits
+            .mapNotNull { it.ruleName.trim().takeIf(String::isNotEmpty) }
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString("、")
+            ?.let { names ->
+                "<div class=\"rule-hit-note\">命中规则：${escapeHtml(names)}</div>"
+            }.orEmpty()
+
+        val extractWarnHtml = if (entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank()) {
+            "<div class=\"warn-note\">全文抽取失败：${escapeHtml(entry.extractionError)}（已回退为 Feed 原文，可切「原页」浏览）</div>"
+        } else {
+            ""
+        }
+
         return """<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -259,12 +273,32 @@ body[data-tr-mode="translated"] .tr-text {
   text-align: center;
   padding: 40px 12px;
 }
+.rule-hit-note {
+  margin: 0 0 12px 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--quote-bg);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.warn-note {
+  margin: 0 0 14px 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: ${if (isDark) "rgba(255,159,10,0.18)" else "rgba(217,119,6,0.12)"};
+  color: ${if (isDark) "#FF9F0A" else "#B45309"};
+  font-size: 13px;
+  line-height: 1.45;
+}
 </style>
 </head>
 <body data-tr-mode="original">
 <div class="article-meta">$metaHtml</div>
 <h1 class="article-title" id="article-title">$safeTitle</h1>
 <div class="article-title-tr" id="title-tr"></div>
+$ruleHitHtml
+$extractWarnHtml
 <article class="article-body" id="content">${processedBody.ifBlank { "<p class=\"empty-hint\">当前内容为空，可切换「全文」或「原页」查看。</p>" }}</article>
 <script>
 (function() {

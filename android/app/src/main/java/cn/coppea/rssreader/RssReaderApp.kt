@@ -17,6 +17,7 @@ import cn.coppea.rssreader.feature.rss.DataSettingsScreen
 import cn.coppea.rssreader.feature.rss.FeedEditorSheet
 import cn.coppea.rssreader.feature.rss.FeedsScreen
 import cn.coppea.rssreader.feature.rss.ReadingSettingsScreen
+import cn.coppea.rssreader.feature.rss.RuleEditorScreen
 import cn.coppea.rssreader.feature.rss.RulesScreen
 import cn.coppea.rssreader.feature.rss.ScopedTimelineScreen
 import cn.coppea.rssreader.feature.rss.ServerSettingsScreen
@@ -63,6 +64,7 @@ fun RssReaderApp(container: AppContainer) {
                 is AppRoute.DataSettings -> "数据与存储"
                 is AppRoute.AiSettings -> "AI 总结与翻译"
                 is AppRoute.Rules -> "内容规则"
+                is AppRoute.RuleEditor -> if (decoded.ruleId == null) "新建规则" else "编辑规则"
                 else -> "返回"
             }
         }
@@ -246,6 +248,18 @@ fun RssReaderApp(container: AppContainer) {
                         store = container.rssStore,
                         toast = toast,
                         backTitle = backTitle,
+                        onCreateRule = { nav.push(AppRoute.RuleEditor(null)) },
+                        onEditRule = { id -> nav.push(AppRoute.RuleEditor(id)) },
+                    )
+                }
+
+                entry<AppRoute.RuleEditor> { route ->
+                    RuleEditorScreen(
+                        ruleId = route.ruleId,
+                        store = container.rssStore,
+                        toast = toast,
+                        backTitle = backTitle,
+                        onDone = { nav.pop() },
                     )
                 }
             }

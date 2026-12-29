@@ -210,6 +210,14 @@ data class RuleMatchDto(
 )
 
 @Serializable
+data class RuleRewriteDto(
+    val target: String = "title",
+    val pattern: String = "",
+    val replacement: String = "",
+    val isRegex: Boolean = false,
+)
+
+@Serializable
 data class RuleActionsDto(
     val hide: Boolean = false,
     val collapse: Boolean = false,
@@ -221,6 +229,35 @@ data class RuleActionsDto(
     @SerialName("skip_ai") val skipAi: Boolean = false,
     @SerialName("auto_summary") val autoSummary: Boolean = false,
     @SerialName("auto_translate") val autoTranslate: Boolean = false,
+    val rewrites: List<RuleRewriteDto> = emptyList(),
+)
+
+@Serializable
+data class RuleInputDto(
+    val name: String,
+    val scope: String = "global",
+    val feedId: Long? = null,
+    val groupName: String? = null,
+    val priority: Int = 100,
+    val enabled: Boolean = true,
+    val match: RuleMatchDto = RuleMatchDto(mode = "any", conditions = emptyList()),
+    val actions: RuleActionsDto = RuleActionsDto(),
+    val replayAfter: Boolean = true,
+)
+
+@Serializable
+data class RulePreviewSampleDto(
+    val id: Long = 0L,
+    @SerialName("feed_title") val feedTitle: String = "",
+    val title: String = "",
+    @SerialName("published_at") val publishedAt: Long = 0L,
+)
+
+@Serializable
+data class RulePreviewResultDto(
+    val checked: Int = 0,
+    val matched: Int = 0,
+    val samples: List<RulePreviewSampleDto> = emptyList(),
 )
 
 @Serializable

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -203,12 +204,136 @@ class RssClient(
         }
 
     // Rules
+    private fun buildRulePayload(input: RuleInputDto): JsonObject = buildJsonObject {
+        put("name", input.name.trim())
+        put("scope", input.scope)
+        if (input.scope == "feed" && input.feedId != null) {
+            put("feed_id", input.feedId)
+        } else {
+            put("feed_id", JsonNull)
+        }
+        if (input.scope == "group" && !input.groupName.isNullOrBlank()) {
+            put("group_name", input.groupName.trim())
+        } else {
+            put("group_name", JsonNull)
+        }
+        put("priority", input.priority)
+        put("enabled", input.enabled)
+        put(
+            "match",
+            buildJsonObject {
+                put("mode", input.match.mode)
+                put(
+                    "conditions",
+                    buildJsonArray {
+                        input.match.conditions
+                            .filter { it.value.trim().isNotEmpty() }
+                            .forEach { c ->
+                                add(
+                                    buildJsonObject {
+                                        put("field", c.field)
+                                        put("op", c.op)
+                                        put("value", c.value.trim())
+                                        put("caseSensitive", c.caseSensitive)
+                                    },
+                                )
+                            }
+                    },
+                )
+            },
+        )
+        put(
+            "actions",
+            buildJsonObject {
+                val a = input.actions
+                put("hide", a.hide)
+                put("collapse", a.collapse)
+                put("mark_read", a.markRead)
+                put("star", a.star)
+                put("prefer_iframe", a.preferIframe)
+                put("auto_extract", a.autoExtract)
+                put("skip_ai", a.skipAi)
+                put("auto_summary", a.autoSummary)
+                put("auto_translate", a.autoTranslate)
+                val cleanLabel = a.label?.trim().orEmpty()
+                if (cleanLabel.isNotEmpty()) {
+                    put("label", cleanLabel)
+                }
+                val cleanRewrites = a.rewrites.filter { it.pattern.isNotEmpty() }
+                if (cleanRewrites.isNotEmpty()) {
+                    put(
+                        "rewrites",
+                        buildJsonArray {
+                            cleanRewrites.forEach { rw ->
+                                add(
+                                    buildJsonObject {
+                                        put("target", rw.target)
+                                        put("pattern", rw.pattern)
+                                        put("replacement", rw.replacement)
+                                        put("isRegex", rw.isRegex)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
+            },
+        )
+        put("replayAfter", input.replayAfter)
+    }
+
     suspend fun getRules(base: String, token: String): Result<List<RuleDto>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 executeJson(authRequest("$base/api/rules", token).get().build())
             }
         }
+
+    suspend fun createRule(
+        base: String,
+        token: String,
+        input: RuleInputDto,
+    ): Result<RuleMutateResponseDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildRulePayload(input)
+            executeJson(
+                authRequest("$base/api/rules", token)
+                    .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
+
+    suspend fun updateRule(
+        base: String,
+        token: String,
+        ruleId: Long,
+        input: RuleInputDto,
+    ): Result<RuleMutateResponseDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildRulePayload(input)
+            executeJson(
+                authRequest("$base/api/rules/$ruleId", token)
+                    .patch(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
+
+    suspend fun previewRule(
+        base: String,
+        token: String,
+        input: RuleInputDto,
+    ): Result<RulePreviewResultDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildRulePayload(input)
+            executeJson(
+                authRequest("$base/api/rules/preview", token)
+                    .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
 
     suspend fun setRuleEnabled(
         base: String,

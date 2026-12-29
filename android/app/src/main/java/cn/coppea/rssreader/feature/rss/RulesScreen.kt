@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,12 +22,14 @@ import cn.coppea.rssreader.core.ui.MochiPill
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
+import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiSwipeAction
@@ -42,10 +45,13 @@ fun RulesScreen(
     store: RssStore,
     toast: MochiToastState,
     backTitle: (String) -> String,
+    onCreateRule: () -> Unit,
+    onEditRule: (Long) -> Unit,
 ) {
+    val state by store.state.collectAsState()
+    val rules = state.rules
     val scope = rememberCoroutineScope()
-    var rules by remember { mutableStateOf<List<RuleDto>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(rules.isEmpty()) }
     var replaying by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<RuleDto?>(null) }
 
@@ -56,8 +62,10 @@ fun RulesScreen(
 
     suspend fun reload() {
         loading = true
+        if (state.feeds.isEmpty()) {
+            store.reloadFeeds()
+        }
         store.loadRules()
-            .onSuccess { rules = it }
             .onFailure { toast.show("加载规则失败", subtitle = it.message) }
         loading = false
     }
@@ -90,6 +98,14 @@ fun RulesScreen(
             ) {
                 MochiLucideIcon("play", size = 19.dp)
             }
+            MochiBarIconButton(
+                onClick = onCreateRule,
+                navId = "rules.add",
+                contentKey = "add",
+                modifier = Modifier.semantics { contentDescription = "新建规则" },
+            ) {
+                MochiLucideIcon("plus", size = 19.dp)
+            }
         },
         onRefresh = { reload() },
     ) {
@@ -104,8 +120,13 @@ fun RulesScreen(
             item(key = "empty") {
                 MochiEmptyState(
                     title = "暂无规则",
-                    message = "可在网页版编辑复杂匹配与正则规则，手机端支持启停、回放与删除。",
+                    message = "点击右上角加号新建规则，可按关键词、域名或单源自动隐藏、折叠、打标或内嵌原页。",
                     icon = { MochiLucideIcon("filter", size = 34.dp, tint = slate) },
+                    action = {
+                        MochiButton(onClick = onCreateRule) {
+                            Text("新建规则")
+                        }
+                    },
                     modifier = Modifier.padding(top = 40.dp),
                 )
             }
@@ -115,11 +136,13 @@ fun RulesScreen(
         mochiListSection(
             key = "rules",
             header = "已配置规则（${rules.size}）",
-            footer = "切换开关会自动回放规则；左滑可删除。新建复杂正则规则请在网页版操作。",
+            footer = "点击规则可编辑，切换开关会自动回放，左滑可删除。",
         ) {
             rows(rules, key = { it.id }) { rule ->
                 val scopeLabel = when (rule.scope) {
-                    "feed" -> "单源"
+                    "feed" -> state.feeds.firstOrNull { it.id == rule.feedId }
+                        ?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) }
+                        ?: "单源"
                     "group" -> rule.groupName?.takeIf { it.isNotBlank() } ?: "分组"
                     else -> "全局"
                 }
@@ -132,9 +155,18 @@ fun RulesScreen(
                     if (!a.label.isNullOrBlank()) add(a.label)
                     if (a.preferIframe) add("原页")
                     if (a.autoExtract) add("抓全文")
+                    if (a.rewrites.isNotEmpty()) add("改写×${a.rewrites.size}")
+                    if (a.skipAi) add("跳过AI")
                     if (a.autoSummary) add("自动总结")
                     if (a.autoTranslate) add("自动翻译")
-                    if (a.skipAi) add("跳过AI")
+                }
+                val condSummary = if (rule.match.conditions.isEmpty()) {
+                    "命中作用域内全部文章（优先级 ${rule.priority}）"
+                } else {
+                    val joiner = if (rule.match.mode == "all") " 且 " else " 或 "
+                    rule.match.conditions.joinToString(joiner) { c ->
+                        "${ruleFieldLabel(c.field)}${ruleOpLabel(c.op)}“${c.value}”"
+                    }
                 }
 
                 val deleteAction = MochiSwipeAction(
@@ -147,12 +179,13 @@ fun RulesScreen(
                 MochiSwipeRow(actions = listOf(deleteAction)) {
                     MochiListRow(
                         title = rule.name,
+                        subtitle = condSummary,
                         status = {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                MochiPill(text = scopeLabel, tint = blue)
+                                MochiPill(text = scopeLabel, tint = blue, maxWidth = 100.dp)
                                 actionTags.take(2).forEach { tag ->
                                     MochiPill(text = tag, tint = purple)
                                 }
@@ -164,11 +197,7 @@ fun RulesScreen(
                                 onCheckedChange = { checked ->
                                     scope.launch {
                                         store.toggleRuleEnabled(rule.id, checked)
-                                            .onSuccess { res ->
-                                                val updated = res.rule
-                                                if (updated != null) {
-                                                    rules = rules.map { if (it.id == updated.id) updated else it }
-                                                }
+                                            .onSuccess {
                                                 toast.show(if (checked) "已启用并回放" else "已停用并回放")
                                             }
                                             .onFailure { toast.show("更新失败", subtitle = it.message) }
@@ -176,6 +205,7 @@ fun RulesScreen(
                                 },
                             )
                         },
+                        onClick = { onEditRule(rule.id) },
                     )
                 }
             }
@@ -197,7 +227,6 @@ fun RulesScreen(
                 scope.launch {
                     store.deleteRule(target.id)
                         .onSuccess {
-                            rules = rules.filterNot { it.id == target.id }
                             toast.show("已删除并回放规则")
                         }
                         .onFailure { toast.show("删除失败", subtitle = it.message) }
