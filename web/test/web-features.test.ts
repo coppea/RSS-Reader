@@ -2,7 +2,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { parseHTML } from 'linkedom';
 import { parseVideoUrl, transformArticleVideos } from '../src/video.js';
 import { annotateTranslatableHtml, applyTranslationsToContainer } from '../src/translate.js';
-import { applyReaderPrefs, loadReaderPrefs, saveReaderPrefs } from '../src/prefs.js';
+import {
+  applyReaderPrefs,
+  loadEntryViewMode,
+  loadReaderPrefs,
+  resolveInitialViewMode,
+  saveEntryViewMode,
+  saveReaderPrefs
+} from '../src/prefs.js';
 
 function installDomShim() {
   const { window, document } = parseHTML('<!doctype html><html><head></head><body></body></html>');
@@ -151,5 +158,67 @@ describe('web reader prefs', () => {
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
     expect(document.documentElement.style.getPropertyValue('--reader-font-size')).toBe('18px');
     expect(document.documentElement.style.getPropertyValue('--reader-line-height')).toBe('1.62');
+  });
+
+  it('persists per-entry view mode and resolves initial mode with user priority', () => {
+    installDomShim();
+
+    expect(loadEntryViewMode(787)).toBeNull();
+    saveEntryViewMode(787, 'feed');
+    expect(loadEntryViewMode(787)).toBe('feed');
+
+    // Explicit saved mode overrides preferIframe and feedFetchFulltext
+    expect(
+      resolveInitialViewMode({
+        preferIframe: true,
+        hasUrl: true,
+        hasExtractedHtml: true,
+        feedFetchFulltext: true,
+        savedMode: 'feed'
+      })
+    ).toBe('feed');
+
+    // Extracted entry defaults to feed unless feed enables fetch_fulltext_on_ingest
+    expect(
+      resolveInitialViewMode({
+        preferIframe: false,
+        hasUrl: true,
+        hasExtractedHtml: true,
+        feedFetchFulltext: false,
+        savedMode: null
+      })
+    ).toBe('feed');
+
+    expect(
+      resolveInitialViewMode({
+        preferIframe: false,
+        hasUrl: true,
+        hasExtractedHtml: true,
+        feedFetchFulltext: true,
+        savedMode: null
+      })
+    ).toBe('extracted');
+
+    // preferIframe wins when no user override exists
+    expect(
+      resolveInitialViewMode({
+        preferIframe: true,
+        hasUrl: true,
+        hasExtractedHtml: true,
+        feedFetchFulltext: true,
+        savedMode: null
+      })
+    ).toBe('iframe');
+
+    // Saved iframe falls back to feed if entry has no URL
+    expect(
+      resolveInitialViewMode({
+        preferIframe: false,
+        hasUrl: false,
+        hasExtractedHtml: false,
+        feedFetchFulltext: false,
+        savedMode: 'iframe'
+      })
+    ).toBe('feed');
   });
 });

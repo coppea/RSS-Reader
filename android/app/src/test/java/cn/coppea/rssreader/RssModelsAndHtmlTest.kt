@@ -11,6 +11,7 @@ import cn.coppea.rssreader.feature.rss.RetentionStatusDto
 import cn.coppea.rssreader.feature.rss.RssFormatters
 import cn.coppea.rssreader.feature.rss.RuleDto
 import cn.coppea.rssreader.feature.rss.TimelineResponseDto
+import cn.coppea.rssreader.feature.rss.resolveInitialArticleMode
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -133,5 +134,36 @@ class RssModelsAndHtmlTest {
         val modalDirect = ArticleHtmlBuilder.buildVideoModalHtml("https://cdn.example.com/demo.mp4", isDirect = true)
         assertTrue(modalDirect.contains("<video"))
         assertTrue(modalDirect.contains("cdn.example.com/demo.mp4"))
+    }
+
+    @Test
+    fun resolvesInitialArticleModeWithUserPreferencePriority() {
+        val extracted = EntryDetailDto(
+            id = 787,
+            feedId = 3,
+            url = "https://www.bohaishibei.com/post/116007/",
+            extractedHtml = "<p>全文</p>",
+            extractionStatus = "ok",
+            preferIframe = false,
+        )
+        // Extracted entry on a normal feed defaults to Feed (0), NOT extracted (1)
+        assertEquals(0, resolveInitialArticleMode(extracted, feedFetchFulltext = false, savedMode = null))
+        // When feed enables fetch_fulltext_on_ingest, default to extracted (1)
+        assertEquals(1, resolveInitialArticleMode(extracted, feedFetchFulltext = true, savedMode = null))
+        // Explicit user choice (Feed = 0) overrides both extractedHtml and preferIframe
+        assertEquals(
+            0,
+            resolveInitialArticleMode(extracted.copy(preferIframe = true), feedFetchFulltext = true, savedMode = 0),
+        )
+        // Rule preferIframe wins when user has not overridden
+        assertEquals(
+            2,
+            resolveInitialArticleMode(extracted.copy(preferIframe = true), feedFetchFulltext = true, savedMode = null),
+        )
+        // Saved iframe falls back to Feed when URL is blank
+        assertEquals(
+            0,
+            resolveInitialArticleMode(extracted.copy(url = ""), feedFetchFulltext = true, savedMode = 2),
+        )
     }
 }

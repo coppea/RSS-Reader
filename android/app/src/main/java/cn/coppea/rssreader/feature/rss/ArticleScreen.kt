@@ -177,7 +177,16 @@ fun ArticleScreen(
     var loadError by remember(activeEntryId) { mutableStateOf<String?>(null) }
 
     // 0 = Feed, 1 = 全文, 2 = 原页
-    var mode by remember(activeEntryId) { mutableIntStateOf(0) }
+    val feedFetchFulltext: (Long) -> Boolean = { feedId ->
+        state.feeds.firstOrNull { it.id == feedId }?.fetchFulltextOnIngest == true
+    }
+    var mode by remember(activeEntryId) {
+        val saved = store.getEntryViewMode(activeEntryId)
+        val initial = detail?.let { d ->
+            resolveInitialArticleMode(d, feedFetchFulltext(d.feedId), saved)
+        } ?: (saved ?: 0)
+        mutableIntStateOf(initial)
+    }
     var readProgress by remember(activeEntryId) { mutableFloatStateOf(0f) }
     var hideChrome by remember(activeEntryId) { mutableStateOf(false) }
     var lastLoadedKey by remember { mutableStateOf("") }
@@ -387,11 +396,11 @@ fun ArticleScreen(
             .onSuccess { d ->
                 detail = d
                 loadingEntry = false
-                mode = when {
-                    d.preferIframe && d.url.isNotBlank() -> 2
-                    d.extractionStatus == "ok" && !d.extractedHtml.isNullOrBlank() -> 1
-                    else -> 0
-                }
+                mode = resolveInitialArticleMode(
+                    entry = d,
+                    feedFetchFulltext = feedFetchFulltext(d.feedId),
+                    savedMode = store.getEntryViewMode(d.id),
+                )
                 if (!d.read) {
                     store.setEntryState(d.id, read = true)
                 }
@@ -479,11 +488,13 @@ fun ArticleScreen(
                     if (res.status != "ok" || res.extractedHtml.isNullOrBlank()) {
                         toast.show("正文抽取失败", subtitle = res.error ?: "可尝试切换「原页」")
                         mode = 0
+                        store.setEntryViewMode(d.id, 0)
                     }
                 }
                 .onFailure { err ->
                     toast.show("正文抽取失败", subtitle = err.message)
                     mode = 0
+                    store.setEntryViewMode(d.id, 0)
                 }
             extracting = false
             return@LaunchedEffect
@@ -655,7 +666,10 @@ fun ArticleScreen(
 
                     MochiSegmentedControl(
                         selectedIndex = mode,
-                        onSelect = { mode = it },
+                        onSelect = {
+                            mode = it
+                            store.setEntryViewMode(activeEntryId, it)
+                        },
                         items = persistentListOf("Feed", "全文", "原页"),
                         behavior = MochiSegmentedDefaults.behavior(height = 30.dp),
                         modifier = Modifier.padding(horizontal = 4.dp),
@@ -1003,6 +1017,7 @@ fun ArticleScreen(
                                         if (res.status == "ok") {
                                             lastLoadedKey = ""
                                             mode = 1
+                                            store.setEntryViewMode(d.id, 1)
                                             toast.show("已更新全文")
                                         } else {
                                             toast.show("抽取失败", subtitle = res.error)

@@ -470,3 +470,23 @@ object RssFormatters {
     fun extractFirstUrl(text: String): String? =
         URL_RE.find(text)?.value?.trimEnd('.', ',', ';', ')', ']')
 }
+
+/**
+ * Resolves the initial reader view mode (0 = Feed, 1 = Extracted fulltext, 2 = Original iframe):
+ * 1. Explicit per-entry mode chosen by the user (fallback to 0 if iframe has no URL)
+ * 2. Rule-forced `preferIframe` (when URL exists)
+ * 3. Feed configured with `fetch_fulltext_on_ingest` and extraction succeeded
+ * 4. Default to Feed (0)
+ */
+fun resolveInitialArticleMode(
+    entry: EntryDetailDto,
+    feedFetchFulltext: Boolean,
+    savedMode: Int?,
+): Int {
+    if (savedMode != null && savedMode in 0..2) {
+        return if (savedMode == 2 && entry.url.isBlank()) 0 else savedMode
+    }
+    if (entry.preferIframe && entry.url.isNotBlank()) return 2
+    if (feedFetchFulltext && entry.extractionStatus == "ok" && !entry.extractedHtml.isNullOrBlank()) return 1
+    return 0
+}

@@ -70,6 +70,42 @@ class RssStore(
     }
 
     private val reportedHosts = HashSet<String>()
+    private val entryViewModes: LinkedHashMap<Long, Int> = loadEntryViewModes()
+
+    private fun loadEntryViewModes(): LinkedHashMap<Long, Int> {
+        val out = LinkedHashMap<Long, Int>()
+        val raw = prefsStore.getString(KEY_ENTRY_VIEW_MODES, null).orEmpty()
+        if (raw.isBlank()) return out
+        val parsed = runCatching { json.decodeFromString<Map<String, Int>>(raw) }.getOrNull() ?: return out
+        parsed.forEach { (k, v) ->
+            val id = k.toLongOrNull()
+            if (id != null && v in 0..2) out[id] = v
+        }
+        return out
+    }
+
+    fun getEntryViewMode(entryId: Long): Int? = synchronized(entryViewModes) {
+        entryViewModes[entryId]
+    }
+
+    fun setEntryViewMode(entryId: Long, mode: Int) {
+        if (mode !in 0..2) return
+        val snapshot = synchronized(entryViewModes) {
+            entryViewModes.remove(entryId)
+            entryViewModes[entryId] = mode
+            while (entryViewModes.size > MAX_SAVED_VIEW_MODES) {
+                val it = entryViewModes.entries.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
+                }
+            }
+            entryViewModes.entries.associate { (k, v) -> k.toString() to v }
+        }
+        prefsStore.edit()
+            .putString(KEY_ENTRY_VIEW_MODES, json.encodeToString(snapshot))
+            .apply()
+    }
 
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<RssUiState> = _state.asStateFlow()
@@ -135,6 +171,8 @@ class RssStore(
     fun clearConfig(): Result<Unit> = runCatching {
         secrets.clear()
         runCatching { cacheFile.delete() }
+        synchronized(entryViewModes) { entryViewModes.clear() }
+        prefsStore.edit().remove(KEY_ENTRY_VIEW_MODES).apply()
         _state.update {
             it.copy(
                 config = RssServerConfig(),
@@ -675,6 +713,8 @@ class RssStore(
         const val KEY_SHOW_THUMBNAILS = "show_thumbnails"
         const val KEY_DEFAULT_FILTER = "default_filter"
         const val KEY_VOLUME_SCROLL = "volume_key_scroll"
+        const val KEY_ENTRY_VIEW_MODES = "entry_view_modes_json"
+        const val MAX_SAVED_VIEW_MODES = 200
         const val CACHE_FILE_NAME = "rss_cache_v1.json"
         const val MAX_ENTRY_CACHE = 24
     }

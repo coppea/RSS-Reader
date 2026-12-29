@@ -4,10 +4,19 @@ import type {
   AiTranslateDisplay,
   AiTranslateMode,
   AiTranslationPayload,
-  EntryDetail
+  EntryDetail,
+  Feed
 } from '@rss-reader/shared';
 import { api, formatRelativeTime, streamPostSse } from '../api';
-import type { ReaderFontSize, ReaderLineHeight, ReaderPrefs, ReaderTheme } from '../prefs';
+import {
+  loadEntryViewMode,
+  resolveInitialViewMode,
+  saveEntryViewMode,
+  type ReaderFontSize,
+  type ReaderLineHeight,
+  type ReaderPrefs,
+  type ReaderTheme
+} from '../prefs';
 import { annotateTranslatableHtml, applyTranslationsToContainer } from '../translate';
 import { transformArticleVideos, type DetectedVideo } from '../video';
 
@@ -19,6 +28,7 @@ interface ArticleNavTarget {
 interface ArticleSheetProps {
   entryId: number | null;
   open: boolean;
+  feeds?: Feed[];
   defaultTranslateDisplay?: AiTranslateDisplay;
   prefs: ReaderPrefs;
   onChangePrefs: (patch: Partial<ReaderPrefs>) => void;
@@ -95,6 +105,7 @@ function SummaryMarkdown({ text }: { text: string }) {
 export function ArticleSheet({
   entryId,
   open,
+  feeds = [],
   defaultTranslateDisplay = 'bilingual',
   prefs,
   onChangePrefs,
@@ -291,13 +302,16 @@ export function ArticleSheet({
       .then((data) => {
         if (cancelled) return;
         setDetail(data);
-        if (data.prefer_iframe) {
-          setViewMode('iframe');
-        } else if (data.extracted_html) {
-          setViewMode('extracted');
-        } else {
-          setViewMode('feed');
-        }
+        const feedCfg = feeds.find((f) => f.id === data.feed_id);
+        setViewMode(
+          resolveInitialViewMode({
+            preferIframe: Boolean(data.prefer_iframe),
+            hasUrl: Boolean(data.url),
+            hasExtractedHtml: Boolean(data.extracted_html),
+            feedFetchFulltext: Boolean(feedCfg?.fetch_fulltext_on_ingest),
+            savedMode: loadEntryViewMode(data.id)
+          })
+        );
         if (!data.read) {
           void api.updateEntryState(data.id, { read: true }).then(() => {
             onStateChange(data.id, { read: true });
@@ -550,6 +564,7 @@ export function ArticleSheet({
   async function handleSelectExtracted() {
     if (!detail || extracting) return;
     if (detail.extracted_html) {
+      saveEntryViewMode(detail.id, 'extracted');
       setViewMode('extracted');
       return;
     }
@@ -568,6 +583,7 @@ export function ArticleSheet({
               }
             : prev
         );
+        saveEntryViewMode(detail.id, 'extracted');
         setViewMode('extracted');
         onToast(`全文抽取成功（${res.method}）`);
       } else {
@@ -751,7 +767,10 @@ export function ArticleSheet({
             type="button"
             className={`view-switch-btn ${viewMode === 'feed' ? 'active' : ''}`}
             disabled={!detail}
-            onClick={() => setViewMode('feed')}
+            onClick={() => {
+              if (detail) saveEntryViewMode(detail.id, 'feed');
+              setViewMode('feed');
+            }}
           >
             Feed
           </button>
@@ -767,7 +786,10 @@ export function ArticleSheet({
             type="button"
             className={`view-switch-btn ${viewMode === 'iframe' ? 'active' : ''}`}
             disabled={!detail}
-            onClick={() => setViewMode('iframe')}
+            onClick={() => {
+              if (detail) saveEntryViewMode(detail.id, 'iframe');
+              setViewMode('iframe');
+            }}
           >
             原页
           </button>

@@ -582,6 +582,7 @@ export default function App() {
       <ArticleSheet
         entryId={openArticleId}
         open={openArticleId !== null}
+        feeds={feeds}
         defaultTranslateDisplay={defaultTranslateDisplay}
         prefs={prefs}
         onChangePrefs={handleChangePrefs}

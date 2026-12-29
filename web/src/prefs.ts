@@ -68,3 +68,63 @@ export function applyReaderPrefs(prefs: ReaderPrefs): void {
   root.style.setProperty('--reader-font-size', `${prefs.fontSize}px`);
   root.style.setProperty('--reader-line-height', LINE_HEIGHT_MAP[prefs.lineHeight]);
 }
+
+export type EntryViewMode = 'feed' | 'extracted' | 'iframe';
+
+const ENTRY_MODES_KEY = 'rss_reader_entry_modes_v1';
+const MAX_SAVED_ENTRY_MODES = 200;
+
+function readEntryModesMap(): Array<[string, EntryViewMode]> {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(ENTRY_MODES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Array<[string, EntryViewMode]> = [];
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v === 'feed' || v === 'extracted' || v === 'iframe') {
+        out.push([k, v]);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function loadEntryViewMode(entryId: number): EntryViewMode | null {
+  const key = String(entryId);
+  const found = readEntryModesMap().find(([k]) => k === key);
+  return found ? found[1] : null;
+}
+
+export function saveEntryViewMode(entryId: number, mode: EntryViewMode): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const key = String(entryId);
+    const entries = readEntryModesMap().filter(([k]) => k !== key);
+    entries.push([key, mode]);
+    const trimmed = entries.slice(-MAX_SAVED_ENTRY_MODES);
+    const obj: Record<string, EntryViewMode> = {};
+    for (const [k, v] of trimmed) obj[k] = v;
+    localStorage.setItem(ENTRY_MODES_KEY, JSON.stringify(obj));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function resolveInitialViewMode(opts: {
+  preferIframe: boolean;
+  hasUrl: boolean;
+  hasExtractedHtml: boolean;
+  feedFetchFulltext: boolean;
+  savedMode: EntryViewMode | null;
+}): EntryViewMode {
+  if (opts.savedMode === 'feed' || opts.savedMode === 'extracted' || opts.savedMode === 'iframe') {
+    if (opts.savedMode === 'iframe' && !opts.hasUrl) return 'feed';
+    return opts.savedMode;
+  }
+  if (opts.preferIframe && opts.hasUrl) return 'iframe';
+  if (opts.feedFetchFulltext && opts.hasExtractedHtml) return 'extracted';
+  return 'feed';
+}
