@@ -26,13 +26,12 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: 单测、Mochi Lint 与打包 APK
+  verify:
+    name: 单测与 Mochi Lint
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: read
+      contents: read
     defaults:
       run:
         working-directory: android
@@ -50,7 +49,61 @@ jobs:
         with:
           gradle-version: "9.9.4"
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          cache-cleanup: never
+          cache-cleanup: on-success
+
+      - name: 计算 Tag
+        id: ver
+        run: |
+          N=${{ github.run_number }}
+          MAJOR=$(( N / 100 + 1 ))
+          MINOR=$(printf '%02d' $(( N % 100 )))
+          echo "tag=V$MAJOR.$MINOR" >> "$GITHUB_OUTPUT"
+          grep -E '^tag=' "$GITHUB_OUTPUT"
+
+      - name: 运行单测与 Mochi Lint
+        env:
+          RSS_VERSION_CODE: "1"
+          RSS_VERSION_NAME: "1.00"
+        run: gradle --no-configuration-cache --continue testReleaseUnitTest lintRelease -PreleaseMinify=false
+
+      - name: 上传 Lint 报告
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rss-reader-android-lint-${{ steps.ver.outputs.tag }}
+          path: android/app/build/reports/lint-results-release.*
+          retention-days: 14
+          if-no-files-found: ignore
+
+  build:
+    name: Release 打包
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version_code: ${{ steps.ver.outputs.version_code }}
+      should_publish: ${{ steps.ver.outputs.should_publish }}
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.9.4"
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-cleanup: on-success
 
       - name: 检查签名 Secrets
         id: guard
@@ -73,6 +126,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SIGNED: ${{ steps.guard.outputs.signed }}
           PR_NUM: ${{ github.event.pull_request.number }}
           INPUT_MINIFY: ${{ inputs.minify }}
         run: |
@@ -103,13 +158,20 @@ jobs:
             MINIFY="false"
           fi
 
+          if [ "$SIGNED" = "true" ] && [ "$EVENT_NAME" != "pull_request" ] && [ "$REF" = "refs/heads/main" ]; then
+            SHOULD_PUBLISH="true"
+          else
+            SHOULD_PUBLISH="false"
+          fi
+
           {
             echo "tag=$TAG"
             echo "version_code=$VERSION_CODE"
             echo "version_name=$VERSION_NAME"
             echo "minify=$MINIFY"
+            echo "should_publish=$SHOULD_PUBLISH"
           } >> "$GITHUB_OUTPUT"
-          grep -E '^(tag|version_code|version_name|minify)=' "$GITHUB_OUTPUT"
+          grep -E '^(tag|version_code|version_name|minify|should_publish)=' "$GITHUB_OUTPUT"
 
       - name: 还原签名 Keystore
         if: steps.guard.outputs.signed == 'true'
@@ -117,7 +179,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: echo "$KEYSTORE_BASE64" | base64 -d > app/keystore.jks
 
-      - name: 运行单测、Mochi Lint 与 Release 打包
+      - name: 执行 Release 打包
         env:
           RSS_VERSION_CODE: ${{ steps.ver.outputs.version_code }}
           RSS_VERSION_NAME: ${{ steps.ver.outputs.version_name }}
@@ -125,33 +187,12 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle --no-configuration-cache --continue --profile \
-            testReleaseUnitTest lintRelease assembleRelease \
-            -PreleaseMinify="${{ steps.ver.outputs.minify }}" \
-            -Dcom.android.tools.r8.printtimes=true
+          gradle --no-configuration-cache assembleRelease -PreleaseMinify="${{ steps.ver.outputs.minify }}"
           ls -lh app/build/outputs/apk/release/app-release.apk
 
       - name: 清理临时 Keystore
         if: always()
         run: rm -f app/keystore.jks
-
-      - name: 上传 Lint 报告
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: rss-reader-android-lint-${{ steps.ver.outputs.tag }}
-          path: android/app/build/reports/lint-results-release.*
-          retention-days: 14
-          if-no-files-found: ignore
-
-      - name: 上传 Gradle Profile 报告
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: rss-reader-android-profile-${{ steps.ver.outputs.tag }}
-          path: android/build/reports/profile/*.html
-          retention-days: 7
-          if-no-files-found: ignore
 
       - name: 上传 R8 Mapping
         if: steps.guard.outputs.signed == 'true' && steps.ver.outputs.minify == 'true'
@@ -162,17 +203,47 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+      - name: 暂存发布用 APK
+        if: steps.ver.outputs.should_publish == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: rss-reader-release-apk-${{ steps.ver.outputs.tag }}
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 1
+
+      - name: 上传未签名/测试 APK Artifact
+        if: steps.ver.outputs.should_publish != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: rss-reader-test-apk-${{ steps.ver.outputs.tag }}
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 14
+
+  publish:
+    name: 发布签名 Release
+    needs: [verify, build]
+    if: needs.build.outputs.should_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: 下载已构建的签名 APK
+        uses: actions/download-artifact@v8
+        with:
+          name: rss-reader-release-apk-${{ needs.build.outputs.tag }}
+          path: dist
+
       - name: 发布签名 Release
         id: publish
-        if: steps.guard.outputs.signed == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-          CODE: ${{ github.run_number }}
-          TAG: ${{ steps.ver.outputs.tag }}
+          CODE: ${{ needs.build.outputs.version_code }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
-          APK="app/build/outputs/apk/release/app-release.apk"
+          APK="dist/app-release.apk"
           ASSET="rss-reader-$TAG.apk"
           cp "$APK" "$ASSET"
           SIZE=$(stat -c%s "$ASSET")
@@ -180,11 +251,11 @@ jobs:
           META=$(printf '{"v":1,"versionCode":%s,"tag":"%s","apk":"%s","size":%s,"sha256":"%s","packageName":"cn.coppea.rssreader","buildSha":"%s"}' \
             "$CODE" "$TAG" "$ASSET" "$SIZE" "$DIGEST" "$SHA")
           NOTES="自动构建的签名 Release APK（Phase 1 Mochi Compose）。同包名版本可直接覆盖升级。<br/>build-sha: $SHA<br/><!-- update-meta:$META -->"
-          if gh release create "$TAG" "$ASSET" --title "$TAG" --notes "$NOTES"; then
+          if gh release create "$TAG" "$ASSET" --repo "$GH_REPO" --target "$SHA" --title "$TAG" --notes "$NOTES"; then
             exit 0
           fi
-          gh release upload "$TAG" "$ASSET" --clobber
-          gh release edit "$TAG" --notes "$NOTES"
+          gh release upload "$TAG" "$ASSET" --repo "$GH_REPO" --clobber
+          gh release edit "$TAG" --repo "$GH_REPO" --notes "$NOTES"
 
       - name: 清理旧 Release（只留最近 10 个）
         if: steps.publish.outcome == 'success'
@@ -206,11 +277,3 @@ jobs:
               && echo "已删除 Release + tag: $TAG" \
               || echo "::warning::删除 $TAG 失败"
           done
-
-      - name: 上传未签名/测试 APK Artifact
-        if: steps.guard.outputs.signed != 'true' || github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
-        uses: actions/upload-artifact@v7
-        with:
-          name: rss-reader-test-apk-${{ steps.ver.outputs.tag }}
-          path: android/app/build/outputs/apk/release/app-release.apk
-          retention-days: 14
