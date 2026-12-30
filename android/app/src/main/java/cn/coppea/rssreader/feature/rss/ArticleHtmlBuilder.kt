@@ -47,8 +47,8 @@ object ArticleHtmlBuilder {
         bodyHtml: String,
         serverBase: String,
         isDark: Boolean,
-        fontSizeSp: Int,
-        lineHeight: Float,
+        fontSizeSp: Int = 16,
+        lineHeight: Float = 1.75f,
         topInsetDp: Int = 112,
         bottomInsetDp: Int = 112,
         statusFadeDp: Int = 56,
@@ -97,15 +97,19 @@ object ArticleHtmlBuilder {
             ""
         }
 
-        val safeHost = escapeHtml(RssFormatters.hostOf(entry.url).ifBlank { "原文网页" })
         val pullOpenFooterHtml = if (entry.url.isNotBlank()) {
             """<div class="pull-open-footer" id="pull-open-footer" role="button" tabindex="0">
-<div class="pull-open-head">
-  <span class="pull-open-arrow" id="pull-open-arrow">↑</span>
-  <span class="pull-open-label" id="pull-open-label">继续上拉，内置浏览器打开原文</span>
-</div>
-<div class="pull-open-track"><div class="pull-open-fill" id="pull-open-fill"></div></div>
-<div class="pull-open-host">$safeHost</div>
+  <span class="pull-open-ring-wrap" aria-hidden="true">
+    <svg class="pull-open-svg" viewBox="0 0 24 24" width="22" height="22">
+      <circle class="pull-open-ring-bg" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" />
+      <circle class="pull-open-ring-fg" id="pull-open-ring" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" stroke-linecap="round" stroke-dasharray="59.69" stroke-dashoffset="59.69" />
+    </svg>
+    <svg class="pull-open-icon" id="pull-open-icon" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 12V4" />
+      <path d="M4.5 7.5L8 4l3.5 3.5" />
+    </svg>
+  </span>
+  <span class="pull-open-label" id="pull-open-label">上拉打开原文</span>
 </div>"""
         } else {
             ""
@@ -431,25 +435,26 @@ body[data-tr-mode="translated"] .tr-text {
 }
 .pull-open-footer {
   position: fixed;
-  left: 18px;
-  right: 18px;
-  bottom: calc(var(--bottom-inset) - 32px);
+  left: 50%;
+  bottom: calc(var(--bottom-inset) - 28px);
   z-index: 40;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  width: auto;
+  max-width: calc(100vw - 48px);
+  white-space: nowrap;
   margin: 0;
-  padding: 12px 16px;
-  border-radius: 14px;
+  padding: 6px 13px 6px 8px;
+  border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--pull-bg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.20);
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(20px) scale(0.97);
+  transform: translate(-50%, 14px) scale(0.94);
   transition: opacity 0.16s ease, transform 0.16s ease-out, visibility 0.16s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 .pull-open-footer.is-pulling {
@@ -460,42 +465,42 @@ body[data-tr-mode="translated"] .tr-text {
   border-color: var(--accent);
   background: var(--pull-armed-bg);
 }
-.pull-open-head {
+.pull-open-ring-wrap {
+  position: relative;
+  width: 22px;
+  height: 22px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--fg);
+  justify-content: center;
+  flex-shrink: 0;
 }
-.pull-open-footer.is-armed .pull-open-head {
-  color: var(--accent);
+.pull-open-svg {
+  transform: rotate(-90deg);
+  display: block;
 }
-.pull-open-arrow {
-  display: inline-block;
+.pull-open-ring-bg {
+  stroke: var(--border);
+}
+.pull-open-ring-fg {
+  stroke: var(--accent);
+}
+.pull-open-icon {
+  position: absolute;
   color: var(--muted);
   transition: transform 0.16s ease, color 0.16s ease;
 }
-.pull-open-footer.is-armed .pull-open-arrow {
-  transform: rotate(180deg);
+.pull-open-footer.is-armed .pull-open-icon {
   color: var(--accent);
+  transform: scale(1.1);
 }
-.pull-open-track {
-  width: 144px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--border);
-  overflow: hidden;
-}
-.pull-open-fill {
-  width: 0%;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--accent);
-}
-.pull-open-host {
+.pull-open-label {
   font-size: 12px;
-  color: var(--muted);
+  font-weight: 600;
+  color: var(--fg);
+  line-height: 1;
+}
+.pull-open-footer.is-armed .pull-open-label {
+  color: var(--accent);
 }
 </style>
 </head>
@@ -960,10 +965,11 @@ $pullOpenFooterHtml
     });
   }
 
-  // Inoreader-style pull-up at bottom of article to open original page in Custom Tabs
+  // Inoreader-style compact pull-up indicator at bottom of article to open original page
   var pullFooter = document.getElementById('pull-open-footer');
   var pullLabel = document.getElementById('pull-open-label');
-  var pullFill = document.getElementById('pull-open-fill');
+  var pullRing = document.getElementById('pull-open-ring');
+  var RING_C = 59.69;
   var pullStartY = 0;
   var pullStartX = 0;
   var pullEligible = false;
@@ -976,8 +982,8 @@ $pullOpenFooterHtml
       pullFooter.style.opacity = '';
       pullFooter.style.transform = '';
     }
-    if (pullFill) pullFill.style.width = '0%';
-    if (pullLabel) pullLabel.textContent = '继续上拉，内置浏览器打开原文';
+    if (pullRing) pullRing.style.strokeDashoffset = String(RING_C);
+    if (pullLabel) pullLabel.textContent = '上拉打开原文';
   }
   function isNearBottom(slackPx) {
     var y = window.scrollY || document.documentElement.scrollTop || 0;
@@ -1009,24 +1015,24 @@ $pullOpenFooterHtml
         return;
       }
       if (dy > 8 && isNearBottom(24)) {
-        var p = Math.min(1, (dy - 8) / 88);
+        var p = Math.min(1, (dy - 8) / 80);
         pullFooter.classList.add('is-pulling');
         pullFooter.style.opacity = String(Math.min(1, 0.25 + p * 0.75));
-        var ty = Math.round((1 - p) * 16 - p * 8);
-        var sc = (0.97 + p * 0.03).toFixed(3);
-        pullFooter.style.transform = 'translateY(' + ty + 'px) scale(' + sc + ')';
-        if (pullFill) pullFill.style.width = Math.round(p * 100) + '%';
+        var ty = Math.round((1 - p) * 12 - p * 4);
+        var sc = (0.94 + p * 0.06).toFixed(3);
+        pullFooter.style.transform = 'translate(-50%, ' + ty + 'px) scale(' + sc + ')';
+        if (pullRing) pullRing.style.strokeDashoffset = (RING_C * (1 - p)).toFixed(2);
         if (p >= 1 && !pullArmed) {
           pullArmed = true;
           pullFooter.classList.add('is-armed');
-          if (pullLabel) pullLabel.textContent = '松开在内置浏览器打开';
+          if (pullLabel) pullLabel.textContent = '松开打开原文';
           if (bridge && typeof bridge.onPullOpenHaptic === 'function') {
             try { bridge.onPullOpenHaptic(); } catch (e) {}
           }
         } else if (p < 1 && pullArmed) {
           pullArmed = false;
           pullFooter.classList.remove('is-armed');
-          if (pullLabel) pullLabel.textContent = '继续上拉，内置浏览器打开原文';
+          if (pullLabel) pullLabel.textContent = '上拉打开原文';
         }
       } else if (dy <= 8) {
         resetPullFooter();
@@ -1108,8 +1114,8 @@ $pullOpenFooterHtml
 
     fun buildStyleUpdateJs(
         isDark: Boolean,
-        fontSizeSp: Int,
-        lineHeight: Float,
+        fontSizeSp: Int = 16,
+        lineHeight: Float = 1.75f,
         topInsetDp: Int? = null,
         bottomInsetDp: Int? = null,
         statusFadeDp: Int? = null,

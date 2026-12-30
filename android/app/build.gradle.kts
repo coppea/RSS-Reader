@@ -160,7 +160,6 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
-    implementation(libs.androidx.browser)
     implementation(libs.androidx.work.runtime.ktx)
 
     testImplementation(libs.junit)

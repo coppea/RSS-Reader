@@ -64,7 +64,7 @@ fun RssReaderApp(container: AppContainer) {
                 is AppRoute.ScopedTimeline -> decoded.title
                 is AppRoute.Article -> "正文"
                 is AppRoute.ServerSettings -> "服务器与连接"
-                is AppRoute.ReadingSettings -> "阅读与外观"
+                is AppRoute.ReadingSettings -> "阅读与交互"
                 is AppRoute.DataSettings -> "数据与存储"
                 is AppRoute.AiSettings -> "AI 总结与翻译"
                 is AppRoute.Rules -> "内容规则"

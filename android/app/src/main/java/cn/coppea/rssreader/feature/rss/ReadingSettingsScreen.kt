@@ -1,26 +1,16 @@
 package cn.coppea.rssreader.feature.rss
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiSwitch
-import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.theme.MochiTheme
 
 @Composable
 fun ReadingSettingsScreen(
@@ -28,71 +18,16 @@ fun ReadingSettingsScreen(
     backTitle: (String) -> String,
 ) {
     val state by store.state.collectAsState()
-    val cs = MochiTheme.colorScheme
-
-    val fontLabels = remember { ReaderPrefs.FONT_SIZES.map { "$it pt" }.toImmutableList() }
-    val selectedFontIdx = ReaderPrefs.FONT_SIZES.indexOf(state.prefs.fontSizeSp).coerceAtLeast(0)
-    val lineHeightLabels = remember { ReaderPrefs.LINE_HEIGHT_LABELS.toImmutableList() }
-    val selectedLhIdx = ReaderPrefs.LINE_HEIGHTS.indices
-        .minByOrNull { kotlin.math.abs(ReaderPrefs.LINE_HEIGHTS[it] - state.prefs.lineHeight) }
-        ?: 1
     val defaultFilterOptions = remember { persistentListOf("未读", "全部") }
     val selectedDefaultFilterIdx = if (state.prefs.defaultFilter == EntryFilter.ALL) 1 else 0
 
     FeatureSettingsScaffold(
-        title = "阅读与外观",
+        title = "阅读与交互",
         navigationIcon = { MochiBackButton(history = backTitle) },
     ) {
-        MochiListSection(header = "排版预览") {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "好的阅读体验应当安静、清晰且专注",
-                    style = MochiTheme.textStyles.body.copy(
-                        fontSize = (state.prefs.fontSizeSp + 2).sp,
-                        lineHeight = ((state.prefs.fontSizeSp + 2) * 1.35f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = cs.onSurface,
-                )
-                Text(
-                    text = "调整下方字号与行距时，这段文字会实时更新。A calm typography makes long-form reading effortless across light and dark screens.",
-                    style = MochiTheme.textStyles.body.copy(
-                        fontSize = state.prefs.fontSizeSp.sp,
-                        lineHeight = (state.prefs.fontSizeSp * state.prefs.lineHeight).sp,
-                        fontWeight = FontWeight.Normal,
-                    ),
-                    color = cs.onSurfaceVariant,
-                )
-            }
-        }
-
-        MochiListSection(header = "正文排版") {
-            MochiListPickerRow(
-                title = "正文字号",
-                options = fontLabels,
-                selectedIndex = selectedFontIdx,
-                onSelect = { idx ->
-                    val sp = ReaderPrefs.FONT_SIZES.getOrElse(idx) { 16 }
-                    store.updatePrefs { it.copy(fontSizeSp = sp) }
-                },
-            )
-            MochiListPickerRow(
-                title = "正文行距",
-                options = lineHeightLabels,
-                selectedIndex = selectedLhIdx,
-                onSelect = { idx ->
-                    val lh = ReaderPrefs.LINE_HEIGHTS.getOrElse(idx) { 1.75f }
-                    store.updatePrefs { it.copy(lineHeight = lh) }
-                },
-            )
-        }
-
         MochiListSection(
             header = "列表与交互",
-            footer = "所有阅读与外观偏好均即时生效并自动保存在本机。",
+            footer = "所有阅读与交互偏好均即时生效并自动保存在本机。",
         ) {
             MochiListPickerRow(
                 title = "默认打开视图",
@@ -140,24 +75,6 @@ fun ReadingSettingsScreen(
                         checked = state.prefs.swipeArticleNav,
                         onCheckedChange = { checked ->
                             store.updatePrefs { it.copy(swipeArticleNav = checked) }
-                        },
-                    )
-                },
-            )
-        }
-
-        MochiListSection(
-            header = "浏览器与外链",
-            footer = "Chrome Custom Tabs 可复用系统浏览器登录态，无兼容浏览器时会自动回退到外部浏览器。",
-        ) {
-            MochiListRow(
-                title = "外链使用内置浏览器",
-                subtitle = "点击正文内链接或上拉底部打开原文时通过 Custom Tabs 打开",
-                trailing = {
-                    MochiSwitch(
-                        checked = state.prefs.useCustomTabsForLinks,
-                        onCheckedChange = { checked ->
-                            store.updatePrefs { it.copy(useCustomTabsForLinks = checked) }
                         },
                     )
                 },

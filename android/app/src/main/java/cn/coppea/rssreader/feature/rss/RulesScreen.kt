@@ -196,7 +196,10 @@ fun RulesScreen(
                     icon = { tint -> MochiLucideIcon("trash-2", size = 18.dp, tint = tint) },
                 )
 
-                MochiSwipeRow(actions = listOf(deleteAction)) {
+                MochiSwipeRow(
+                    actions = listOf(deleteAction),
+                    fullSwipe = false,
+                ) {
                     MochiListRow(
                         title = rule.name,
                         subtitle = condSummary,

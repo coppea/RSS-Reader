@@ -448,21 +448,15 @@ enum class EntryFilter(val wire: String, val label: String) {
 }
 
 data class ReaderPrefs(
-    val fontSizeSp: Int = 16,
-    val lineHeight: Float = 1.75f,
     val showThumbnails: Boolean = true,
     val defaultFilter: EntryFilter = EntryFilter.UNREAD,
     val volumeKeyScroll: Boolean = false,
-    val useCustomTabsForLinks: Boolean = true,
     val swipeArticleNav: Boolean = true,
     val bgSyncIntervalHours: Int = 2,
     val offlineWifiOnly: Boolean = true,
     val offlineMaxArticles: Int = 200,
 ) {
     companion object {
-        val FONT_SIZES = listOf(14, 16, 18, 20)
-        val LINE_HEIGHTS = listOf(1.55f, 1.75f, 1.95f)
-        val LINE_HEIGHT_LABELS = listOf("紧凑", "舒适", "宽松")
         val BG_SYNC_INTERVALS = listOf(0, 1, 2, 6)
         val BG_SYNC_LABELS = listOf("关闭", "每 1 小时", "每 2 小时", "每 6 小时")
         val OFFLINE_MAX_OPTIONS = listOf(100, 200, 500)

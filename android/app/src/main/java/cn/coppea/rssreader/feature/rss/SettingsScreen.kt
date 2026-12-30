@@ -54,13 +54,6 @@ fun SettingsScreen(
     val teal = appTone(AppTone.Teal)
     val slate = appTone(AppTone.Slate)
 
-    val lhIdx = remember(state.prefs.lineHeight) {
-        ReaderPrefs.LINE_HEIGHTS.indices
-            .minByOrNull { kotlin.math.abs(ReaderPrefs.LINE_HEIGHTS[it] - state.prefs.lineHeight) }
-            ?: 1
-    }
-    val lhLabel = ReaderPrefs.LINE_HEIGHT_LABELS.getOrElse(lhIdx) { "舒适" }
-
     val aiSummaryValue = remember(state.aiSettingsSummary) {
         when (state.aiSettingsSummary?.translateProvider) {
             "bilibili" -> "B站免费"
@@ -152,12 +145,12 @@ fun SettingsScreen(
 
         MochiListSection(header = "阅读与内容") {
             MochiListRow(
-                title = "阅读与外观",
-                value = "${state.prefs.fontSizeSp}pt / $lhLabel",
+                title = "阅读与交互",
+                value = if (state.prefs.defaultFilter == EntryFilter.ALL) "默认全部" else "默认未读",
                 leadingStyle = MochiListLeadingStyle.Tile,
                 leading = {
                     MochiListIconTile(containerColor = blue) {
-                        MochiLucideIcon("type", size = 16.dp)
+                        MochiLucideIcon("sliders-horizontal", size = 16.dp)
                     }
                 },
                 chevron = true,

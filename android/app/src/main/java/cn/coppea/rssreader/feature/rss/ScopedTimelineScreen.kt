@@ -441,6 +441,7 @@ fun ScopedTimelineScreen(
                                     store = store,
                                     toast = toast,
                                 ),
+                                fullSwipe = false,
                             ) {
                                 Box(
                                     modifier = Modifier.onLongPressOverlay(entry.id) {

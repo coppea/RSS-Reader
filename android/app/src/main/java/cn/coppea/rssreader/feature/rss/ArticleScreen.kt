@@ -30,10 +30,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -397,18 +399,14 @@ fun ArticleScreen(
         }
     }
 
-    val openWithBrowser: (String, Boolean) -> Unit = { rawUrl, useCustomTabs ->
+    val openExternal: (String) -> Unit = { rawUrl ->
         if (rawUrl.isNotBlank()) {
-            val ok = CustomTabsHelper.openUrl(context, rawUrl, isDark, useCustomTabs = useCustomTabs)
+            val ok = CustomTabsHelper.openUrl(context, rawUrl)
             if (!ok) {
                 clipboardHelper.copy("rss_url", rawUrl)
                 toast.show("未能打开浏览器，已复制链接")
             }
         }
-    }
-
-    val openExternal: (String) -> Unit = { rawUrl ->
-        openWithBrowser(rawUrl, state.prefs.useCustomTabsForLinks)
     }
     val latestOpenExternal by rememberUpdatedState(openExternal)
 
@@ -519,12 +517,10 @@ fun ArticleScreen(
         measuredTopBarDp = measuredTopBarDp,
     )
     val statusFadeDp = ArticleHtmlBuilder.resolveStatusFadeDp(statusBarTopDp)
-    val bottomContentInsetDp = (navBarBottomDp + 96f).roundToInt().coerceAtLeast(96)
-    val styleUpdateJs = remember(isDark, state.prefs.fontSizeSp, state.prefs.lineHeight, topContentInsetDp, bottomContentInsetDp, statusFadeDp) {
+    val bottomContentInsetDp = (navBarBottomDp + 104f).roundToInt().coerceAtLeast(104)
+    val styleUpdateJs = remember(isDark, topContentInsetDp, bottomContentInsetDp, statusFadeDp) {
         ArticleHtmlBuilder.buildStyleUpdateJs(
             isDark = isDark,
-            fontSizeSp = state.prefs.fontSizeSp,
-            lineHeight = state.prefs.lineHeight,
             topInsetDp = topContentInsetDp,
             bottomInsetDp = bottomContentInsetDp,
             statusFadeDp = statusFadeDp,
@@ -610,7 +606,7 @@ fun ArticleScreen(
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
     }
     val onPullOpenOriginalState = rememberUpdatedState<() -> Unit> {
-        detail?.url?.takeIf { it.isNotBlank() }?.let { openWithBrowser(it, true) }
+        detail?.url?.takeIf { it.isNotBlank() }?.let { openExternal(it) }
     }
     val onRetryExtractState = rememberUpdatedState<() -> Unit> {
         val d = detail ?: return@rememberUpdatedState
@@ -687,8 +683,6 @@ fun ArticleScreen(
                 bodyHtml = htmlBody,
                 serverBase = state.config.normalizedBase,
                 isDark = isDark,
-                fontSizeSp = state.prefs.fontSizeSp,
-                lineHeight = state.prefs.lineHeight,
                 topInsetDp = topContentInsetDp,
                 bottomInsetDp = bottomContentInsetDp,
                 statusFadeDp = statusFadeDp,
@@ -887,10 +881,12 @@ fun ArticleScreen(
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -899,44 +895,60 @@ fun ArticleScreen(
                         shape = MochiCapsule,
                         color = if (isDark) Color(0xCC1C1C1E) else Color(0xE6FFFFFF),
                         contentColor = cs.onSurface,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
                         onClick = {
                             hideChrome = false
                             scrollAccumDyDp = 0f
                             atBottom = false
                             activeEntryId = prevId
                         },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            MochiLucideIcon("chevron-left", size = 16.dp)
-                            Text("上一篇", style = MochiTheme.textStyles.footnote)
+                            MochiLucideIcon("chevron-left", size = 18.dp)
+                            Text(
+                                "上一篇",
+                                style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Medium),
+                            )
                         }
                     }
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
                 if (nextId != null) {
                     MochiCompactSurface(
                         shape = MochiCapsule,
                         color = if (isDark) Color(0xCC1C1C1E) else Color(0xE6FFFFFF),
                         contentColor = cs.onSurface,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
                         onClick = {
                             hideChrome = false
                             scrollAccumDyDp = 0f
                             atBottom = false
                             activeEntryId = nextId
                         },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("下一篇", style = MochiTheme.textStyles.footnote)
-                            MochiLucideIcon("chevron-right", size = 16.dp)
+                            Text(
+                                "下一篇",
+                                style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Medium),
+                            )
+                            MochiLucideIcon("chevron-right", size = 18.dp)
                         }
                     }
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }

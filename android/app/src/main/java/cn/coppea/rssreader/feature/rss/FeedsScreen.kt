@@ -313,7 +313,10 @@ fun FeedsScreen(
                     ) {
                         rows(errorFeeds, key = { "err-${it.id}" }) { feed ->
                             val feedTitle = RssFormatters.displayFeedName(feed.title, feed.siteUrl)
-                            MochiSwipeRow(actions = buildFeedSwipeActions(feed, feedTitle)) {
+                            MochiSwipeRow(
+                                actions = buildFeedSwipeActions(feed, feedTitle),
+                                fullSwipe = false,
+                            ) {
                                 Box(
                                     modifier = Modifier.onLongPressOverlay("err-${feed.id}") {
                                         openFeedActions(feed)
@@ -439,7 +442,10 @@ fun FeedsScreen(
                                     else -> feed.url
                                 }
 
-                                MochiSwipeRow(actions = buildFeedSwipeActions(feed, feedTitle)) {
+                                MochiSwipeRow(
+                                    actions = buildFeedSwipeActions(feed, feedTitle),
+                                    fullSwipe = false,
+                                ) {
                                     Box(
                                         modifier = Modifier.onLongPressOverlay(feed.id) {
                                             openFeedActions(feed)

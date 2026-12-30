@@ -226,12 +226,9 @@ class RssStore(
             .getOrDefault("")
 
         val prefs = ReaderPrefs(
-            fontSizeSp = prefsStore.getInt(KEY_FONT_SIZE, 16).coerceIn(14, 20),
-            lineHeight = prefsStore.getFloat(KEY_LINE_HEIGHT, 1.75f).coerceIn(1.4f, 2.2f),
             showThumbnails = prefsStore.getBoolean(KEY_SHOW_THUMBNAILS, true),
             defaultFilter = EntryFilter.fromWire(prefsStore.getString(KEY_DEFAULT_FILTER, "unread") ?: "unread"),
             volumeKeyScroll = prefsStore.getBoolean(KEY_VOLUME_SCROLL, false),
-            useCustomTabsForLinks = prefsStore.getBoolean(KEY_CUSTOM_TABS_LINKS, true),
             swipeArticleNav = prefsStore.getBoolean(KEY_SWIPE_ARTICLE_NAV, true),
             bgSyncIntervalHours = prefsStore.getInt(KEY_BG_SYNC_HOURS, 2).coerceIn(0, 6),
             offlineWifiOnly = prefsStore.getBoolean(KEY_OFFLINE_WIFI_ONLY, true),
@@ -347,12 +344,9 @@ class RssStore(
         val prev = _state.value.prefs
         val next = transform(prev)
         prefsStore.edit {
-            putInt(KEY_FONT_SIZE, next.fontSizeSp)
-            putFloat(KEY_LINE_HEIGHT, next.lineHeight)
             putBoolean(KEY_SHOW_THUMBNAILS, next.showThumbnails)
             putString(KEY_DEFAULT_FILTER, next.defaultFilter.wire)
             putBoolean(KEY_VOLUME_SCROLL, next.volumeKeyScroll)
-            putBoolean(KEY_CUSTOM_TABS_LINKS, next.useCustomTabsForLinks)
             putBoolean(KEY_SWIPE_ARTICLE_NAV, next.swipeArticleNav)
             putInt(KEY_BG_SYNC_HOURS, next.bgSyncIntervalHours)
             putBoolean(KEY_OFFLINE_WIFI_ONLY, next.offlineWifiOnly)
@@ -1473,12 +1467,9 @@ class RssStore(
         const val KEY_BASE = "base_url"
         const val KEY_TOKEN = "app_token"
         const val PREFS_NAME = "rss_reader_prefs_v1"
-        const val KEY_FONT_SIZE = "font_size_sp"
-        const val KEY_LINE_HEIGHT = "line_height"
         const val KEY_SHOW_THUMBNAILS = "show_thumbnails"
         const val KEY_DEFAULT_FILTER = "default_filter"
         const val KEY_VOLUME_SCROLL = "volume_key_scroll"
-        const val KEY_CUSTOM_TABS_LINKS = "custom_tabs_links"
         const val KEY_SWIPE_ARTICLE_NAV = "swipe_article_nav"
         const val KEY_BG_SYNC_HOURS = "bg_sync_interval_hours"
         const val KEY_OFFLINE_WIFI_ONLY = "offline_wifi_only"
