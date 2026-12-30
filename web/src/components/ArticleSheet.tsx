@@ -28,10 +28,12 @@ import {
   prepareArticleHtml
 } from '../translate';
 import { mountVideoPlayer } from '../video';
+import { parseSummaryBlocks, resolveSummaryCacheDecision } from '../summary';
 import {
   IconArrowUp,
   IconBack,
   IconCheckCheck,
+  IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
   IconChevronUp,
@@ -87,52 +89,34 @@ function renderInlineBold(text: string): ReactNode[] {
 }
 
 function SummaryMarkdown({ text }: { text: string }) {
-  const lines = text.split(/\r?\n/);
-  const nodes: ReactNode[] = [];
-  let bullets: string[] = [];
-
-  function flushBullets(keyBase: string) {
-    if (bullets.length === 0) return;
-    nodes.push(
-      <ul key={keyBase} className="ai-summary-list">
-        {bullets.map((b, i) => (
-          <li key={i}>{renderInlineBold(b)}</li>
-        ))}
-      </ul>
-    );
-    bullets = [];
-  }
-
-  lines.forEach((rawLine, idx) => {
-    const line = rawLine.trim();
-    if (!line) {
-      flushBullets(`b-${idx}`);
-      return;
-    }
-    const bulletMatch = line.match(/^[-*•]\s+(.+)/);
-    if (bulletMatch) {
-      bullets.push(bulletMatch[1]);
-      return;
-    }
-    flushBullets(`b-${idx}`);
-    if (line.startsWith('#')) {
-      const headingText = line.replace(/^#{1,6}\s*/, '');
-      nodes.push(
-        <p key={`h-${idx}`} className="ai-summary-heading">
-          {renderInlineBold(headingText)}
-        </p>
-      );
-    } else {
-      nodes.push(
-        <p key={`p-${idx}`} className="ai-summary-para">
-          {renderInlineBold(line)}
-        </p>
-      );
-    }
-  });
-  flushBullets('b-end');
-
-  return <div className="ai-summary-body">{nodes}</div>;
+  const blocks = useMemo(() => parseSummaryBlocks(text), [text]);
+  return (
+    <div className="ai-summary-body">
+      {blocks.map((block, idx) => {
+        if (block.type === 'list') {
+          return (
+            <ul key={`l-${idx}`} className="ai-summary-list">
+              {block.items.map((item, i) => (
+                <li key={i}>{renderInlineBold(item)}</li>
+              ))}
+            </ul>
+          );
+        }
+        if (block.type === 'heading') {
+          return (
+            <p key={`h-${idx}`} className="ai-summary-heading">
+              {renderInlineBold(block.text)}
+            </p>
+          );
+        }
+        return (
+          <p key={`p-${idx}`} className="ai-summary-para">
+            {renderInlineBold(block.text)}
+          </p>
+        );
+      })}
+    </div>
+  );
 }
 
 export function ArticleSheet({
@@ -437,6 +421,7 @@ export function ArticleSheet({
       const ctrl = new AbortController();
       summaryAbortRef.current = ctrl;
 
+      setSummaryExpanded(true);
       setSummaryError(null);
       setSummaryStreaming(true);
       if (force) setSummaryText('');
@@ -585,9 +570,18 @@ export function ArticleSheet({
     api.getEntryAiCache(detail.id, sourceMode)
       .then((cache) => {
         if (cancelled) return;
-        if (cache.summary) {
+        const decision = resolveSummaryCacheDecision({
+          cachedMarkdown: cache.summary?.markdown,
+          autoSummary: detail.auto_summary,
+          skipAi: detail.skip_ai
+        });
+        if (decision.mode === 'cached' && cache.summary) {
           setSummary(cache.summary);
           setSummaryText(cache.summary.markdown);
+          setSummaryExpanded(decision.shouldExpand);
+        } else if (decision.mode === 'auto') {
+          setSummaryExpanded(decision.shouldExpand);
+          void runSummary(false);
         }
         if (cache.translation) {
           setTrTitle(cache.translation.title);
@@ -597,13 +591,8 @@ export function ArticleSheet({
             setTrMode(defaultTranslateDisplay);
           }
         }
-        if (!detail.skip_ai) {
-          if (detail.auto_summary && !cache.summary) {
-            void runSummary(false);
-          }
-          if (detail.auto_translate && !cache.translation) {
-            void runTranslate(false);
-          }
+        if (!detail.skip_ai && detail.auto_translate && !cache.translation) {
+          void runTranslate(false);
         }
       })
       .catch(() => undefined);
@@ -871,10 +860,8 @@ export function ArticleSheet({
   }, [lightbox]);
 
   const hasTranslation = Boolean(trTitle) || Object.keys(trBlocks).length > 0;
-  const aiActive = Boolean(summaryText) || summaryStreaming || trLoading || trMode !== 'original';
   const detailHost = detail?.url ? hostOf(detail.url) : '';
   const trActive = trLoading || trMode !== 'original';
-  const summaryHighlighted = !summaryExpanded && (Boolean(summaryText) || summaryStreaming);
 
   return (
     <aside className={`sheet article-sheet-shell ${open ? 'open' : ''}`} aria-hidden={!open} role="dialog" aria-label="文章详情">
@@ -889,12 +876,11 @@ export function ArticleSheet({
 
         <button
           type="button"
-          className={`icon-btn article-more-btn${aiActive ? ' is-purple' : ''}`}
+          className={`icon-btn article-more-btn${trActive ? ' is-blue' : ''}`}
           disabled={!detail}
           aria-label="文章菜单"
           title="文章菜单"
           onClick={() => {
-            if (summaryStreaming) setSummaryExpanded(true);
             setHubSheetOpen(true);
           }}
         >
@@ -949,6 +935,135 @@ export function ArticleSheet({
                   {extracting ? '抽取中' : '重试抽取'}
                 </button>
               </div>
+            )}
+
+            {!summaryExpanded ? (
+              <button
+                type="button"
+                className="ai-summary-inline ai-summary-inline-trigger"
+                aria-expanded={false}
+                onClick={() => {
+                  setSummaryExpanded(true);
+                  if (!summaryText && !summaryStreaming) {
+                    void runSummary(false);
+                  }
+                }}
+              >
+                <span className="ai-summary-inline-left">
+                  <IconSparkles size={15} />
+                  <span className="ai-summary-inline-title">AI 摘要</span>
+                </span>
+                <span className="ai-summary-inline-hint">
+                  <span>
+                    {summaryStreaming ? '生成中…' : summaryText ? '点击展开' : '点击生成'}
+                  </span>
+                  <IconChevronDown size={14} />
+                </span>
+              </button>
+            ) : (
+              <section className="ai-summary-inline is-expanded" aria-label="AI 摘要">
+                <div className="ai-summary-inline-head">
+                  <div className="ai-summary-inline-left">
+                    <IconSparkles size={15} />
+                    <span className="ai-summary-inline-title">AI 摘要</span>
+                    {summaryStreaming && <span className="ai-summary-inline-badge">生成中…</span>}
+                    {!summaryStreaming && summary?.model && (
+                      <span className="ai-summary-inline-badge">{summary.model}</span>
+                    )}
+                  </div>
+                  <div className="ai-summary-inline-actions">
+                    {summaryStreaming ? (
+                      <button
+                        type="button"
+                        className="ai-summary-inline-btn is-danger"
+                        aria-label="停止生成"
+                        title="停止生成"
+                        onClick={() => {
+                          summaryAbortRef.current?.abort();
+                          summaryAbortRef.current = null;
+                          setSummaryStreaming(false);
+                          if (!summaryText) setSummaryExpanded(false);
+                        }}
+                      >
+                        <IconX size={13} />
+                      </button>
+                    ) : summaryText ? (
+                      <>
+                        <button
+                          type="button"
+                          className="ai-summary-inline-btn"
+                          aria-label="复制摘要"
+                          title="复制摘要"
+                          onClick={async () => {
+                            const ok = await copyText(summaryText);
+                            onToast(ok ? '已复制摘要' : '复制失败，请手动长按复制');
+                          }}
+                        >
+                          <IconCopy size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="ai-summary-inline-btn"
+                          aria-label="重新生成摘要"
+                          title="重新生成摘要"
+                          onClick={() => void runSummary(true)}
+                        >
+                          <IconRefresh size={13} />
+                        </button>
+                      </>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="ai-summary-inline-btn is-muted"
+                      aria-label="收起摘要"
+                      title="收起摘要"
+                      onClick={() => setSummaryExpanded(false)}
+                    >
+                      <IconChevronUp size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                {summaryError && (
+                  <div className="ai-summary-error">
+                    <span>{summaryError}</span>
+                    {!summaryStreaming && (
+                      <div className="ai-summary-error-actions">
+                        {summaryError.includes('尚未配置') && onOpenAiSettings && (
+                          <button
+                            type="button"
+                            className="bento-pill-btn is-purple"
+                            onClick={() => onOpenAiSettings()}
+                          >
+                            前往配置 AI
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="bento-pill-btn"
+                          onClick={() => void runSummary(true)}
+                        >
+                          重试
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {summaryStreaming && !summaryText && !summaryError && (
+                  <div className="ai-summary-inline-placeholder">
+                    <span>正在生成摘要…</span>
+                    <span className="ai-cursor" aria-hidden="true" />
+                  </div>
+                )}
+
+                {summaryText && (
+                  <div className="ai-summary-inline-content">
+                    <SummaryMarkdown text={summaryText} />
+                    {summaryStreaming && <span className="ai-cursor" aria-hidden="true" />}
+                  </div>
+                )}
+              </section>
             )}
 
             <div
@@ -1187,133 +1302,6 @@ export function ArticleSheet({
                     </div>
                   )}
                 </div>
-              </div>
-
-              {/* Row 3: Full-width expandable AI Summary tile */}
-              <div className={`bento-summary-tile${summaryHighlighted ? ' is-purple' : ''}`}>
-                {!summaryExpanded ? (
-                  <div className="bento-summary-row">
-                    <div className="bento-summary-head-left">
-                      <IconSparkles size={16} />
-                      <div style={{ minWidth: 0 }}>
-                        <div className="bento-summary-title">AI 总结</div>
-                        <div className="bento-summary-sub">
-                          {summaryStreaming
-                            ? '流式生成中…'
-                            : summaryText
-                              ? '已生成，点击展开'
-                              : '生成结构化中文要点'}
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="bento-pill-btn is-purple"
-                      onClick={() => {
-                        setSummaryExpanded(true);
-                        if (!summaryText && !summaryStreaming) {
-                          void runSummary(false);
-                        }
-                      }}
-                    >
-                      {summaryText || summaryStreaming ? '展开' : '生成总结'}
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="bento-summary-row">
-                      <div className="bento-summary-head-left">
-                        <IconSparkles size={15} />
-                        <span className="bento-summary-title">AI 总结</span>
-                        {summaryStreaming && <span className="label-pill is-purple">生成中</span>}
-                        {!summaryStreaming && summary?.model && (
-                          <span className="label-pill is-purple">{summary.model}</span>
-                        )}
-                      </div>
-                      <div className="bento-summary-actions">
-                        {summaryStreaming ? (
-                          <button
-                            type="button"
-                            className="bento-icon-btn is-danger"
-                            aria-label="停止生成"
-                            title="停止生成"
-                            onClick={() => {
-                              summaryAbortRef.current?.abort();
-                              summaryAbortRef.current = null;
-                              setSummaryStreaming(false);
-                            }}
-                          >
-                            <IconX size={14} />
-                          </button>
-                        ) : summaryText ? (
-                          <>
-                            <button
-                              type="button"
-                              className="bento-icon-btn"
-                              aria-label="复制总结"
-                              title="复制总结"
-                              onClick={async () => {
-                                const ok = await copyText(summaryText);
-                                onToast(ok ? '已复制总结' : '复制失败，请手动长按复制');
-                              }}
-                            >
-                              <IconCopy size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              className="bento-icon-btn"
-                              aria-label="重新生成总结"
-                              title="重新生成总结"
-                              onClick={() => void runSummary(true)}
-                            >
-                              <IconRefresh size={13} />
-                            </button>
-                          </>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="bento-icon-btn is-muted"
-                          aria-label="收起总结"
-                          title="收起总结"
-                          onClick={() => setSummaryExpanded(false)}
-                        >
-                          <IconChevronUp size={14} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {summaryError && (
-                      <div className="ai-summary-error" style={{ marginTop: 0 }}>
-                        <span>{summaryError}</span>
-                      </div>
-                    )}
-                    {!summaryStreaming && summaryError && (
-                      <div className="bento-summary-actions">
-                        {summaryError.includes('尚未配置') && onOpenAiSettings && (
-                          <button
-                            type="button"
-                            className="bento-pill-btn is-purple"
-                            onClick={() => {
-                              setHubSheetOpen(false);
-                              onOpenAiSettings();
-                            }}
-                          >
-                            前往配置 AI
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="bento-pill-btn"
-                          onClick={() => void runSummary(true)}
-                        >
-                          重试
-                        </button>
-                      </div>
-                    )}
-                    {summaryText && <SummaryMarkdown text={summaryText} />}
-                    {summaryStreaming && summaryText && <span className="ai-cursor" aria-hidden="true" />}
-                  </>
-                )}
               </div>
             </div>
           </div>

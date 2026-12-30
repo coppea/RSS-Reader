@@ -42,8 +42,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,11 +69,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.coppea.rssreader.core.theme.AppTone
@@ -85,7 +80,6 @@ import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
-import cn.coppea.rssreader.core.ui.MochiPill
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import kotlinx.collections.immutable.persistentListOf
@@ -128,6 +122,7 @@ private class RssWebBridge(
     private val onPullOpenHapticCb: () -> Unit,
     private val onPullOpenOriginalCb: () -> Unit,
     private val onRetryExtractCb: () -> Unit,
+    private val onSummaryActionCb: (action: String) -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -170,6 +165,11 @@ private class RssWebBridge(
     fun onRetryExtract() {
         mainHandler.post { onRetryExtractCb() }
     }
+
+    @JavascriptInterface
+    fun onSummaryAction(action: String) {
+        mainHandler.post { onSummaryActionCb(action) }
+    }
 }
 
 private fun attachRssBridge(webView: WebView, bridge: RssWebBridge) {
@@ -198,7 +198,6 @@ fun ArticleScreen(
     val orange = appTone(AppTone.Orange)
     val amber = appTone(AppTone.Amber)
     val blue = appTone(AppTone.Blue)
-    val purple = appTone(AppTone.Purple)
     val green = appTone(AppTone.Green)
     val jsonCodec = remember { Json { ignoreUnknownKeys = true } }
 
@@ -233,10 +232,10 @@ fun ArticleScreen(
     // AI Summary & Bilingual Translation state
     var summaryText by remember(activeEntryId, mode) { mutableStateOf("") }
     var summaryModel by remember(activeEntryId, mode) { mutableStateOf("") }
-    var summaryCached by remember(activeEntryId, mode) { mutableStateOf(false) }
     var summaryLoading by remember(activeEntryId, mode) { mutableStateOf(false) }
     var summaryError by remember(activeEntryId, mode) { mutableStateOf<String?>(null) }
     var summaryJob by remember { mutableStateOf<Job?>(null) }
+    var summaryRunToken by remember { mutableIntStateOf(0) }
 
     var translateMode by remember(activeEntryId, mode) { mutableStateOf(AiTranslateMode.ORIGINAL) }
     var translatedTitle by remember(activeEntryId, mode) { mutableStateOf<String?>(null) }
@@ -294,39 +293,50 @@ fun ArticleScreen(
     fun startSummary(force: Boolean) {
         val d = detail ?: return
         summaryJob?.cancel()
+        val token = ++summaryRunToken
+        summaryExpanded = true
         summaryLoading = true
         summaryError = null
-        summaryCached = false
         if (force) summaryText = ""
         val buf = StringBuilder()
         summaryJob = scope.launch {
-            store.streamEntrySummary(
-                entryId = d.id,
-                sourceMode = sourceMode,
-                force = force,
-                onMeta = { meta ->
-                    scope.launch { summaryModel = meta.model }
-                },
-                onDelta = { delta ->
-                    val nextText = synchronized(buf) {
-                        buf.append(delta)
-                        buf.toString()
+            try {
+                store.streamEntrySummary(
+                    entryId = d.id,
+                    sourceMode = sourceMode,
+                    force = force,
+                    onMeta = { meta ->
+                        scope.launch {
+                            if (summaryRunToken == token) summaryModel = meta.model
+                        }
+                    },
+                    onDelta = { delta ->
+                        val nextText = synchronized(buf) {
+                            buf.append(delta)
+                            buf.toString()
+                        }
+                        scope.launch {
+                            if (summaryRunToken == token) summaryText = nextText
+                        }
+                    },
+                    onDone = { done ->
+                        scope.launch {
+                            if (summaryRunToken == token) {
+                                summaryText = done.markdown
+                                summaryModel = done.model
+                            }
+                        }
+                    },
+                ).onFailure { err ->
+                    if (err !is kotlinx.coroutines.CancellationException && summaryRunToken == token) {
+                        summaryError = err.message ?: "总结失败"
                     }
-                    scope.launch { summaryText = nextText }
-                },
-                onDone = { done ->
-                    scope.launch {
-                        summaryText = done.markdown
-                        summaryModel = done.model
-                        summaryCached = done.cached
-                    }
-                },
-            ).onFailure { err ->
-                if (err !is kotlinx.coroutines.CancellationException) {
-                    summaryError = err.message ?: "总结失败"
+                }
+            } finally {
+                if (summaryRunToken == token) {
+                    summaryLoading = false
                 }
             }
-            summaryLoading = false
         }
     }
 
@@ -428,7 +438,10 @@ fun ArticleScreen(
 
     // Cancel running streams when switching article or mode
     LaunchedEffect(activeEntryId, mode) {
+        summaryRunToken += 1
         summaryJob?.cancel()
+        summaryJob = null
+        summaryLoading = false
         translateJob?.cancel()
     }
 
@@ -485,8 +498,9 @@ fun ArticleScreen(
                 if (sum != null && sum.markdown.isNotBlank()) {
                     summaryText = sum.markdown
                     summaryModel = sum.model
-                    summaryCached = true
+                    summaryExpanded = true
                 } else if (!d.skipAi && d.autoSummary && !summaryLoading) {
+                    summaryExpanded = true
                     startSummary(force = false)
                 }
                 val tr = cache.translation
@@ -527,6 +541,16 @@ fun ArticleScreen(
         )
     }
     val latestStyleJs = rememberUpdatedState(styleUpdateJs)
+    val summaryUpdateJs = remember(summaryText, summaryModel, summaryLoading, summaryExpanded, summaryError) {
+        ArticleHtmlBuilder.buildSummaryUpdateJs(
+            text = summaryText,
+            model = summaryModel,
+            loading = summaryLoading,
+            expanded = summaryExpanded,
+            error = summaryError,
+        )
+    }
+    val latestSummaryJs = rememberUpdatedState(summaryUpdateJs)
     val onImageClickState = rememberUpdatedState<(String, Int) -> Unit> { urlsJson, idx ->
         val list = runCatching {
             Json.decodeFromString<List<String>>(urlsJson)
@@ -631,6 +655,42 @@ fun ArticleScreen(
         }
     }
 
+    val onSummaryActionState = rememberUpdatedState<(String) -> Unit> { action ->
+        when (action) {
+            "expand" -> {
+                summaryExpanded = true
+                if (summaryText.isBlank() && !summaryLoading) {
+                    startSummary(force = false)
+                }
+            }
+            "collapse" -> {
+                summaryExpanded = false
+            }
+            "stop" -> {
+                summaryRunToken += 1
+                summaryJob?.cancel()
+                summaryJob = null
+                summaryLoading = false
+                if (summaryText.isBlank()) {
+                    summaryExpanded = false
+                }
+            }
+            "copy" -> {
+                if (summaryText.isNotBlank()) {
+                    runCatching { clipboardHelper.copy("rss_summary", summaryText) }
+                        .onSuccess { toast.show("已复制摘要") }
+                        .onFailure { toast.show("复制失败") }
+                }
+            }
+            "retry" -> {
+                startSummary(force = true)
+            }
+            "settings" -> {
+                onOpenAiSettings()
+            }
+        }
+    }
+
     val bridge: RssWebBridge = remember {
         RssWebBridge(
             onImageClickCb = { urlsJson, idx -> onImageClickState.value(urlsJson, idx) },
@@ -641,6 +701,7 @@ fun ArticleScreen(
             onPullOpenHapticCb = { onPullOpenHapticState.value() },
             onPullOpenOriginalCb = { onPullOpenOriginalState.value() },
             onRetryExtractCb = { onRetryExtractState.value() },
+            onSummaryActionCb = { action -> onSummaryActionState.value(action) },
         )
     }
 
@@ -703,6 +764,10 @@ fun ArticleScreen(
         wv.evaluateJavascript(styleUpdateJs, null)
     }
 
+    LaunchedEffect(summaryUpdateJs) {
+        webViewRef.value?.evaluateJavascript(summaryUpdateJs, null)
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             webViewRef.value?.let { wv ->
@@ -761,6 +826,7 @@ fun ArticleScreen(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             view?.evaluateJavascript(latestStyleJs.value, null)
+                            view?.evaluateJavascript(latestSummaryJs.value, null)
                         }
 
                         override fun shouldOverrideUrlLoading(
@@ -858,7 +924,6 @@ fun ArticleScreen(
                     ) {
                         MochiBarIconButton(
                             onClick = {
-                                if (summaryLoading) summaryExpanded = true
                                 readerHubSheet.show()
                             },
                             modifier = Modifier.semantics { contentDescription = "文章菜单" },
@@ -866,7 +931,7 @@ fun ArticleScreen(
                             MochiLucideIcon(
                                 name = "ellipsis",
                                 size = 19.dp,
-                                tint = if (summaryLoading || translating) purple else cs.onSurface,
+                                tint = if (translating || translateMode != AiTranslateMode.ORIGINAL) blue else cs.onSurface,
                             )
                         }
                     }
@@ -1260,208 +1325,6 @@ fun ArticleScreen(
                         }
                     }
                 }
-
-                // Row 3: Full-width expandable AI Summary tile
-                val summaryHighlighted = !summaryExpanded && (summaryText.isNotBlank() || summaryLoading)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MochiRoundedRectangle(14.dp))
-                        .background(if (summaryHighlighted) softTint(purple) else cs.surface)
-                        .padding(12.dp),
-                ) {
-                    if (!summaryExpanded) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                MochiLucideIcon("sparkles", size = 16.dp, tint = purple)
-                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(
-                                        text = "AI 总结",
-                                        style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (summaryHighlighted) purple else cs.onSurface,
-                                    )
-                                    Text(
-                                        text = when {
-                                            summaryLoading -> "流式生成中…"
-                                            summaryText.isNotBlank() -> "已生成，点击展开"
-                                            else -> "生成结构化中文要点"
-                                        },
-                                        style = MochiTheme.textStyles.footnote,
-                                        color = cs.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                            MochiCompactSurface(
-                                shape = MochiCapsule,
-                                color = softTint(purple),
-                                contentColor = purple,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                onClick = {
-                                    summaryExpanded = true
-                                    if (summaryText.isBlank() && !summaryLoading) {
-                                        startSummary(force = false)
-                                    }
-                                },
-                            ) {
-                                Text(
-                                    text = if (summaryText.isNotBlank() || summaryLoading) "展开" else "生成总结",
-                                    style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
-                                    color = purple,
-                                )
-                            }
-                        }
-                    } else {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    MochiLucideIcon("sparkles", size = 15.dp, tint = purple)
-                                    Text(
-                                        text = "AI 总结",
-                                        style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.SemiBold),
-                                        color = cs.onSurface,
-                                    )
-                                    if (summaryLoading) {
-                                        MochiActivityIndicator(size = 14.dp, color = purple)
-                                    } else if (summaryModel.isNotBlank()) {
-                                        MochiPill(text = summaryModel, tint = purple, maxWidth = 130.dp)
-                                    }
-                                }
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (summaryLoading) {
-                                        MochiCompactSurface(
-                                            shape = MochiCapsule,
-                                            color = softNeutralTint(),
-                                            contentColor = cs.error,
-                                            onClick = {
-                                                summaryJob?.cancel()
-                                                summaryJob = null
-                                                summaryLoading = false
-                                            },
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .semantics { contentDescription = "停止生成" },
-                                        ) {
-                                            MochiLucideIcon("x", size = 14.dp, tint = cs.error)
-                                        }
-                                    } else if (summaryText.isNotBlank()) {
-                                        MochiCompactSurface(
-                                            shape = MochiCapsule,
-                                            color = softNeutralTint(),
-                                            contentColor = cs.onSurface,
-                                            onClick = {
-                                                clipboardHelper.copy("rss_summary", summaryText)
-                                                toast.show("已复制总结")
-                                            },
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .semantics { contentDescription = "复制总结" },
-                                        ) {
-                                            SafeLucideIcon("copy", "layers", size = 14.dp, tint = cs.onSurface)
-                                        }
-                                        MochiCompactSurface(
-                                            shape = MochiCapsule,
-                                            color = softNeutralTint(),
-                                            contentColor = cs.onSurface,
-                                            onClick = { startSummary(force = true) },
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .semantics { contentDescription = "重新生成总结" },
-                                        ) {
-                                            SafeLucideIcon("refresh-cw", "sparkles", size = 14.dp, tint = cs.onSurface)
-                                        }
-                                    }
-                                    MochiCompactSurface(
-                                        shape = MochiCapsule,
-                                        color = softNeutralTint(),
-                                        contentColor = cs.onSurfaceVariant,
-                                        onClick = { summaryExpanded = false },
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .semantics { contentDescription = "收起总结" },
-                                    ) {
-                                        SafeLucideIcon("chevron-up", "chevron-down", size = 14.dp, tint = cs.onSurfaceVariant)
-                                    }
-                                }
-                            }
-
-                            if (!summaryError.isNullOrBlank()) {
-                                Text(
-                                    text = summaryError.orEmpty(),
-                                    style = MochiTheme.textStyles.footnote,
-                                    color = cs.error,
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (!summaryLoading && summaryError!!.contains("尚未配置")) {
-                                        MochiCompactSurface(
-                                            shape = MochiCapsule,
-                                            color = softTint(purple),
-                                            contentColor = purple,
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            onClick = {
-                                                readerHubSheet.hide()
-                                                onOpenAiSettings()
-                                            },
-                                        ) {
-                                            Text(
-                                                text = "前往配置 AI",
-                                                style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
-                                                color = purple,
-                                            )
-                                        }
-                                    }
-                                    if (!summaryLoading) {
-                                        MochiCompactSurface(
-                                            shape = MochiCapsule,
-                                            color = softNeutralTint(),
-                                            contentColor = cs.onSurface,
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            onClick = { startSummary(force = true) },
-                                        ) {
-                                            Text(
-                                                text = "重试",
-                                                style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
-                                                color = cs.onSurface,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (summaryText.isNotBlank()) {
-                                SelectionContainer {
-                                    SummaryMarkdownText(markdown = summaryText)
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -1553,67 +1416,6 @@ private fun ReaderQuickActionTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-    }
-}
-
-@Composable
-private fun SummaryMarkdownText(markdown: String) {
-    val cs = MochiTheme.colorScheme
-    val bodyStyle = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Normal)
-    val headingStyle = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.SemiBold)
-    val lines = remember(markdown) { markdown.lines() }
-    val headingRegex = remember { Regex("^#{1,6}\\s+") }
-    val bulletRegex = remember { Regex("^[-*•]\\s+") }
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        lines.forEach { rawLine ->
-            val line = rawLine.trim()
-            if (line.isEmpty()) return@forEach
-            when {
-                headingRegex.containsMatchIn(line) -> {
-                    BasicText(
-                        text = buildBoldAnnotated(line.replaceFirst(headingRegex, "")),
-                        style = headingStyle.copy(color = cs.onSurface),
-                    )
-                }
-                bulletRegex.containsMatchIn(line) -> {
-                    BasicText(
-                        text = buildBoldAnnotated("• ${line.replaceFirst(bulletRegex, "")}"),
-                        style = bodyStyle.copy(color = cs.onSurface),
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                }
-                else -> {
-                    BasicText(
-                        text = buildBoldAnnotated(line),
-                        style = bodyStyle.copy(color = cs.onSurface),
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun buildBoldAnnotated(text: String) = buildAnnotatedString {
-    var idx = 0
-    while (idx < text.length) {
-        val start = text.indexOf("**", idx)
-        if (start == -1) {
-            append(text.substring(idx))
-            break
-        }
-        val end = text.indexOf("**", start + 2)
-        if (end == -1) {
-            append(text.substring(idx))
-            break
-        }
-        if (start > idx) {
-            append(text.substring(idx, start))
-        }
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-            append(text.substring(start + 2, end))
-        }
-        idx = end + 2
     }
 }
 

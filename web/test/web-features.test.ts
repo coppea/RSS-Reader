@@ -3,6 +3,7 @@ import { READ_LATER_FEED_URL } from '@rss-reader/shared';
 import { parseHTML } from 'linkedom';
 import { api, clearEntryCache, getCachedEntry, patchCachedEntry, setCachedEntry } from '../src/api.js';
 import { copyText, openExternalUrl, shareOrCopy } from '../src/clipboard.js';
+import { parseSummaryBlocks, resolveSummaryCacheDecision } from '../src/summary.js';
 import { mountVideoPlayer, parseVideoUrl, transformArticleVideos } from '../src/video.js';
 import {
   annotateTranslatableHtml,
@@ -522,5 +523,69 @@ describe('single-pass article html prep, incremental translation, and entry LRU 
     expect(getCachedEntry(2)?.read).toBe(true);
     expect(getCachedEntry(2)?.starred).toBe(true);
     clearEntryCache();
+  });
+});
+
+describe('inline AI summary helpers', () => {
+  it('parses markdown headings, bullet lists, paragraphs, and blank lines', () => {
+    const blocks = parseSummaryBlocks([
+      '## 核心观点',
+      '',
+      '- 第一条 **加粗**',
+      '* 第二条',
+      '• 第三条',
+      '',
+      '总结段落。',
+      '- 末尾列表'
+    ].join('\n'));
+
+    expect(blocks).toEqual([
+      { type: 'heading', text: '核心观点' },
+      { type: 'list', items: ['第一条 **加粗**', '第二条', '第三条'] },
+      { type: 'para', text: '总结段落。' },
+      { type: 'list', items: ['末尾列表'] }
+    ]);
+  });
+
+  it('auto-expands cached or autoSummary entries and stays collapsed otherwise', () => {
+    expect(
+      resolveSummaryCacheDecision({
+        cachedMarkdown: '- 要点一',
+        autoSummary: false,
+        skipAi: true
+      })
+    ).toEqual({ mode: 'cached', shouldExpand: true });
+
+    expect(
+      resolveSummaryCacheDecision({
+        cachedMarkdown: '   \n  ',
+        autoSummary: false,
+        skipAi: false
+      })
+    ).toEqual({ mode: 'idle', shouldExpand: false });
+
+    expect(
+      resolveSummaryCacheDecision({
+        cachedMarkdown: null,
+        autoSummary: true,
+        skipAi: false
+      })
+    ).toEqual({ mode: 'auto', shouldExpand: true });
+
+    expect(
+      resolveSummaryCacheDecision({
+        cachedMarkdown: null,
+        autoSummary: true,
+        skipAi: true
+      })
+    ).toEqual({ mode: 'idle', shouldExpand: false });
+
+    expect(
+      resolveSummaryCacheDecision({
+        cachedMarkdown: null,
+        autoSummary: false,
+        skipAi: false
+      })
+    ).toEqual({ mode: 'idle', shouldExpand: false });
   });
 });

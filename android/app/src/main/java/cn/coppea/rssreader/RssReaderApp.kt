@@ -25,6 +25,7 @@ import cn.coppea.rssreader.feature.rss.ServerSettingsScreen
 import cn.coppea.rssreader.feature.rss.SettingsScreen
 import cn.coppea.rssreader.feature.rss.ShareIntakeSheet
 import cn.coppea.rssreader.feature.rss.TimelineScreen
+import cn.coppea.rssreader.feature.rss.UpdateSettingsScreen
 import kotlinx.collections.immutable.persistentListOf
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.MochiToastHost
@@ -66,6 +67,7 @@ fun RssReaderApp(container: AppContainer) {
                 is AppRoute.ServerSettings -> "服务器与连接"
                 is AppRoute.ReadingSettings -> "阅读与交互"
                 is AppRoute.DataSettings -> "数据与存储"
+                is AppRoute.UpdateSettings -> "版本与更新"
                 is AppRoute.AiSettings -> "AI 总结与翻译"
                 is AppRoute.Rules -> "内容规则"
                 is AppRoute.RuleEditor -> if (decoded.ruleId == null) "新建规则" else "编辑规则"
@@ -183,6 +185,7 @@ fun RssReaderApp(container: AppContainer) {
                                 onOpenAiSettings = { nav.push(AppRoute.AiSettings) },
                                 onOpenRules = { nav.push(AppRoute.Rules) },
                                 onOpenDataSettings = { nav.push(AppRoute.DataSettings) },
+                                onOpenUpdateSettings = { nav.push(AppRoute.UpdateSettings) },
                             )
                         }
                     }
@@ -241,6 +244,15 @@ fun RssReaderApp(container: AppContainer) {
                 entry<AppRoute.DataSettings> {
                     DataSettingsScreen(
                         store = container.rssStore,
+                        toast = toast,
+                        backTitle = backTitle,
+                    )
+                }
+
+                entry<AppRoute.UpdateSettings> {
+                    UpdateSettingsScreen(
+                        store = container.rssStore,
+                        updater = container.appUpdater,
                         toast = toast,
                         backTitle = backTitle,
                     )

@@ -14,7 +14,6 @@ import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.feature.update.AppUpdater
-import cn.coppea.rssreader.feature.update.UpdateResult
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.icons.MochiLucideIcon
@@ -34,10 +33,10 @@ fun SettingsScreen(
     onOpenAiSettings: () -> Unit,
     onOpenRules: () -> Unit,
     onOpenDataSettings: () -> Unit,
+    onOpenUpdateSettings: () -> Unit,
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
-    var checkingUpdate by remember { mutableStateOf(false) }
     var refreshingSummary by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.config.isReady) {
@@ -204,45 +203,16 @@ fun SettingsScreen(
         MochiListSection(header = "关于") {
             MochiListRow(
                 title = "版本与更新",
-                value = if (checkingUpdate) "检查中…" else updater.localTag,
-                loading = checkingUpdate,
-                chevron = !checkingUpdate,
+                subtitle = "线路：${AppUpdater.displayLabelFor(state.prefs.updateProxyPreset, state.prefs.updateProxyCustomUrl)}",
+                value = updater.localTag,
+                chevron = true,
                 leadingStyle = MochiListLeadingStyle.Tile,
                 leading = {
                     MochiListIconTile(containerColor = slate) {
                         MochiLucideIcon("info", size = 16.dp)
                     }
                 },
-                onClick = if (!checkingUpdate) {
-                    {
-                        checkingUpdate = true
-                        scope.launch {
-                            try {
-                                updater.checkAndDownload()
-                                    .onSuccess { result ->
-                                        when (result) {
-                                            is UpdateResult.Downloading ->
-                                                toast.show(
-                                                    "发现新版本 ${result.tag}，已交由系统下载",
-                                                    subtitle = "完成后点通知安装",
-                                                )
-                                            UpdateResult.Latest ->
-                                                toast.show("已是最新版 ${updater.localTag}")
-                                            is UpdateResult.Dev ->
-                                                toast.show("当前为测试版，远端最新 ${result.remoteTag}")
-                                        }
-                                    }
-                                    .onFailure { err ->
-                                        toast.show("检查更新失败", subtitle = err.message)
-                                    }
-                            } finally {
-                                checkingUpdate = false
-                            }
-                        }
-                    }
-                } else {
-                    null
-                },
+                onClick = onOpenUpdateSettings,
             )
         }
     }

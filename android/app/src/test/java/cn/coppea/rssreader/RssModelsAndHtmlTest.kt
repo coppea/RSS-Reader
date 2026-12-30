@@ -156,6 +156,12 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("bridge.onPullOpenOriginal"))
         assertTrue(html.contains("warn-retry-btn"))
         assertTrue(html.contains("bridge.onRetryExtract"))
+        assertTrue(html.contains("id=\"ai-summary-inline\""))
+        assertTrue(html.indexOf("id=\"ai-summary-inline\"") < html.indexOf("id=\"content\""))
+        assertTrue(html.contains("window.__applySummaryState"))
+        assertTrue(html.contains("bridge.onSummaryAction"))
+        assertTrue(html.contains("--ai-bg:"))
+        assertTrue(html.contains("--ai-accent:"))
         assertTrue(!html.contains("弹窗播放"))
 
         val customInsetHtml = ArticleHtmlBuilder.buildDocument(
@@ -191,6 +197,8 @@ class RssModelsAndHtmlTest {
         assertTrue(styleJs.contains("r.setProperty('--status-fade-start','rgba(255,255,255,0.88)');"))
         assertTrue(styleJs.contains("r.setProperty('--status-fade-mid','rgba(255,255,255,0.42)');"))
         assertTrue(styleJs.contains("r.setProperty('--status-fade-end','rgba(255,255,255,0)');"))
+        assertTrue(styleJs.contains("r.setProperty('--ai-bg','#F6F6F9');"))
+        assertTrue(styleJs.contains("r.setProperty('--ai-accent','#AF52DE');"))
 
         assertEquals(112, ArticleHtmlBuilder.resolveTopInsetDp(44f, 0f))
         assertEquals(116, ArticleHtmlBuilder.resolveTopInsetDp(48f, 60f))
@@ -222,5 +230,31 @@ class RssModelsAndHtmlTest {
         // Legacy iframe default (2) is ignored and falls back to normal resolution
         assertEquals(0, resolveInitialArticleMode(extracted, feedFetchFulltext = false, feedDefaultMode = 2))
         assertEquals(1, resolveInitialArticleMode(extracted, feedFetchFulltext = true, feedDefaultMode = 2))
+    }
+
+    @Test
+    fun buildsEscapedSummaryUpdateJs() {
+        val js = ArticleHtmlBuilder.buildSummaryUpdateJs(
+            text = "Line 1\n\"quoted\" \\ <script>alert(1)</script>\u2028end",
+            model = "gpt-4o-mini",
+            loading = false,
+            expanded = true,
+            error = null,
+        )
+        assertTrue(js.startsWith("window.__applySummaryState && window.__applySummaryState({"))
+        assertTrue(js.contains("text:\"Line 1\\n\\\"quoted\\\" \\\\ \\u003Cscript\\u003Ealert(1)\\u003C/script\\u003E\\u2028end\""))
+        assertTrue(js.contains("model:\"gpt-4o-mini\""))
+        assertTrue(js.contains("loading:false"))
+        assertTrue(js.contains("expanded:true"))
+        assertTrue(js.contains("error:null"))
+
+        val errJs = ArticleHtmlBuilder.buildSummaryUpdateJs(
+            text = "",
+            model = "",
+            loading = false,
+            expanded = true,
+            error = "尚未配置 \"AI\"",
+        )
+        assertTrue(errJs.contains("error:\"尚未配置 \\\"AI\\\"\""))
     }
 }
