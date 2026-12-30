@@ -219,6 +219,11 @@ fun RssReaderApp(container: AppContainer) {
                         toast = toast,
                         backTitle = backTitle,
                         onOpenAiSettings = { nav.push(AppRoute.AiSettings) },
+                        onOpenFeed = { scopedRoute -> nav.push(scopedRoute) },
+                        onCreateRuleForFeed = { feedId ->
+                            nav.push(AppRoute.RuleEditor(presetFeedId = feedId))
+                        },
+                        onFeedDeleted = { nav.pop() },
                         onRegisterVolumeScroll = { handler ->
                             container.volumeScrollHandler = handler
                         },

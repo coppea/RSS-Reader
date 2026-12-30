@@ -35,6 +35,9 @@ const RulesSheet = lazy(() =>
 const AiSettingsSheet = lazy(() =>
   import('./components/AiSettingsSheet').then((m) => ({ default: m.AiSettingsSheet }))
 );
+const FeedEditorModal = lazy(() =>
+  import('./components/FeedEditorModal').then((m) => ({ default: m.FeedEditorModal }))
+);
 import {
   IconBack,
   IconCheckCheck,
@@ -86,6 +89,7 @@ export default function App() {
 
   const [prefs, setPrefs] = useState<ReaderPrefs>(() => loadReaderPrefs());
   const [openArticleId, setOpenArticleId] = useState<number | null>(null);
+  const [editingFeedFromArticle, setEditingFeedFromArticle] = useState<Feed | null>(null);
   const [defaultTranslateDisplay, setDefaultTranslateDisplay] = useState<'bilingual' | 'translated'>('bilingual');
   const [translateProvider, setTranslateProvider] = useState<AiTranslateProvider | null>(null);
   const [retentionDays, setRetentionDays] = useState<number | null>(null);
@@ -1038,7 +1042,39 @@ export default function App() {
             onNavigateEntry={handleNavigateArticle}
             onBack={handleCloseOverlay}
             onOpenAiSettings={() => handleOpenSheet('ai')}
+            onOpenFeed={(feed) =>
+              handleOpenScoped({
+                feedId: feed.id,
+                group: null,
+                title: feed.title
+              })
+            }
+            onEditFeed={(feed) => setEditingFeedFromArticle(feed)}
             onStateChange={handleEntryStateChange}
+            onToast={showToast}
+          />
+        )}
+
+        {editingFeedFromArticle !== null && (
+          <FeedEditorModal
+            open
+            editingFeed={editingFeedFromArticle}
+            onClose={() => setEditingFeedFromArticle(null)}
+            onSaved={async () => {
+              await loadFeeds();
+              if (isTimelineView) {
+                await loadTimeline({ reset: true, silent: true });
+              } else {
+                timelineDirtyRef.current = true;
+              }
+            }}
+            onDeleted={(deletedFeedId) => {
+              setEditingFeedFromArticle(null);
+              setOpenArticleId(null);
+              if (scopedView?.feedId === deletedFeedId) {
+                setScopedView(null);
+              }
+            }}
             onToast={showToast}
           />
         )}

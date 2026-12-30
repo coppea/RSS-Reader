@@ -570,3 +570,13 @@ fun resolveInitialArticleMode(
     if (feedFetchFulltext && entry.extractionStatus == "ok" && !entry.extractedHtml.isNullOrBlank()) return 1
     return 0
 }
+
+fun canEditArticleFeed(feed: FeedDto?): Boolean =
+    feed != null && feed.url != READ_LATER_FEED_URL
+
+fun formatFindMatchCounter(activeMatchOrdinal: Int, totalMatches: Int): String =
+    if (totalMatches <= 0) {
+        "0/0"
+    } else {
+        "${(activeMatchOrdinal + 1).coerceIn(1, totalMatches)}/$totalMatches"
+    }

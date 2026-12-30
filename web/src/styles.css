@@ -789,7 +789,7 @@ body.sheet-open {
   color: var(--text-muted);
 }
 
-/* V4 3-row Bento tile reader sheet */
+/* Plan A full-width reader control center sheet */
 .reader-bento-sheet {
   padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
 }
@@ -798,19 +798,57 @@ body.sheet-open {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px 6px;
+  gap: 10px;
+  padding: 12px 14px 6px;
+}
+
+.bento-source-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 4px 6px 4px 2px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 10px;
+  color: var(--text);
+}
+
+.bento-source-btn:disabled {
+  cursor: default;
+}
+
+.bento-source-btn:not(:disabled):active {
+  background: var(--surface-2);
+}
+
+.bento-source-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .bento-sheet-title-group {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-direction: column;
+  gap: 1px;
   min-width: 0;
+  flex: 1;
 }
 
 .bento-sheet-feed {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text);
   overflow: hidden;
@@ -819,11 +857,23 @@ body.sheet-open {
 }
 
 .bento-sheet-host {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.bento-source-chevron {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.bento-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .bento-sheet-body {
@@ -836,7 +886,7 @@ body.sheet-open {
 
 .bento-actions-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -846,7 +896,7 @@ body.sheet-open {
   border-radius: 14px;
   background: var(--surface);
   color: var(--text);
-  padding: 11px 6px;
+  padding: 12px 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -859,7 +909,12 @@ body.sheet-open {
   transition: transform 0.1s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
-.bento-tile:active {
+.bento-tile:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.bento-tile:not(:disabled):active {
   transform: scale(0.96);
 }
 
@@ -873,19 +928,19 @@ body.sheet-open {
   color: var(--accent);
 }
 
-.bento-modes-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+.bento-modes-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .bento-mode-tile {
   border-radius: 14px;
   background: var(--surface);
-  padding: 10px;
+  padding: 11px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
@@ -901,21 +956,38 @@ body.sheet-open {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   min-height: 26px;
+}
+
+.bento-tile-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .bento-tile-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  gap: 6px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text);
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.bento-tile-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--tone-blue);
+  background: rgba(10, 132, 255, 0.14);
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
 }
 
 .bento-tile-label.is-orange svg {
@@ -936,14 +1008,18 @@ body.sheet-open {
   appearance: none;
   border: 0;
   border-radius: 999px;
-  padding: 4px 7px;
+  padding: 4px 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
   background: var(--surface-2);
   color: var(--text-muted);
   cursor: pointer;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .bento-pin-btn.is-active {
@@ -955,8 +1031,8 @@ body.sheet-open {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  padding: 2px;
-  border-radius: 9px;
+  padding: 3px;
+  border-radius: 10px;
   background: rgba(118, 118, 128, 0.14);
   gap: 2px;
 }
@@ -967,9 +1043,9 @@ body.sheet-open {
   border-radius: 7px;
   background: transparent;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  padding: 5px 2px;
+  padding: 6px 4px;
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -995,12 +1071,6 @@ body.sheet-open {
   opacity: 0.5;
 }
 
-.bento-tile-sub {
-  font-size: 11px;
-  color: var(--tone-blue);
-  line-height: 1.3;
-}
-
 .bento-icon-btn {
   appearance: none;
   border: 0;
@@ -1014,6 +1084,11 @@ body.sheet-open {
   color: var(--text);
   cursor: pointer;
   padding: 0;
+}
+
+.bento-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .bento-icon-btn.is-danger {
@@ -1030,8 +1105,165 @@ body.sheet-open {
 }
 
 .bento-icon-btn.is-tiny {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
+}
+
+.bento-list-row {
+  appearance: none;
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 11px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+}
+
+.bento-list-row:active {
+  background: var(--surface-2);
+}
+
+.bento-list-row-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bento-list-row-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--tone-blue-soft);
+  color: var(--tone-blue);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bento-list-row-chevron {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+/* Article floating Find-in-Page bar */
+.article-find-bar {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 12px;
+  right: 12px;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: var(--reader-pill-bg);
+  border: 1px solid var(--reader-pill-border);
+  box-shadow: var(--reader-pill-shadow);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.article-find-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding-left: 6px;
+}
+
+.article-find-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.article-find-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  padding: 4px 0;
+}
+
+.article-find-input::placeholder {
+  color: var(--text-muted);
+}
+
+.article-find-count {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.article-find-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.article-find-btn:active {
+  background: var(--surface-2);
+}
+
+.article-find-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+mark.article-find-mark {
+  background: rgba(255, 204, 0, 0.38);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+mark.article-find-mark.is-active {
+  background: rgba(230, 119, 0, 0.88);
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] mark.article-find-mark {
+  background: rgba(255, 214, 10, 0.28);
+}
+
+:root[data-theme="dark"] mark.article-find-mark.is-active {
+  background: rgba(255, 159, 10, 0.9);
+  color: #000000;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) mark.article-find-mark {
+    background: rgba(255, 214, 10, 0.28);
+  }
+
+  :root:not([data-theme="light"]) mark.article-find-mark.is-active {
+    background: rgba(255, 159, 10, 0.9);
+    color: #000000;
+  }
 }
 
 .bento-pill-btn {

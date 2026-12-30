@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type {
-  AiSummaryPayload,
-  AiTranslateDisplay,
-  AiTranslateMode,
-  AiTranslationPayload,
-  EntryDetail,
-  Feed
+import {
+  READ_LATER_FEED_URL,
+  type AiSummaryPayload,
+  type AiTranslateDisplay,
+  type AiTranslateMode,
+  type AiTranslationPayload,
+  type EntryDetail,
+  type Feed
 } from '@rss-reader/shared';
 import {
   api,
@@ -23,6 +24,11 @@ import {
   saveFeedViewMode
 } from '../prefs';
 import {
+  clearArticleHighlights,
+  highlightArticleMatches,
+  setActiveMatch
+} from '../findInPage';
+import {
   applySingleTranslationToContainer,
   applyTranslationsToContainer,
   prepareArticleHtml
@@ -32,7 +38,6 @@ import { parseSummaryBlocks, resolveSummaryCacheDecision } from '../summary';
 import {
   IconArrowUp,
   IconBack,
-  IconCheckCheck,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
@@ -41,10 +46,12 @@ import {
   IconFileText,
   IconGlobe,
   IconLayers,
-  IconLink,
   IconMore,
   IconPin,
   IconRefresh,
+  IconRss,
+  IconSearch,
+  IconSettings,
   IconShare,
   IconSparkles,
   IconStar,
@@ -66,6 +73,8 @@ interface ArticleSheetProps {
   onNavigateEntry: (id: number) => void;
   onBack: () => void;
   onOpenAiSettings?: () => void;
+  onOpenFeed?: (feed: Feed) => void;
+  onEditFeed?: (feed: Feed) => void;
   onStateChange: (id: number, patch: { read?: boolean; starred?: boolean }, feedId?: number) => void;
   onToast: (msg: string) => void;
 }
@@ -129,6 +138,8 @@ export function ArticleSheet({
   onNavigateEntry,
   onBack,
   onOpenAiSettings,
+  onOpenFeed,
+  onEditFeed,
   onStateChange,
   onToast
 }: ArticleSheetProps) {
@@ -144,6 +155,14 @@ export function ArticleSheet({
   } | null>(null);
   const [hubSheetOpen, setHubSheetOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Find in page state
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findMatchCount, setFindMatchCount] = useState(0);
+  const [findActiveIdx, setFindActiveIdx] = useState(-1);
+  const findMarksRef = useRef<HTMLElement[]>([]);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
 
   // M3: AI Summary state
   const [summary, setSummary] = useState<AiSummaryPayload | null>(null);
@@ -214,8 +233,31 @@ export function ArticleSheet({
     trBlocksRef.current = {};
     setLightbox(null);
     setHubSheetOpen(false);
+    setFindOpen(false);
+    setFindQuery('');
+    setFindMatchCount(0);
+    setFindActiveIdx(-1);
+    findMarksRef.current = [];
+    if (contentRef.current) clearArticleHighlights(contentRef.current);
     autoTriggeredRef.current = '';
   }, [entryId, open, viewMode, abortAiRequests]);
+
+  // Clear find highlights when translation mode changes or find bar closes
+  useEffect(() => {
+    if (findOpen) return;
+    findMarksRef.current = [];
+    setFindMatchCount(0);
+    setFindActiveIdx(-1);
+    if (contentRef.current) clearArticleHighlights(contentRef.current);
+  }, [findOpen]);
+
+  useEffect(() => {
+    if (!findOpen) return;
+    const t = window.setTimeout(() => {
+      findInputRef.current?.focus();
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [findOpen]);
 
   useEffect(() => {
     return () => abortAiRequests();
@@ -604,8 +646,40 @@ export function ArticleSheet({
 
   // Apply bilingual / translated DOM overlay whenever HTML, translation blocks, or mode changes
   useEffect(() => {
-    applyTranslationsToContainer(contentRef.current, trBlocks, trMode);
+    const container = contentRef.current;
+    if (container) clearArticleHighlights(container);
+    findMarksRef.current = [];
+    applyTranslationsToContainer(container, trBlocks, trMode);
   }, [renderedHtml, trBlocks, trMode]);
+
+  // Highlight find-in-page matches after content / translation updates
+  useEffect(() => {
+    const container = contentRef.current;
+    if (!findOpen || !container) return;
+    const marks = highlightArticleMatches(container, findQuery);
+    findMarksRef.current = marks;
+    setFindMatchCount(marks.length);
+    if (marks.length > 0) {
+      setFindActiveIdx(setActiveMatch(marks, 0));
+    } else {
+      setFindActiveIdx(-1);
+    }
+  }, [findOpen, findQuery, renderedHtml, trBlocks, trMode]);
+
+  const stepFindMatch = useCallback((delta: number) => {
+    const marks = findMarksRef.current;
+    if (marks.length === 0) return;
+    setFindActiveIdx((prev) => setActiveMatch(marks, prev < 0 ? 0 : prev + delta));
+  }, []);
+
+  const closeFindBar = useCallback(() => {
+    setFindOpen(false);
+    setFindQuery('');
+    setFindMatchCount(0);
+    setFindActiveIdx(-1);
+    findMarksRef.current = [];
+    if (contentRef.current) clearArticleHighlights(contentRef.current);
+  }, []);
 
   async function triggerExtraction(force: boolean) {
     if (!detail || extracting) return;
@@ -648,7 +722,9 @@ export function ArticleSheet({
   const handleOpenOriginal = useCallback(() => {
     if (!detail?.url) return;
     if (!openExternalUrl(detail.url)) {
-      onToast('浏览器拦截了新窗口，请点右上角复制链接');
+      void copyText(detail.url).then((ok) => {
+        onToast(ok ? '浏览器拦截了新窗口，已复制原文链接' : '未能打开原文，且复制失败');
+      });
     }
   }, [detail?.url, onToast]);
 
@@ -743,12 +819,6 @@ export function ArticleSheet({
     };
   }, [open, detail?.url, handleOpenOriginal]);
 
-  async function handleCopyUrl() {
-    if (!detail?.url) return;
-    const ok = await copyText(detail.url);
-    onToast(ok ? '已复制原文链接' : '复制失败，请手动长按复制');
-  }
-
   async function handleToggleStar() {
     if (!detail) return;
     const next = !detail.starred;
@@ -762,23 +832,6 @@ export function ArticleSheet({
       patchCachedEntry(detail.id, { starred: !next });
       setDetail({ ...detail, starred: !next });
       onStateChange(detail.id, { starred: !next }, detail.feed_id);
-      onToast('操作失败');
-    }
-  }
-
-  async function handleToggleRead() {
-    if (!detail) return;
-    const next = !detail.read;
-    patchCachedEntry(detail.id, { read: next });
-    setDetail({ ...detail, read: next });
-    onStateChange(detail.id, { read: next }, detail.feed_id);
-    try {
-      await api.updateEntryState(detail.id, { read: next });
-      onToast(next ? '已标为已读' : '已标为未读');
-    } catch {
-      patchCachedEntry(detail.id, { read: !next });
-      setDetail({ ...detail, read: !next });
-      onStateChange(detail.id, { read: !next }, detail.feed_id);
       onToast('操作失败');
     }
   }
@@ -859,6 +912,13 @@ export function ArticleSheet({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightbox]);
 
+  const currentFeed = useMemo(
+    () => (detail ? feeds.find((f) => f.id === detail.feed_id) ?? null : null),
+    [detail, feeds]
+  );
+  const isReadLaterFeed = currentFeed?.url === READ_LATER_FEED_URL;
+  const canOpenFeed = Boolean(currentFeed && onOpenFeed);
+  const canEditFeed = Boolean(currentFeed && !isReadLaterFeed && onEditFeed);
   const hasTranslation = Boolean(trTitle) || Object.keys(trBlocks).length > 0;
   const detailHost = detail?.url ? hostOf(detail.url) : '';
   const trActive = trLoading || trMode !== 'original';
@@ -868,6 +928,7 @@ export function ArticleSheet({
       <header
         ref={headerRef}
         className="sheet-header article-sheet-header is-floating is-at-top"
+        style={findOpen ? { display: 'none' } : undefined}
       >
         <button type="button" className="icon-btn header-back-btn" onClick={onBack}>
           <IconBack size={16} />
@@ -887,6 +948,62 @@ export function ArticleSheet({
           <IconMore size={19} />
         </button>
       </header>
+
+      {findOpen && detail && !loading && (
+        <div className="article-find-bar" role="search" aria-label="页内查找">
+          <div className="article-find-input-wrap">
+            <IconSearch size={15} className="article-find-icon" />
+            <input
+              ref={findInputRef}
+              type="search"
+              className="article-find-input"
+              placeholder="页内查找"
+              value={findQuery}
+              onChange={(e) => setFindQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  stepFindMatch(e.shiftKey ? -1 : 1);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  closeFindBar();
+                }
+              }}
+            />
+          </div>
+          {findQuery.trim() && (
+            <span className="article-find-count" aria-live="polite">
+              {findMatchCount > 0 ? `${findActiveIdx + 1}/${findMatchCount}` : '0/0'}
+            </span>
+          )}
+          <button
+            type="button"
+            className="article-find-btn"
+            aria-label="上一个匹配"
+            disabled={findMatchCount === 0}
+            onClick={() => stepFindMatch(-1)}
+          >
+            <IconChevronUp size={16} />
+          </button>
+          <button
+            type="button"
+            className="article-find-btn"
+            aria-label="下一个匹配"
+            disabled={findMatchCount === 0}
+            onClick={() => stepFindMatch(1)}
+          >
+            <IconChevronDown size={16} />
+          </button>
+          <button
+            type="button"
+            className="article-find-btn"
+            aria-label="关闭查找"
+            onClick={closeFindBar}
+          >
+            <IconX size={16} />
+          </button>
+        </div>
+      )}
 
       {detail && !loading && (
         <div className="reading-progress-track" aria-hidden="true">
@@ -1135,22 +1252,53 @@ export function ArticleSheet({
         >
           <div className="modal-sheet reader-bento-sheet">
             <div className="bento-sheet-header">
-              <div className="bento-sheet-title-group">
-                <span className="bento-sheet-feed">{detail.feed_title || '文章'}</span>
-                {detailHost && <span className="bento-sheet-host">{detailHost}</span>}
-              </div>
               <button
                 type="button"
-                className="modal-close-btn"
-                aria-label="关闭"
-                onClick={() => setHubSheetOpen(false)}
+                className="bento-source-btn"
+                disabled={!canOpenFeed}
+                onClick={() => {
+                  if (!currentFeed || !onOpenFeed) return;
+                  setHubSheetOpen(false);
+                  onOpenFeed(currentFeed);
+                }}
               >
-                <IconX size={16} />
+                <span className="bento-source-icon" aria-hidden="true">
+                  <IconRss size={15} />
+                </span>
+                <span className="bento-sheet-title-group">
+                  <span className="bento-sheet-feed">{detail.feed_title || '文章'}</span>
+                  {detailHost && <span className="bento-sheet-host">{detailHost}</span>}
+                </span>
+                {canOpenFeed && <IconChevronRight size={15} className="bento-source-chevron" />}
               </button>
+              <div className="bento-header-actions">
+                {canEditFeed && currentFeed && onEditFeed && (
+                  <button
+                    type="button"
+                    className="modal-close-btn"
+                    aria-label="编辑订阅源"
+                    title="编辑订阅源"
+                    onClick={() => {
+                      setHubSheetOpen(false);
+                      onEditFeed(currentFeed);
+                    }}
+                  >
+                    <IconSettings size={16} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="modal-close-btn"
+                  aria-label="关闭"
+                  onClick={() => setHubSheetOpen(false)}
+                >
+                  <IconX size={16} />
+                </button>
+              </div>
             </div>
 
             <div className="bento-sheet-body">
-              {/* Row 1: 4 x (1x1) action tiles */}
+              {/* Row 1: 3 quick action tiles */}
               <div className="bento-actions-grid">
                 <button
                   type="button"
@@ -1163,11 +1311,15 @@ export function ArticleSheet({
                 </button>
                 <button
                   type="button"
-                  className={`bento-tile${!detail.read ? ' is-orange' : ''}`}
-                  onClick={() => void handleToggleRead()}
+                  className="bento-tile"
+                  disabled={!detail.url}
+                  onClick={() => {
+                    setHubSheetOpen(false);
+                    handleOpenOriginal();
+                  }}
                 >
-                  <IconCheckCheck size={18} />
-                  <span>{detail.read ? '标未读' : '标已读'}</span>
+                  <IconGlobe size={18} />
+                  <span>浏览器</span>
                 </button>
                 <button
                   type="button"
@@ -1180,42 +1332,49 @@ export function ArticleSheet({
                   <IconShare size={18} />
                   <span>分享</span>
                 </button>
-                <button
-                  type="button"
-                  className="bento-tile"
-                  onClick={() => {
-                    setHubSheetOpen(false);
-                    void handleCopyUrl();
-                  }}
-                >
-                  <IconLink size={18} />
-                  <span>复制链接</span>
-                </button>
               </div>
 
-              {/* Row 2: Symmetric twin mode tiles */}
-              <div className="bento-modes-grid">
+              {/* Row 2 & 3: Full-width stacked mode cards */}
+              <div className="bento-modes-stack">
                 <div className="bento-mode-tile">
                   <div className="bento-tile-head">
                     <span className="bento-tile-label is-orange">
                       <IconFileText size={14} />
                       <span>阅读模式</span>
                     </span>
-                    <button
-                      type="button"
-                      className={`bento-pin-btn${rememberFeedDefault ? ' is-active' : ''}`}
-                      aria-pressed={rememberFeedDefault}
-                      aria-label="记住此订阅源默认视图"
-                      title={rememberFeedDefault ? '取消记住此源默认' : '记住此源默认'}
-                      onClick={() => {
-                        const next = !rememberFeedDefault;
-                        setRememberFeedDefault(next);
-                        saveFeedViewMode(detail.feed_id, next ? viewMode : null);
-                        onToast(next ? '已设为该订阅源默认视图' : '已取消该订阅源默认视图');
-                      }}
-                    >
-                      <IconPin size={13} fill={rememberFeedDefault ? 'currentColor' : 'none'} />
-                    </button>
+                    <div className="bento-tile-controls">
+                      <button
+                        type="button"
+                        className={`bento-pin-btn${rememberFeedDefault ? ' is-active' : ''}`}
+                        aria-pressed={rememberFeedDefault}
+                        aria-label="记住此订阅源默认视图"
+                        title={rememberFeedDefault ? '取消记住此源默认' : '记住此源默认'}
+                        onClick={() => {
+                          const next = !rememberFeedDefault;
+                          setRememberFeedDefault(next);
+                          saveFeedViewMode(detail.feed_id, next ? viewMode : null);
+                          onToast(next ? '已设为该订阅源默认视图' : '已取消该订阅源默认视图');
+                        }}
+                      >
+                        <IconPin size={12} fill={rememberFeedDefault ? 'currentColor' : 'none'} />
+                        <span>{rememberFeedDefault ? '已设默认' : '记住默认'}</span>
+                      </button>
+                      {detail.url && (
+                        <button
+                          type="button"
+                          className="bento-icon-btn is-tiny is-muted"
+                          disabled={extracting}
+                          aria-label="重新抽取全文"
+                          title="重新抽取全文"
+                          onClick={() => {
+                            setHubSheetOpen(false);
+                            void handleForceExtract();
+                          }}
+                        >
+                          <IconRefresh size={13} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="bento-seg" role="tablist" aria-label="阅读模式切换">
                     <button
@@ -1244,36 +1403,43 @@ export function ArticleSheet({
                     <span className={`bento-tile-label${trActive ? ' is-blue' : ''}`}>
                       <IconLayers size={14} />
                       <span>双语阅读</span>
+                      {trLoading && trProgress && (
+                        <span className="bento-tile-badge">
+                          {trProgress.done}/{trProgress.total}
+                        </span>
+                      )}
                     </span>
-                    {trLoading ? (
-                      <button
-                        type="button"
-                        className="bento-icon-btn is-tiny is-danger"
-                        aria-label="停止翻译"
-                        title="停止翻译"
-                        onClick={() => {
-                          trAbortRef.current?.abort();
-                          trAbortRef.current = null;
-                          setTrLoading(false);
-                          setTrProgress(null);
-                        }}
-                      >
-                        <IconX size={12} />
-                      </button>
-                    ) : hasTranslation ? (
-                      <button
-                        type="button"
-                        className={`bento-icon-btn is-tiny${trActive ? ' is-blue' : ' is-muted'}`}
-                        aria-label="重新翻译全文"
-                        title="重新翻译全文"
-                        onClick={() => {
-                          if (trMode === 'original') setTrMode(defaultTranslateDisplay);
-                          void runTranslate(true);
-                        }}
-                      >
-                        <IconRefresh size={12} />
-                      </button>
-                    ) : null}
+                    <div className="bento-tile-controls">
+                      {trLoading ? (
+                        <button
+                          type="button"
+                          className="bento-icon-btn is-tiny is-danger"
+                          aria-label="停止翻译"
+                          title="停止翻译"
+                          onClick={() => {
+                            trAbortRef.current?.abort();
+                            trAbortRef.current = null;
+                            setTrLoading(false);
+                            setTrProgress(null);
+                          }}
+                        >
+                          <IconX size={12} />
+                        </button>
+                      ) : hasTranslation ? (
+                        <button
+                          type="button"
+                          className={`bento-icon-btn is-tiny${trActive ? ' is-blue' : ' is-muted'}`}
+                          aria-label="重新翻译全文"
+                          title="重新翻译全文"
+                          onClick={() => {
+                            if (trMode === 'original') setTrMode(defaultTranslateDisplay);
+                            void runTranslate(true);
+                          }}
+                        >
+                          <IconRefresh size={12} />
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                   <div className="bento-seg" role="group" aria-label="译文显示模式">
                     {(['original', 'bilingual', 'translated'] as AiTranslateMode[]).map((m) => (
@@ -1296,13 +1462,26 @@ export function ArticleSheet({
                       </button>
                     ))}
                   </div>
-                  {trLoading && trProgress && (
-                    <div className="bento-tile-sub">
-                      正在翻译 {trProgress.done}/{trProgress.total}
-                    </div>
-                  )}
                 </div>
               </div>
+
+              {/* Row 4: Find in page */}
+              <button
+                type="button"
+                className="bento-list-row"
+                onClick={() => {
+                  setHubSheetOpen(false);
+                  setFindOpen(true);
+                }}
+              >
+                <span className="bento-list-row-left">
+                  <span className="bento-list-row-icon" aria-hidden="true">
+                    <IconSearch size={15} />
+                  </span>
+                  <span>页内查找</span>
+                </span>
+                <IconChevronRight size={15} className="bento-list-row-chevron" />
+              </button>
             </div>
           </div>
         </div>

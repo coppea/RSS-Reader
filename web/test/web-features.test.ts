@@ -3,6 +3,11 @@ import { READ_LATER_FEED_URL } from '@rss-reader/shared';
 import { parseHTML } from 'linkedom';
 import { api, clearEntryCache, getCachedEntry, patchCachedEntry, setCachedEntry } from '../src/api.js';
 import { copyText, openExternalUrl, shareOrCopy } from '../src/clipboard.js';
+import {
+  clearArticleHighlights,
+  highlightArticleMatches,
+  setActiveMatch
+} from '../src/findInPage.js';
 import { parseSummaryBlocks, resolveSummaryCacheDecision } from '../src/summary.js';
 import { mountVideoPlayer, parseVideoUrl, transformArticleVideos } from '../src/video.js';
 import {
@@ -587,5 +592,64 @@ describe('inline AI summary helpers', () => {
         skipAi: false
       })
     ).toEqual({ mode: 'idle', shouldExpand: false });
+  });
+});
+
+describe('web article find-in-page', () => {
+  beforeEach(() => {
+    installDomShim();
+  });
+
+  it('highlights case-insensitive matches across nodes while skipping scripts, styles, and video elements', () => {
+    const { document } = installDomShim();
+    const container = document.createElement('div');
+    container.innerHTML = [
+      '<p>Hello world, hello again!</p>',
+      '<p>Another <strong>HELLO</strong> match.</p>',
+      '<script>const x = "hello";</script>',
+      '<style>.hello { color: red; }</style>',
+      '<div class="video-facade"><p>hello facade</p></div>',
+      '<div class="video-inline-player"><p>hello player</p></div>'
+    ].join('');
+
+    const marks = highlightArticleMatches(container, 'hello');
+    expect(marks).toHaveLength(3);
+    expect(marks.map((m) => m.textContent)).toEqual(['Hello', 'hello', 'HELLO']);
+    expect(container.querySelector('script mark')).toBeNull();
+    expect(container.querySelector('style mark')).toBeNull();
+    expect(container.querySelector('.video-facade mark')).toBeNull();
+    expect(container.querySelector('.video-inline-player mark')).toBeNull();
+
+    // Whitespace-only query clears existing highlights
+    expect(highlightArticleMatches(container, '   ')).toHaveLength(0);
+    expect(container.querySelectorAll('mark.article-find-mark')).toHaveLength(0);
+  });
+
+  it('wraps active match forward and backward and clears highlights cleanly', () => {
+    const { document } = installDomShim();
+    const container = document.createElement('div');
+    container.innerHTML = '<p>Alpha beta alpha gamma ALPHA.</p>';
+
+    const marks = highlightArticleMatches(container, 'alpha');
+    expect(marks).toHaveLength(3);
+
+    expect(setActiveMatch(marks, 0)).toBe(0);
+    expect(marks[0].classList.contains('is-active')).toBe(true);
+    expect(marks[1].classList.contains('is-active')).toBe(false);
+
+    // Wrap forward past end
+    expect(setActiveMatch(marks, 3)).toBe(0);
+    expect(marks[0].classList.contains('is-active')).toBe(true);
+
+    // Wrap backward below zero
+    expect(setActiveMatch(marks, -1)).toBe(2);
+    expect(marks[2].classList.contains('is-active')).toBe(true);
+    expect(marks[0].classList.contains('is-active')).toBe(false);
+
+    expect(setActiveMatch([], 0)).toBe(-1);
+
+    clearArticleHighlights(container);
+    expect(container.querySelectorAll('mark.article-find-mark')).toHaveLength(0);
+    expect(container.textContent).toBe('Alpha beta alpha gamma ALPHA.');
   });
 });

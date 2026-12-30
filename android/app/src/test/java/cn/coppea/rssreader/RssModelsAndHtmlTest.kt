@@ -7,14 +7,18 @@ import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.EntryFilter
 import cn.coppea.rssreader.feature.rss.FeedDto
 import cn.coppea.rssreader.feature.rss.OpmlImportResultDto
+import cn.coppea.rssreader.feature.rss.READ_LATER_FEED_URL
 import cn.coppea.rssreader.feature.rss.RetentionStatusDto
 import cn.coppea.rssreader.feature.rss.RssFormatters
 import cn.coppea.rssreader.feature.rss.RuleDto
 import cn.coppea.rssreader.feature.rss.RuleHitDto
 import cn.coppea.rssreader.feature.rss.TimelineResponseDto
+import cn.coppea.rssreader.feature.rss.canEditArticleFeed
+import cn.coppea.rssreader.feature.rss.formatFindMatchCounter
 import cn.coppea.rssreader.feature.rss.resolveInitialArticleMode
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -256,5 +260,29 @@ class RssModelsAndHtmlTest {
             error = "尚未配置 \"AI\"",
         )
         assertTrue(errJs.contains("error:\"尚未配置 \\\"AI\\\"\""))
+    }
+
+    @Test
+    fun checksEditableFeedAndFormatsFindMatchCounter() {
+        val regularFeed = FeedDto(
+            id = 10,
+            url = "https://example.com/feed.xml",
+            title = "Example",
+        )
+        val readLaterFeed = FeedDto(
+            id = 11,
+            url = READ_LATER_FEED_URL,
+            title = "稍后读",
+        )
+        assertFalse(canEditArticleFeed(null))
+        assertFalse(canEditArticleFeed(readLaterFeed))
+        assertTrue(canEditArticleFeed(regularFeed))
+
+        assertEquals("0/0", formatFindMatchCounter(0, 0))
+        assertEquals("0/0", formatFindMatchCounter(-1, -3))
+        assertEquals("1/5", formatFindMatchCounter(0, 5))
+        assertEquals("3/5", formatFindMatchCounter(2, 5))
+        assertEquals("1/5", formatFindMatchCounter(-2, 5))
+        assertEquals("5/5", formatFindMatchCounter(9, 5))
     }
 }
