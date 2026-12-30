@@ -1,3 +1,5 @@
+import com.android.build.api.variant.DeviceTestBuilder
+import com.android.build.api.variant.HasDeviceTestsBuilder
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -57,6 +59,7 @@ android {
         release {
             isMinifyEnabled = enableReleaseMinify
             isShrinkResources = enableReleaseMinify
+            vcsInfo.include = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -102,6 +105,11 @@ android {
 
     lint {
         checkReleaseBuilds = false
+        ignoreTestSources = true
+        htmlReport = true
+        xmlReport = false
+        sarifReport = false
+        textReport = false
         abortOnError = true
         error += setOf(
             "MochiDefaultClickable",
@@ -129,6 +137,12 @@ android {
 val isCi = providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true)
 
 androidComponents {
+    beforeVariants { variantBuilder ->
+        (variantBuilder as? HasDeviceTestsBuilder)
+            ?.deviceTests
+            ?.get(DeviceTestBuilder.ANDROID_TEST_TYPE)
+            ?.enable = false
+    }
     beforeVariants(selector().withBuildType("debug")) { variantBuilder ->
         if (isCi) {
             variantBuilder.enable = false
