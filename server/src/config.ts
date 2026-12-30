@@ -62,9 +62,13 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   }
 
   const rawSecret = (overrides.hmacSecret ?? process.env.HMAC_SECRET ?? '').trim();
-  const hmacSecret = rawSecret || crypto.createHash('sha256').update(`rss-reader-hmac:${appToken}`).digest('hex');
-
   const imgProxyBaseUrl = normalizeImgProxyBaseUrl(overrides.imgProxyBaseUrl ?? process.env.IMG_PROXY_BASE_URL ?? '');
+
+  if (imgProxyBaseUrl && !rawSecret) {
+    throw new Error('HMAC_SECRET is required when IMG_PROXY_BASE_URL is set');
+  }
+
+  const hmacSecret = rawSecret || crypto.createHash('sha256').update(`rss-reader-hmac:${appToken}`).digest('hex');
 
   const dataDir = path.resolve(overrides.dataDir ?? process.env.DATA_DIR ?? path.join(projectRoot, 'data'));
   const dbPath = overrides.dbPath ?? path.join(dataDir, 'rss.db');

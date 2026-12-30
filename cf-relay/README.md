@@ -26,7 +26,7 @@
 
 ## 4. 在 1Panel `rss-reader` 容器中启用
 
-在 1Panel → **容器 → 编排 → rss-reader** 的 `environment:` 中添加这两行并重启编排：
+在 1Panel → **容器 → 编排 → rss-reader** 的 `environment:` 中添加以下变量并重启编排：
 
 ```yaml
     environment:
@@ -35,9 +35,9 @@
       - RELAY_SECRET=与上方一致的密钥
 ```
 
-## 5. 针对海外源开启「走代理」
+## 5. 针对海外源开启「走海外代理/中继」
 
 1. 打开 `rss-reader` → **订阅源**。
 2. 找到失败的海外源（例如 `feeds.feedburner.com/ruanyifeng`、`hlj.fun/feed`）。
-3. 点亮该源卡片上的 **「走代理」** 按钮 → 点 **「刷新」** 即可通过 Cloudflare 节点拉取！
+3. 长按该订阅源 → **「编辑」** → 打开 **「走海外代理/中继」** 开关并保存 → 回到列表点 **「刷新」** 即可通过 Cloudflare 节点拉取！
 4. 另外：如果某张海外图片国内 VPS `/img` 直拉超时，服务端也会自动用这个中继兜底拉取一次。

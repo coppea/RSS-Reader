@@ -1063,7 +1063,7 @@ $pullOpenFooterHtml
     });
   });
 
-  // Annotate translatable leaf blocks matching web/src/translate.ts
+  // Annotate translatable leaf blocks for the in-app translation bridge
   var MEDIA_TAGS = { IMG: 1, PICTURE: 1, VIDEO: 1, IFRAME: 1, FIGURE: 1, AUDIO: 1 };
   var PURE_SYMBOL = /^[\d\s.,:%$€¥£+\-*/=<>()[\]{}|\\/_~!?@#&^'"`·—–…]+$/;
   var PURE_URL = /^https?:\/\/\S+$/i;

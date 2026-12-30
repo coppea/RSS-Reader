@@ -157,7 +157,7 @@ export function registerFeedRoutes(
     return c.json(result);
   });
 
-  app.get('/api/feeds/export-opml', (c) => {
+  app.get('/api/feeds/export-opml', () => {
     const rows = db.prepare(`
       SELECT title, url, site_url, group_name
       FROM feeds
