@@ -18,7 +18,7 @@ function createTestHarness() {
 }
 
 describe('api & db integration', () => {
-  it('enforces auth and supports cookie + bearer login', async () => {
+  it('enforces Bearer token auth only', async () => {
     const { app } = createTestHarness();
 
     const unauth = await app.request('/api/feeds');
@@ -27,22 +27,28 @@ describe('api & db integration', () => {
     const health = await app.request('/api/health');
     expect(health.status).toBe(200);
 
-    const login = await app.request('/api/session', {
+    const sessionUnauth = await (await app.request('/api/session')).json() as { authenticated: boolean };
+    expect(sessionUnauth.authenticated).toBe(false);
+
+    const sessionPost = await app.request('/api/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: 'secret-token' })
     });
-    expect(login.status).toBe(200);
-    const cookie = login.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect(cookie).toContain('rss_session=');
+    expect(sessionPost.status).toBe(404);
 
-    const withCookie = await app.request('/api/feeds', { headers: { Cookie: cookie } });
-    expect(withCookie.status).toBe(200);
+    const sessionAuth = await (await app.request('/api/session', {
+      headers: { Authorization: 'Bearer secret-token' }
+    })).json() as { authenticated: boolean };
+    expect(sessionAuth.authenticated).toBe(true);
 
     const withBearer = await app.request('/api/feeds', {
       headers: { Authorization: 'Bearer secret-token' }
     });
     expect(withBearer.status).toBe(200);
+
+    const rootRes = await app.request('/');
+    expect(rootRes.status).toBe(404);
   });
 
   it('supports FTS5 trigram Chinese search, LIKE fallback, and keyset cursor pagination', async () => {

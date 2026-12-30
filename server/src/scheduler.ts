@@ -1,4 +1,4 @@
-import { READ_LATER_FEED_URL, type RefreshFeedResult } from '@rss-reader/shared';
+import type { RefreshFeedResult } from './types.js';
 import type { AppConfig } from './config.js';
 import { syncEntryFts, type RssDatabase } from './db.js';
 import { parseFeed } from './feed-parser.js';
@@ -57,10 +57,6 @@ export async function fetchFeedById(
 
   if (!feed) {
     return { feedId, status: 'error', added: 0, skipped: 0, error: 'Feed not found' };
-  }
-
-  if (feed.url === READ_LATER_FEED_URL) {
-    return { feedId: feed.id, status: 'not_modified', added: 0, skipped: 0 };
   }
 
   const now = Date.now();

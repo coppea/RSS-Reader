@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { READ_LATER_FEED_URL } from '@rss-reader/shared';
 import { computeEntryMediaMeta } from './media-meta.js';
 
 export type RssDatabase = DatabaseSync;
@@ -185,6 +184,7 @@ export function initSchema(db: RssDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_entries_unread_timeline ON entries(read, rule_state, published_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_entries_feed_unread ON entries(feed_id, read, rule_state);
     CREATE INDEX IF NOT EXISTS idx_entries_updated ON entries(updated_at);
+    CREATE INDEX IF NOT EXISTS idx_entries_sync ON entries(updated_at ASC, id ASC);
   `);
 
   // Idempotent migrations for existing rss.db files
@@ -329,21 +329,4 @@ export function seedDefaultFeeds(db: RssDatabase): { added: number; skipped: num
     else skipped += 1;
   }
   return { added, skipped };
-}
-
-export function ensureReadLaterFeed(db: RssDatabase): number {
-  const existing = db.prepare('SELECT id FROM feeds WHERE url = ?').get(READ_LATER_FEED_URL) as
-    | { id: number }
-    | undefined;
-  if (existing) {
-    return Number(existing.id);
-  }
-  const now = Date.now();
-  const res = db.prepare(`
-    INSERT INTO feeds (
-      url, site_url, title, group_name, enabled, poll_interval_sec,
-      fetch_fulltext_on_ingest, use_proxy, next_fetch_at, created_at
-    ) VALUES (?, '', '稍后阅读', '稍后阅读', 0, 86400, 1, 0, 0, ?)
-  `).run(READ_LATER_FEED_URL, now);
-  return Number(res.lastInsertRowid);
 }

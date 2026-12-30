@@ -52,13 +52,14 @@ describe('api contract boundaries', () => {
   it('rejects unauthenticated requests on protected endpoints with 401', async () => {
     const { app } = createTestHarness();
     const checks: Array<[string, RequestInit?]> = [
+      ['/api/sync'],
       ['/api/timeline'],
       ['/api/feeds'],
       ['/api/rules'],
       ['/api/ai/settings'],
+      ['/api/entries/contents', { method: 'POST', body: '{}' }],
       ['/api/entries/batch-state', { method: 'POST', body: '{}' }],
-      ['/api/entries/mark-all-read', { method: 'POST', body: '{}' }],
-      ['/api/entries/save-url', { method: 'POST', body: '{}' }]
+      ['/api/entries/mark-all-read', { method: 'POST', body: '{}' }]
     ];
     for (const [path, init] of checks) {
       const res = await app.request(path, init);
@@ -71,8 +72,8 @@ describe('api contract boundaries', () => {
     const paths = [
       '/api/feeds',
       '/api/rules',
-      '/api/entries/batch-state',
-      '/api/entries/save-url'
+      '/api/entries/contents',
+      '/api/entries/batch-state'
     ];
     for (const path of paths) {
       const res = await app.request(path, {

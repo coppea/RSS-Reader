@@ -367,4 +367,64 @@ class RssStoreTest {
         assertNull(st.entryStateOverrides[1L])
         assertEquals(2, storage.queryTimeline(EntryFilter.UNREAD).items.size)
     }
+
+    @Test
+    fun syncIncrementalPaginatesCursorPrefetchesInBatchAndFallsBackOffline() = runBlocking {
+        var batchCalls = 0
+        val offline = AtomicBoolean(false)
+        handler = { ex ->
+            if (offline.get()) {
+                respond(ex, 503, """{"error":"offline"}""")
+            } else {
+                val q = ex.requestURI.rawQuery.orEmpty()
+                when (ex.requestURI.path) {
+                    "/api/sync" -> {
+                        if (q.contains("since_ts=0&since_id=0")) {
+                            respond(
+                                ex,
+                                200,
+                                """{"feeds":${feedsJson(2)},"entries":[{"id":1,"feed_id":1,"feed_title":"源A","url":"https://a.example/1","title":"文章1","published_at":2000,"updated_at":500,"read":false,"starred":false}],"nextSinceTs":500,"nextSinceId":1,"hasMore":true,"unreadTotal":2,"serverTime":900}""",
+                            )
+                        } else {
+                            respond(
+                                ex,
+                                200,
+                                """{"feeds":${feedsJson(2)},"entries":[{"id":2,"feed_id":1,"feed_title":"源A","url":"https://a.example/2","title":"文章2","published_at":3000,"updated_at":500,"read":false,"starred":false}],"nextSinceTs":500,"nextSinceId":2,"hasMore":false,"unreadTotal":2,"serverTime":901}""",
+                            )
+                        }
+                    }
+                    "/api/entries/contents" -> {
+                        batchCalls += 1
+                        respond(
+                            ex,
+                            200,
+                            """{"items":[{"id":1,"feed_id":1,"title":"文章1","feed_html":"<p>1</p>"},{"id":2,"feed_id":1,"title":"文章2","feed_html":"<p>2</p>"}],"missingIds":[]}""",
+                        )
+                    }
+                    else -> respond(ex, 404, """{"error":"not found"}""")
+                }
+            }
+        }
+
+        val res = store.syncIncremental(showSpinner = true)
+        assertTrue(res.isSuccess)
+        val st = store.state.value
+        assertFalse(st.isOffline)
+        assertEquals(2, st.entries.size)
+        assertEquals(listOf(2L, 1L), st.entries.map { it.id })
+        assertEquals(500L, storage.getSyncCursor(baseUrl).sinceTs)
+        assertEquals(2L, storage.getSyncCursor(baseUrl).sinceId)
+
+        val prefetched = store.prefetchUnreadContents(maxFetch = 20)
+        assertEquals(2, prefetched)
+        assertEquals(1, batchCalls)
+        assertEquals("<p>1</p>", storage.getEntryDetail(1L)?.feedHtml)
+        assertEquals("<p>2</p>", storage.getEntryDetail(2L)?.feedHtml)
+
+        offline.set(true)
+        val offlineRes = store.syncIncremental(showSpinner = false)
+        assertTrue(offlineRes.isFailure)
+        assertTrue(store.state.value.isOffline)
+        assertEquals(2, store.state.value.entries.size)
+    }
 }

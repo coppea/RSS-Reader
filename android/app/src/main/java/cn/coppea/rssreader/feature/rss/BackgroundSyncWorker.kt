@@ -7,11 +7,6 @@ import cn.coppea.rssreader.RssApplication
 import cn.coppea.rssreader.core.network.BaseUrl
 import cn.coppea.rssreader.core.network.HttpClientFactory
 import cn.coppea.rssreader.core.security.AndroidKeystoreSecretStore
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 
 class BackgroundSyncWorker(
     appContext: Context,
@@ -44,41 +39,45 @@ class BackgroundSyncWorker(
                 return@use Result.retry()
             }
 
-            // 2. Refresh feeds & latest unread timeline concurrently into local SQLite
-            val timelineRes = coroutineScope {
-                val feedsJob = async { client.getFeeds(base, token) }
-                val tlJob = async {
-                    client.getTimeline(
-                        base = base,
-                        token = token,
-                        filter = EntryFilter.UNREAD,
-                        limit = 40,
-                    )
+            // 2. Incremental composite-cursor sync into local SQLite
+            var cursor = storage.getSyncCursor(base)
+            var syncedAnyPage = false
+            for (pageIdx in 0 until 10) {
+                val res = client.sync(
+                    base = base,
+                    token = token,
+                    sinceTs = cursor.sinceTs,
+                    sinceId = cursor.sinceId,
+                    limit = 300,
+                )
+                val body = res.getOrNull() ?: break
+                syncedAnyPage = true
+                storage.replaceFeeds(body.feeds)
+                if (body.entries.isNotEmpty()) {
+                    storage.upsertEntries(body.entries)
                 }
-                feedsJob.await().onSuccess { storage.replaceFeeds(it) }
-                tlJob.await()
+                val nextCursor = SyncCursor(body.nextSinceTs, body.nextSinceId)
+                storage.setSyncCursor(base, nextCursor)
+                val advanced = nextCursor.sinceTs > cursor.sinceTs ||
+                    (nextCursor.sinceTs == cursor.sinceTs && nextCursor.sinceId > cursor.sinceId)
+                cursor = nextCursor
+                if (!body.hasMore || body.entries.isEmpty() || !advanced) {
+                    break
+                }
             }
-            if (timelineRes.isFailure) {
+            if (!syncedAnyPage) {
                 return@use Result.retry()
             }
-            timelineRes.onSuccess { storage.upsertEntries(it.items) }
 
-            // 3. Prefetch up to 15 uncached unread article bodies with bounded concurrency (4)
-            val uncachedIds = storage.getUncachedUnreadEntryIds(15)
+            // 3. Batch prefetch up to 20 uncached unread article bodies in a single request
+            val uncachedIds = storage.getUncachedUnreadEntryIds(20)
             if (uncachedIds.isNotEmpty()) {
-                val sem = Semaphore(4)
-                val details = coroutineScope {
-                    uncachedIds.map { id ->
-                        async {
-                            sem.withPermit {
-                                client.getEntry(base, token, id).getOrNull()
-                            }
+                client.getEntriesContents(base, token, uncachedIds)
+                    .onSuccess { batch ->
+                        if (batch.items.isNotEmpty()) {
+                            storage.upsertEntryDetails(batch.items)
                         }
-                    }.awaitAll().filterNotNull()
-                }
-                for (detail in details) {
-                    storage.upsertEntryDetail(detail)
-                }
+                    }
             }
             storage.pruneContents(maxArticles)
             storage.pruneEntries()

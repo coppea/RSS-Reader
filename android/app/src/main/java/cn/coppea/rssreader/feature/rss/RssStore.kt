@@ -9,7 +9,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,9 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -101,14 +98,11 @@ data class RssUiState(
     val enabledRulesCount: Int? = null,
 ) {
     val groups: List<String>
-        get() = feeds.filter { it.url != READ_LATER_FEED_URL }
+        get() = feeds
             .map { it.groupName.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
             .sorted()
-
-    val readLaterFeed: FeedDto?
-        get() = feeds.firstOrNull { it.url == READ_LATER_FEED_URL }
 
     val navigableIds: List<Long>
         get() = entries.map { it.id }
@@ -143,6 +137,7 @@ class RssStore(
     private val secrets = secretStore.scoped(SECRET_SCOPE)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val flushMutex = Mutex()
+    private val syncMutex = Mutex()
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -383,7 +378,6 @@ class RssStore(
                 api = api,
                 base = cfg.normalizedBase,
                 token = cfg.apiToken,
-                onSavedEntry = { entry -> putEntryInMemoryCache(entry) },
             )
         }
         refreshPendingSyncCount()
@@ -399,30 +393,27 @@ class RssStore(
         val cfg = _state.value.config
         if (!cfg.isReady) return 0
         val ids = withContext(ioDispatcher) {
-            runCatching { storage.getUncachedUnreadEntryIds(maxFetch) }.getOrDefault(emptyList())
+            runCatching { storage.getUncachedUnreadEntryIds(maxFetch.coerceIn(1, 60)) }
+                .getOrDefault(emptyList())
         }
         if (ids.isEmpty()) return 0
-        val sem = Semaphore(4)
-        val details = coroutineScope {
-            ids.map { id ->
-                async {
-                    sem.withPermit {
-                        api.getEntry(cfg.normalizedBase, cfg.apiToken, id).getOrNull()
-                    }
-                }
-            }.awaitAll().filterNotNull()
-        }
-        withContext(ioDispatcher) {
-            for (detail in details) {
-                runCatching { storage.upsertEntryDetail(detail) }
+        val fetched = mutableListOf<EntryDetailDto>()
+        for (chunk in ids.chunked(30)) {
+            val res = api.getEntriesContents(cfg.normalizedBase, cfg.apiToken, chunk)
+            res.onSuccess { batch ->
+                fetched.addAll(batch.items)
             }
+        }
+        if (fetched.isEmpty()) return 0
+        withContext(ioDispatcher) {
             runCatching {
+                storage.upsertEntryDetails(fetched)
                 storage.pruneContents(_state.value.prefs.offlineMaxArticles)
                 storage.pruneEntries()
             }
         }
         refreshCacheStats()
-        return details.size
+        return fetched.size
     }
 
     suspend fun clearLocalCache() {
@@ -442,33 +433,137 @@ class RssStore(
         loadInitial(forceFeeds = true)
     }
 
+    suspend fun syncIncremental(
+        showSpinner: Boolean = false,
+        forceFull: Boolean = false,
+    ): Result<SyncResponseDto> = syncMutex.withLock {
+        val st = _state.value
+        val cfg = st.config
+        if (!cfg.isReady) return@withLock Result.failure(IllegalStateException("尚未配置服务器"))
+        if (showSpinner) {
+            _state.update { it.copy(loading = true, error = null, loadMoreError = null) }
+        }
+
+        flushPendingMutations()
+
+        var cursor = if (forceFull) {
+            SyncCursor(0L, 0L)
+        } else {
+            withContext(ioDispatcher) {
+                runCatching { storage.getSyncCursor(cfg.normalizedBase) }.getOrDefault(SyncCursor())
+            }
+        }
+
+        var lastPage: SyncResponseDto? = null
+        var lastError: Throwable? = null
+        for (pageIdx in 0 until 20) {
+            val res = api.sync(
+                base = cfg.normalizedBase,
+                token = cfg.apiToken,
+                sinceTs = cursor.sinceTs,
+                sinceId = cursor.sinceId,
+                limit = 300,
+            )
+            val body = res.getOrNull()
+            if (body == null) {
+                lastError = res.exceptionOrNull()
+                break
+            }
+            lastPage = body
+            withContext(ioDispatcher) {
+                runCatching {
+                    storage.replaceFeeds(body.feeds)
+                    if (body.entries.isNotEmpty()) {
+                        storage.upsertEntries(body.entries)
+                    }
+                    val nextCursor = SyncCursor(body.nextSinceTs, body.nextSinceId)
+                    storage.setSyncCursor(cfg.normalizedBase, nextCursor)
+                }
+            }
+            val advanced = body.nextSinceTs > cursor.sinceTs ||
+                (body.nextSinceTs == cursor.sinceTs && body.nextSinceId > cursor.sinceId)
+            cursor = SyncCursor(body.nextSinceTs, body.nextSinceId)
+            if (!body.hasMore || body.entries.isEmpty() || !advanced) {
+                break
+            }
+        }
+
+        if (lastPage == null) {
+            val err = lastError ?: IllegalStateException("同步失败")
+            if (isOfflineError(err)) {
+                val cached = withContext(ioDispatcher) {
+                    storage.queryTimeline(
+                        filter = _state.value.filter,
+                        label = _state.value.selectedLabel,
+                        query = _state.value.searchQuery,
+                        limit = 30,
+                        offset = 0,
+                    )
+                }
+                _state.update {
+                    it.copy(
+                        entries = cached.items,
+                        unreadTotal = cached.unreadTotal,
+                        nextCursor = cached.nextCursor?.let { off -> "local:$off" },
+                        hasMore = cached.hasMore,
+                        loading = false,
+                        isOffline = true,
+                        error = if (cached.items.isEmpty()) (err.message ?: "当前离线，暂无本地缓存") else null,
+                    )
+                }
+            } else {
+                _state.update { it.copy(loading = false, error = err.message ?: "同步失败") }
+            }
+            return@withLock Result.failure(err)
+        }
+
+        val current = _state.value
+        _state.update {
+            it.copy(
+                feeds = lastPage.feeds,
+                unreadTotal = lastPage.unreadTotal,
+                isOffline = false,
+                error = null,
+                entryStateOverrides = emptyMap(),
+            )
+        }
+        if (current.searchQuery.isBlank()) {
+            val localPage = withContext(ioDispatcher) {
+                storage.queryTimeline(
+                    filter = current.filter,
+                    label = current.selectedLabel,
+                    query = "",
+                    limit = 30,
+                    offset = 0,
+                )
+            }
+            _state.update {
+                it.copy(
+                    entries = localPage.items,
+                    unreadTotal = lastPage.unreadTotal,
+                    nextCursor = localPage.nextCursor?.let { off -> "local:$off" },
+                    hasMore = localPage.hasMore,
+                    loading = false,
+                    loadMoreError = null,
+                )
+            }
+        } else {
+            reloadTimeline(showSpinner = false)
+        }
+        refreshCacheStats()
+        Result.success(lastPage)
+    }
+
     suspend fun loadInitial(forceFeeds: Boolean = true) {
         val cfg = _state.value.config
         if (!cfg.isReady) return
         initialLoadedKey = "${cfg.normalizedBase}|${cfg.apiToken}"
-        flushPendingMutations()
-        coroutineScope {
-            val feedsDef = if (forceFeeds) {
-                async {
-                    api.getFeeds(cfg.normalizedBase, cfg.apiToken)
-                        .onSuccess { feeds ->
-                            withContext(ioDispatcher) { runCatching { storage.replaceFeeds(feeds) } }
-                            _state.update { it.copy(feeds = feeds, isOffline = false) }
-                        }
-                        .onFailure { err ->
-                            if (isOfflineError(err)) {
-                                _state.update { it.copy(isOffline = true) }
-                            }
-                        }
-                }
-            } else {
-                null
-            }
-            val tlDef = async {
-                reloadTimeline(showSpinner = _state.value.entries.isEmpty())
-            }
-            feedsDef?.await()
-            tlDef.await()
+        val shouldSpin = _state.value.entries.isEmpty()
+        if (forceFeeds) {
+            syncIncremental(showSpinner = shouldSpin)
+        } else {
+            flushPendingMutations()
+            reloadTimeline(showSpinner = shouldSpin)
         }
     }
 
@@ -545,8 +640,8 @@ class RssStore(
         if (!cfg.isReady || !st.hasMore || st.loadingMore || st.nextCursor.isNullOrBlank()) return
         _state.update { it.copy(loadingMore = true, loadMoreError = null) }
 
-        if (st.isOffline) {
-            val offset = st.nextCursor.toIntOrNull() ?: st.entries.size
+        if (st.isOffline || st.nextCursor.startsWith("local:")) {
+            val offset = st.nextCursor.removePrefix("local:").toIntOrNull() ?: st.entries.size
             val cached = withContext(ioDispatcher) {
                 runCatching {
                     storage.queryTimeline(
@@ -563,10 +658,11 @@ class RssStore(
                     cur.copy(loadingMore = false, loadMoreError = "离线缓存读取失败")
                 } else {
                     val seen = cur.entries.asSequence().map { it.id }.toHashSet()
+                    val cursorPrefix = if (cur.nextCursor?.startsWith("local:") == true) "local:" else ""
                     cur.copy(
                         entries = cur.entries + cached.items.filter { seen.add(it.id) },
                         unreadTotal = cached.unreadTotal,
-                        nextCursor = cached.nextCursor,
+                        nextCursor = cached.nextCursor?.let { "$cursorPrefix$it" },
                         hasMore = cached.hasMore,
                         loadingMore = false,
                         loadMoreError = null,
@@ -665,11 +761,10 @@ class RssStore(
             } else {
                 api.refreshAllFeeds(cfg.normalizedBase, cfg.apiToken).getOrThrow().results.sumOf { it.added }
             }
-            coroutineScope {
-                val feedsDef = async { reloadFeeds() }
-                val tlDef = if (reloadGlobalTimeline) async { reloadTimeline(showSpinner = false) } else null
-                feedsDef.await()
-                tlDef?.await()
+            if (reloadGlobalTimeline) {
+                syncIncremental(showSpinner = false)
+            } else {
+                reloadFeeds()
             }
             Result.success(added)
         } catch (err: Throwable) {
@@ -735,60 +830,9 @@ class RssStore(
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.deleteFeed(cfg.normalizedBase, cfg.apiToken, feedId)
             .onSuccess {
-                coroutineScope {
-                    val f = async { reloadFeeds() }
-                    val t = async { reloadTimeline(showSpinner = false) }
-                    f.await()
-                    t.await()
-                }
+                withContext(ioDispatcher) { runCatching { storage.resetSyncCursor(cfg.normalizedBase) } }
+                syncIncremental(showSpinner = false, forceFull = true)
             }
-    }
-
-    suspend fun saveUrl(
-        url: String,
-        title: String? = null,
-        useProxy: Boolean = false,
-        star: Boolean = false,
-    ): Result<SaveUrlOutcome> {
-        val cfg = _state.value.config
-        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
-        val cleanUrl = url.trim()
-        if (cleanUrl.isEmpty()) return Result.failure(IllegalArgumentException("链接为空"))
-
-        val res = api.saveUrl(
-            base = cfg.normalizedBase,
-            token = cfg.apiToken,
-            url = cleanUrl,
-            title = title,
-            useProxy = useProxy,
-            star = star,
-        )
-        return res.map { body ->
-            runCatching { storage.upsertEntryDetail(body.entry) }
-            putEntryInMemoryCache(body.entry)
-            _state.update { it.copy(isOffline = false) }
-            reloadFeeds()
-            reloadTimeline(showSpinner = false)
-            SaveUrlOutcome.Saved(entry = body.entry, created = body.created) as SaveUrlOutcome
-        }.recoverCatching { err ->
-            if (!isOfflineError(err)) throw err
-            val payload = SaveUrlMutationPayload(
-                url = cleanUrl,
-                title = title?.trim()?.takeIf { it.isNotEmpty() },
-                useProxy = useProxy,
-                star = star,
-            )
-            withContext(ioDispatcher) {
-                storage.enqueueMutation(
-                    kind = PendingMutationKind.SAVE_URL,
-                    entryId = null,
-                    payloadJson = json.encodeToString(payload),
-                )
-            }
-            _state.update { it.copy(isOffline = true) }
-            refreshPendingSyncCount()
-            SaveUrlOutcome.QueuedOffline(cleanUrl)
-        }
     }
 
     suspend fun seedDefaultFeeds(): Result<SeedDefaultsResultDto> {
@@ -833,8 +877,8 @@ class RssStore(
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.purgeExpired(cfg.normalizedBase, cfg.apiToken, days)
             .onSuccess {
-                reloadFeeds()
-                reloadTimeline(showSpinner = false)
+                withContext(ioDispatcher) { runCatching { storage.resetSyncCursor(cfg.normalizedBase) } }
+                syncIncremental(showSpinner = false, forceFull = true)
                 loadRetention()
             }
     }
@@ -856,11 +900,9 @@ class RssStore(
     private suspend fun reloadAfterRuleChange() {
         coroutineScope {
             val r = async { loadRules() }
-            val f = async { reloadFeeds() }
-            val t = async { reloadTimeline(showSpinner = false) }
+            val s = async { syncIncremental(showSpinner = false) }
             r.await()
-            f.await()
-            t.await()
+            s.await()
         }
     }
 
@@ -902,14 +944,7 @@ class RssStore(
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.replayRules(cfg.normalizedBase, cfg.apiToken)
-            .onSuccess {
-                coroutineScope {
-                    val f = async { reloadFeeds() }
-                    val t = async { reloadTimeline(showSpinner = false) }
-                    f.await()
-                    t.await()
-                }
-            }
+            .onSuccess { syncIncremental(showSpinner = false) }
     }
 
     suspend fun loadAiSettings(): Result<AiSettingsPublicDto> {

@@ -8,9 +8,8 @@ import type {
   RuleOperator,
   RulePreviewResult,
   RuleReplayResult,
-  RuleRewrite,
   RuleScope
-} from '@rss-reader/shared';
+} from './types.js';
 import type { RssDatabase } from './db.js';
 
 const VALID_SCOPES = new Set<RuleScope>(['global', 'group', 'feed']);
@@ -32,12 +31,10 @@ export interface EvaluableEntry {
 export interface StoredRuleActions {
   mark_read?: boolean;
   star?: boolean;
-  prefer_iframe?: boolean;
   auto_extract?: boolean;
   skip_ai?: boolean;
   auto_summary?: boolean;
   auto_translate?: boolean;
-  rewrites?: RuleRewrite[];
 }
 
 export interface EvaluationResult {
@@ -68,7 +65,7 @@ export function isUnsafeRegex(pattern: string): string | null {
 export function validateRuleDefinition(
   scope: RuleScope,
   match: RuleMatch,
-  actions: RuleActions
+  _actions: RuleActions
 ): { ok: true } | { ok: false; error: string } {
   if (!VALID_SCOPES.has(scope)) {
     return { ok: false, error: `无效的作用域：${scope}` };
@@ -89,23 +86,6 @@ export function validateRuleDefinition(
     if (cond.op === 'regex') {
       const err = isUnsafeRegex(cond.value);
       if (err) return { ok: false, error: err };
-    }
-  }
-  if (actions?.rewrites) {
-    if (!Array.isArray(actions.rewrites)) {
-      return { ok: false, error: '无效的改写规则列表' };
-    }
-    for (const rw of actions.rewrites) {
-      if (rw.target !== 'title' && rw.target !== 'html') {
-        return { ok: false, error: '改写目标只能是 title 或 html' };
-      }
-      if (typeof rw.pattern !== 'string' || !rw.pattern) {
-        return { ok: false, error: '改写匹配内容不能为空' };
-      }
-      if (rw.isRegex) {
-        const err = isUnsafeRegex(rw.pattern);
-        if (err) return { ok: false, error: `改写${err}` };
-      }
     }
   }
   return { ok: true };
@@ -175,9 +155,7 @@ function summarizeRuleActions(actions: RuleActions): string[] {
   if (actions.mark_read) parts.push('标已读');
   if (actions.star) parts.push('加星');
   if (actions.label && actions.label.trim()) parts.push(`标签:${actions.label.trim()}`);
-  if (actions.prefer_iframe) parts.push('内嵌原页');
   if (actions.auto_extract) parts.push('自动全文');
-  if (actions.rewrites && actions.rewrites.length > 0) parts.push(`改写×${actions.rewrites.length}`);
   if (actions.skip_ai) parts.push('跳过AI');
   if (actions.auto_summary) parts.push('自动摘要');
   if (actions.auto_translate) parts.push('自动翻译');
@@ -194,7 +172,6 @@ export function evaluateEntry(entry: EvaluableEntry, rules: Rule[]): EvaluationR
   const labelSet = new Set<string>();
   const hits: RuleHit[] = [];
   const merged: StoredRuleActions = {};
-  const rewrites: RuleRewrite[] = [];
 
   for (const rule of ordered) {
     if (!ruleMatchesScope(entry, rule)) continue;
@@ -213,18 +190,12 @@ export function evaluateEntry(entry: EvaluableEntry, rules: Rule[]): EvaluationR
     if (a.collapse) collapse = true;
     if (a.mark_read) merged.mark_read = true;
     if (a.star) merged.star = true;
-    if (a.prefer_iframe) merged.prefer_iframe = true;
     if (a.auto_extract) merged.auto_extract = true;
     if (a.skip_ai) merged.skip_ai = true;
     if (a.auto_summary) merged.auto_summary = true;
     if (a.auto_translate) merged.auto_translate = true;
     if (a.label && a.label.trim()) {
       labelSet.add(a.label.trim());
-    }
-    if (Array.isArray(a.rewrites) && a.rewrites.length > 0) {
-      for (const rw of a.rewrites) {
-        if (rw && rw.pattern) rewrites.push(rw);
-      }
     }
 
     hits.push({
@@ -234,39 +205,12 @@ export function evaluateEntry(entry: EvaluableEntry, rules: Rule[]): EvaluationR
     });
   }
 
-  if (rewrites.length > 0) {
-    merged.rewrites = rewrites;
-  }
-
   return {
     ruleState: hide ? 'hidden' : collapse ? 'collapsed' : 'normal',
     labels: [...labelSet],
     hits,
     actions: merged
   };
-}
-
-export function applyRewrites(
-  text: string,
-  rewrites: RuleRewrite[] | undefined,
-  target: 'title' | 'html'
-): string {
-  if (!text || !rewrites || rewrites.length === 0) return text;
-  let out = text;
-  for (const rw of rewrites) {
-    if (rw.target !== target || !rw.pattern) continue;
-    try {
-      if (rw.isRegex) {
-        const re = new RegExp(rw.pattern, 'gi');
-        out = out.replace(re, rw.replacement ?? '');
-      } else {
-        out = out.split(rw.pattern).join(rw.replacement ?? '');
-      }
-    } catch {
-      // Preserve current text if a rewrite pattern fails at runtime
-    }
-  }
-  return out;
 }
 
 export function mapRuleRow(row: Record<string, unknown>): Rule {
@@ -422,7 +366,6 @@ function evaluateEntryCompiled(entry: EvaluableEntry, compiled: CompiledRule[]):
   const labelSet = new Set<string>();
   const hits: RuleHit[] = [];
   const merged: StoredRuleActions = {};
-  const rewrites: RuleRewrite[] = [];
 
   for (const cr of compiled) {
     const rule = cr.rule;
@@ -442,7 +385,6 @@ function evaluateEntryCompiled(entry: EvaluableEntry, compiled: CompiledRule[]):
     if (a.collapse) collapse = true;
     if (a.mark_read) merged.mark_read = true;
     if (a.star) merged.star = true;
-    if (a.prefer_iframe) merged.prefer_iframe = true;
     if (a.auto_extract) merged.auto_extract = true;
     if (a.skip_ai) merged.skip_ai = true;
     if (a.auto_summary) merged.auto_summary = true;
@@ -450,21 +392,12 @@ function evaluateEntryCompiled(entry: EvaluableEntry, compiled: CompiledRule[]):
     if (a.label && a.label.trim()) {
       labelSet.add(a.label.trim());
     }
-    if (Array.isArray(a.rewrites) && a.rewrites.length > 0) {
-      for (const rw of a.rewrites) {
-        if (rw && rw.pattern) rewrites.push(rw);
-      }
-    }
 
     hits.push({
       ruleId: rule.id,
       ruleName: rule.name,
       summary: cr.summary
     });
-  }
-
-  if (rewrites.length > 0) {
-    merged.rewrites = rewrites;
   }
 
   return {
@@ -509,7 +442,6 @@ export function replayAllEntries(db: RssDatabase): RuleReplayResult {
   let hidden = 0;
   let collapsed = 0;
   let labeled = 0;
-  let preferIframe = 0;
   let lastId = 0;
   const now = Date.now();
 
@@ -540,7 +472,6 @@ export function replayAllEntries(db: RssDatabase): RuleReplayResult {
         if (res.ruleState === 'hidden') hidden += 1;
         else if (res.ruleState === 'collapsed') collapsed += 1;
         if (res.labels.length > 0) labeled += 1;
-        if (res.actions.prefer_iframe) preferIframe += 1;
 
         const nextHitsJson = JSON.stringify(res.hits);
         const nextLabelsJson = JSON.stringify(res.labels);
@@ -583,7 +514,6 @@ export function replayAllEntries(db: RssDatabase): RuleReplayResult {
     hidden,
     collapsed,
     labeled,
-    preferIframe,
     durationMs: Date.now() - started
   };
 }

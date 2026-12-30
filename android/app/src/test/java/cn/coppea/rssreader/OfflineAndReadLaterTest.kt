@@ -14,11 +14,10 @@ import cn.coppea.rssreader.feature.rss.MarkAllReadMutationPayload
 import cn.coppea.rssreader.feature.rss.OfflineMutationReplayer
 import cn.coppea.rssreader.feature.rss.PendingMutationKind
 import cn.coppea.rssreader.feature.rss.PendingMutationRecord
-import cn.coppea.rssreader.feature.rss.READ_LATER_FEED_URL
 import cn.coppea.rssreader.feature.rss.RssClient
 import cn.coppea.rssreader.feature.rss.RssFormatters
-import cn.coppea.rssreader.feature.rss.SaveUrlMutationPayload
 import cn.coppea.rssreader.feature.rss.SetStateMutationPayload
+import cn.coppea.rssreader.feature.rss.SyncCursor
 import cn.coppea.rssreader.feature.rss.TimelineResponseDto
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -43,11 +42,15 @@ internal class InMemoryLocalRssStorage : LocalRssStorage {
     private val contents = LinkedHashMap<Long, EntryDetailDto>()
     private val aiCache = LinkedHashMap<Pair<Long, String>, AiEntryCacheResponseDto>()
     private val mutations = mutableListOf<PendingMutationRecord>()
+    private val syncCursors = LinkedHashMap<String, SyncCursor>()
     private val nextId = AtomicLong(1L)
 
     override fun replaceFeeds(feeds: List<FeedDto>) {
+        val liveIds = feeds.map { it.id }.toSet()
         this.feeds.clear()
         this.feeds.addAll(feeds)
+        entries.entries.removeAll { it.value.feedId !in liveIds }
+        contents.entries.removeAll { it.value.feedId !in liveIds }
     }
 
     override fun getFeeds(): List<FeedDto> = feeds.toList()
@@ -91,6 +94,16 @@ internal class InMemoryLocalRssStorage : LocalRssStorage {
     }
 
     override fun getEntryDetail(entryId: Long): EntryDetailDto? = contents[entryId]
+
+    override fun getSyncCursor(scopeKey: String): SyncCursor = syncCursors[scopeKey] ?: SyncCursor()
+
+    override fun setSyncCursor(scopeKey: String, cursor: SyncCursor) {
+        syncCursors[scopeKey] = cursor
+    }
+
+    override fun resetSyncCursor(scopeKey: String?) {
+        if (scopeKey == null) syncCursors.clear() else syncCursors.remove(scopeKey)
+    }
 
     override fun pruneContents(maxArticles: Int) {
         while (contents.size > maxArticles) {
@@ -192,6 +205,7 @@ internal class InMemoryLocalRssStorage : LocalRssStorage {
         contents.clear()
         aiCache.clear()
         mutations.clear()
+        syncCursors.clear()
     }
 }
 
@@ -215,7 +229,6 @@ class OfflineAndReadLaterTest {
         )
         assertEquals("512 B", RssFormatters.formatBytes(512L))
         assertEquals("2.0 KB", RssFormatters.formatBytes(2048L))
-        assertEquals(READ_LATER_FEED_URL, "internal://read-later")
     }
 
     @Test
@@ -285,22 +298,20 @@ class OfflineAndReadLaterTest {
         assertEquals(true, merged.read)
         assertEquals(true, merged.starred)
 
-        // Ensure SaveUrl & BatchState payloads round-trip cleanly
-        val savePayload = SaveUrlMutationPayload(url = "https://example.com/a", title = "标题", useProxy = true, star = true)
-        assertEquals(savePayload, json.decodeFromString<SaveUrlMutationPayload>(json.encodeToString(savePayload)))
         val batchPayload = BatchStateMutationPayload(ids = listOf(1L, 2L), read = true)
         assertEquals(batchPayload, json.decodeFromString<BatchStateMutationPayload>(json.encodeToString(batchPayload)))
     }
 
     @Test
-    fun rssClientCallsSaveUrlBatchStateAndThrowsHttpStatusException() = runBlocking {
+    fun rssClientCallsSyncBatchContentsBatchStateAndThrowsHttpStatusException() = runBlocking {
         val bodies = CopyOnWriteArrayList<String>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { ex: HttpExchange ->
             val reqBody = ex.requestBody.use { it.readBytes().toString(Charsets.UTF_8) }
-            bodies.add("${ex.requestMethod} ${ex.requestURI.path} :: $reqBody")
+            bodies.add("${ex.requestMethod} ${ex.requestURI.path}?${ex.requestURI.rawQuery.orEmpty()} :: $reqBody")
             val (code, resp) = when (ex.requestURI.path) {
-                "/api/entries/save-url" -> 201 to """{"created":true,"feedId":9,"entry":{"id":99,"feed_id":9,"title":"已保存网页","url":"https://example.com/x","feed_html":"<p>ok</p>","extraction_status":"ok"}}"""
+                "/api/sync" -> 200 to """{"feeds":[{"id":1,"url":"https://a.example/rss","title":"源A"}],"entries":[{"id":10,"feed_id":1,"title":"文章10","updated_at":500}],"nextSinceTs":500,"nextSinceId":10,"hasMore":false,"unreadTotal":1,"serverTime":999}"""
+                "/api/entries/contents" -> 200 to """{"items":[{"id":10,"feed_id":1,"title":"文章10","feed_html":"<p>正文</p>"}],"missingIds":[999]}"""
                 "/api/entries/batch-state" -> 200 to """{"updated":2,"ids":[1,2]}"""
                 else -> 400 to """{"error":"参数错误"}"""
             }
@@ -314,11 +325,16 @@ class OfflineAndReadLaterTest {
             val base = "http://127.0.0.1:${server.address.port}"
             val client = RssClient(OkHttpClient())
 
-            val saved = client.saveUrl(base, "tok", "https://example.com/x", title = "手动标题", useProxy = true, star = true).getOrThrow()
-            assertTrue(saved.created)
-            assertEquals(99L, saved.entry.id)
-            assertEquals(9L, saved.feedId)
-            assertTrue(bodies.any { it.contains("/api/entries/save-url") && it.contains("\"use_proxy\":true") })
+            val syncRes = client.sync(base, "tok", sinceTs = 100L, sinceId = 5L, limit = 50).getOrThrow()
+            assertEquals(1, syncRes.entries.size)
+            assertEquals(500L, syncRes.nextSinceTs)
+            assertEquals(10L, syncRes.nextSinceId)
+            assertTrue(bodies.any { it.contains("/api/sync?since_ts=100&since_id=5&limit=50") })
+
+            val contents = client.getEntriesContents(base, "tok", listOf(10L, 999L, 10L)).getOrThrow()
+            assertEquals(listOf(10L), contents.items.map { it.id })
+            assertEquals(listOf(999L), contents.missingIds)
+            assertTrue(bodies.any { it.contains("/api/entries/contents") && it.contains("\"ids\":[10,999]") })
 
             val batch = client.batchEntryState(base, "tok", listOf(1L, 2L, 2L), read = true).getOrThrow()
             assertEquals(2, batch.updated)
@@ -349,7 +365,6 @@ class OfflineAndReadLaterTest {
                 path == "/api/entries/404/state" -> 404 to """{"error":"missing"}"""
                 path == "/api/entries/batch-state" -> 200 to """{"updated":2,"ids":[2,3]}"""
                 path == "/api/entries/mark-all-read" -> 200 to """{"updated":5}"""
-                path == "/api/entries/save-url" -> 201 to """{"created":true,"feedId":9,"entry":{"id":55,"feed_id":9,"title":"离线保存","url":"https://example.com/off","feed_html":"<p>ok</p>","extraction_status":"ok"}}"""
                 else -> 404 to """{"error":"not found"}"""
             }
             val bytes = resp.toByteArray(Charsets.UTF_8)
@@ -382,17 +397,11 @@ class OfflineAndReadLaterTest {
                 null,
                 json.encodeToString(MarkAllReadMutationPayload(feedId = 1L)),
             )
-            storage.enqueueMutation(
-                PendingMutationKind.SAVE_URL,
-                null,
-                json.encodeToString(SaveUrlMutationPayload(url = "https://example.com/off", star = true)),
-            )
 
             val outcome = OfflineMutationReplayer.replayPending(storage, client, base, "tok")
             assertFalse(outcome.hitOfflineError)
-            assertEquals(4, outcome.flushed)
+            assertEquals(3, outcome.flushed)
             assertTrue(storage.listPendingMutations().isEmpty())
-            assertEquals(55L, storage.getEntryDetail(55L)?.id)
 
             // 5xx keeps mutation in queue and increments retry count
             statusOverride.set(503)

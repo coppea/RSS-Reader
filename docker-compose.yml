@@ -10,8 +10,10 @@ services:
       - "127.0.0.1:3000:3000"
     env_file:
       - .env
-    # 也可直接在 environment 中填入海外中继变量：
+    # 也可直接在 environment 中填入海外中继或 EdgeOne 图片代理变量：
     # environment:
+    #   - HMAC_SECRET=your-shared-hmac-secret
+    #   - IMG_PROXY_BASE_URL=https://img.example.com
     #   - RELAY_URL=https://relay.yourdomain.com/fetch
     #   - RELAY_SECRET=your-relay-secret
     volumes:

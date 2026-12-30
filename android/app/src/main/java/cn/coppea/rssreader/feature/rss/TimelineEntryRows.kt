@@ -203,9 +203,6 @@ internal fun TimelineEntryRow(
                 if (entry.hasVideo) {
                     MochiPill(text = "视频", tint = purple)
                 }
-                if (entry.preferIframe) {
-                    MochiPill(text = "原页", tint = blue)
-                }
                 if (entry.starred) {
                     MochiLucideIcon("star", size = 13.dp, tint = amber)
                 }

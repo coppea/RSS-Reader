@@ -14,11 +14,26 @@ const IMG_TIMEOUT_MS = 10_000;
 const BROWSER_UA =
   'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 
-export function signImageUrl(imgUrl: string, entryOrigin: string, secret: string): string {
+function normalizeBasePrefix(baseUrl?: string | null): string {
+  const trimmed = (baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (trimmed.endsWith('/img')) {
+    return trimmed.slice(0, -4).replace(/\/+$/, '');
+  }
+  return trimmed;
+}
+
+export function signImageUrl(
+  imgUrl: string,
+  entryOrigin: string,
+  secret: string,
+  baseUrl?: string | null
+): string {
   const u = Buffer.from(imgUrl, 'utf-8').toString('base64url');
   const r = Buffer.from(entryOrigin, 'utf-8').toString('base64url');
   const s = crypto.createHmac('sha256', secret).update(`img:${u}:${r}`).digest('base64url');
-  return `/img?u=${u}&r=${r}&s=${s}`;
+  const prefix = normalizeBasePrefix(baseUrl);
+  return `${prefix}/img?u=${u}&r=${r}&s=${s}`;
 }
 
 export function verifyImageSignature(u: string, r: string, s: string, secret: string): boolean {
@@ -132,20 +147,23 @@ export function rewriteHtmlImages(
   html: string,
   entryOrigin: string,
   db: RssDatabase,
-  secret: string
+  secret: string,
+  baseUrl?: string | null
 ): string {
   if (!html) return '';
+  const prefix = normalizeBasePrefix(baseUrl);
+  const externalPrefix = prefix ? `${prefix}/img?` : '';
   return html.replace(/<img\b([^>]*)>/gi, (full, attrs: string) => {
     const srcMatch = attrs.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
     const rawSrc = srcMatch?.[1] ?? srcMatch?.[2] ?? srcMatch?.[3] ?? '';
-    if (!rawSrc || rawSrc.startsWith('data:') || rawSrc.startsWith('/img?')) {
+    if (!rawSrc || rawSrc.startsWith('data:') || rawSrc.startsWith('/img?') || (externalPrefix && rawSrc.startsWith(externalPrefix))) {
       return full;
     }
 
     const host = getHostLower(rawSrc);
     if (!host) return full;
 
-    const proxyUrl = signImageUrl(rawSrc, entryOrigin, secret);
+    const proxyUrl = signImageUrl(rawSrc, entryOrigin, secret, baseUrl);
     if (shouldProxyHost(db, host)) {
       const updatedAttrs = attrs.replace(
         /\bsrc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
@@ -163,12 +181,13 @@ export function resolveThumbnailUrl(
   rawUrl: string | null | undefined,
   entryOrigin: string,
   db: RssDatabase,
-  secret: string
+  secret: string,
+  baseUrl?: string | null
 ): { url: string | null; proxyUrl: string | null; host: string | null } {
   if (!rawUrl) return { url: null, proxyUrl: null, host: null };
   const host = getHostLower(rawUrl);
   if (!host) return { url: null, proxyUrl: null, host: null };
-  const proxyUrl = signImageUrl(rawUrl, entryOrigin, secret);
+  const proxyUrl = signImageUrl(rawUrl, entryOrigin, secret, baseUrl);
   if (shouldProxyHost(db, host)) {
     return { url: proxyUrl, proxyUrl: null, host };
   }
@@ -179,9 +198,10 @@ export function extractThumbnailFromHtml(
   html: string,
   entryOrigin: string,
   db: RssDatabase,
-  secret: string
+  secret: string,
+  baseUrl?: string | null
 ): { url: string | null; proxyUrl: string | null; host: string | null } {
-  return resolveThumbnailUrl(extractFirstThumbnailUrl(html), entryOrigin, db, secret);
+  return resolveThumbnailUrl(extractFirstThumbnailUrl(html), entryOrigin, db, secret, baseUrl);
 }
 
 const directAgent = new Agent({ connect: { timeout: 8000 } });

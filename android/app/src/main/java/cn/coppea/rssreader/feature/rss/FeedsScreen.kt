@@ -89,16 +89,10 @@ fun FeedsScreen(
     val orange = appTone(AppTone.Orange)
     val blue = appTone(AppTone.Blue)
     val amber = appTone(AppTone.Amber)
-    val indigo = appTone(AppTone.Indigo)
     val red = appTone(AppTone.Red)
     val slate = appTone(AppTone.Slate)
 
-    val readLaterFeed = remember(state.feeds) {
-        state.feeds.firstOrNull { it.url == READ_LATER_FEED_URL }
-    }
-    val regularFeeds = remember(state.feeds) {
-        state.feeds.filter { it.url != READ_LATER_FEED_URL }
-    }
+    val regularFeeds = state.feeds
     val groupedFeeds = remember(regularFeeds) {
         regularFeeds
             .groupBy { it.groupName.trim().ifEmpty { "默认" } }
@@ -279,33 +273,6 @@ fun FeedsScreen(
             }
 
             if (trimmedQuery.isEmpty()) {
-                mochiListSection(key = "read-later") {
-                    row(key = "smart-read-later") {
-                        val rlUnread = readLaterFeed?.unreadCount ?: 0
-                        MochiListRow(
-                            title = "稍后阅读",
-                            value = if (rlUnread > 0) "$rlUnread" else null,
-                            chevron = true,
-                            leadingStyle = MochiListLeadingStyle.Tile,
-                            leading = {
-                                MochiListIconTile(containerColor = indigo) {
-                                    MochiLucideIcon("bookmark", size = 16.dp)
-                                }
-                            },
-                            onClick = {
-                                val rl = readLaterFeed
-                                if (rl != null) {
-                                    onOpenScopedTimeline(
-                                        AppRoute.ScopedTimeline(feedId = rl.id, title = "稍后阅读"),
-                                    )
-                                } else {
-                                    toast.show("暂无稍后阅读文章", subtitle = "从其他 App 分享链接即可保存")
-                                }
-                            },
-                        )
-                    }
-                }
-
                 if (errorFeeds.isNotEmpty()) {
                     mochiListSection(
                         key = "error-feeds",

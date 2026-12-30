@@ -23,7 +23,6 @@ enum class PendingMutationKind(val wire: String) {
     SET_STATE("set_state"),
     BATCH_STATE("batch_state"),
     MARK_ALL_READ("mark_all_read"),
-    SAVE_URL("save_url"),
     ;
 
     companion object {
@@ -61,14 +60,6 @@ data class MarkAllReadMutationPayload(
     val group: String? = null,
 )
 
-@Serializable
-data class SaveUrlMutationPayload(
-    val url: String,
-    val title: String? = null,
-    val useProxy: Boolean = false,
-    val star: Boolean = false,
-)
-
 interface LocalRssStorage : AutoCloseable {
     fun replaceFeeds(feeds: List<FeedDto>)
     fun getFeeds(): List<FeedDto>
@@ -84,7 +75,13 @@ interface LocalRssStorage : AutoCloseable {
     ): TimelineResponseDto
 
     fun upsertEntryDetail(detail: EntryDetailDto)
+    fun upsertEntryDetails(details: List<EntryDetailDto>) {
+        for (detail in details) upsertEntryDetail(detail)
+    }
     fun getEntryDetail(entryId: Long): EntryDetailDto?
+    fun getSyncCursor(scopeKey: String): SyncCursor = SyncCursor()
+    fun setSyncCursor(scopeKey: String, cursor: SyncCursor) = Unit
+    fun resetSyncCursor(scopeKey: String? = null) = Unit
     fun pruneContents(maxArticles: Int)
     fun pruneEntries(maxEntries: Int = DEFAULT_MAX_CACHED_ENTRIES)
     fun getUncachedUnreadEntryIds(limit: Int): List<Long>
@@ -133,7 +130,6 @@ object OfflineMutationReplayer {
         api: RssClient,
         base: String,
         token: String,
-        onSavedEntry: ((EntryDetailDto) -> Unit)? = null,
     ): ReplayOutcome {
         val pending = runCatching { storage.listPendingMutations() }.getOrDefault(emptyList())
         if (pending.isEmpty()) return ReplayOutcome(flushed = 0, hitOfflineError = false)
@@ -165,19 +161,6 @@ object OfflineMutationReplayer {
                         continue
                     }
                     api.markAllRead(base, token, p.feedId, p.group).map { Unit }
-                }
-                PendingMutationKind.SAVE_URL -> {
-                    val p = runCatching { json.decodeFromString<SaveUrlMutationPayload>(m.payloadJson) }.getOrNull()
-                    if (p == null) {
-                        storage.deleteMutation(m.id)
-                        continue
-                    }
-                    api.saveUrl(base, token, p.url, p.title, p.useProxy, p.star)
-                        .onSuccess { saved ->
-                            runCatching { storage.upsertEntryDetail(saved.entry) }
-                            onSavedEntry?.invoke(saved.entry)
-                        }
-                        .map { Unit }
                 }
             }
 
@@ -292,6 +275,16 @@ class SqliteLocalRssStorage(
                 )
                 """.trimIndent(),
             )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS sync_state (
+                    scope_key TEXT PRIMARY KEY,
+                    since_ts INTEGER NOT NULL,
+                    since_id INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                )
+                """.trimIndent(),
+            )
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -300,6 +293,18 @@ class SqliteLocalRssStorage(
                 db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_group_pub ON entries(group_name, published_at DESC, id DESC)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_starred_pub ON entries(starred, published_at DESC, id DESC)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS idx_entry_contents_cached ON entry_contents(cached_at DESC)")
+            }
+            if (oldVersion < 3) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS sync_state (
+                        scope_key TEXT PRIMARY KEY,
+                        since_ts INTEGER NOT NULL,
+                        since_id INTEGER NOT NULL,
+                        updated_at INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
             }
         }
     }
@@ -338,6 +343,22 @@ class SqliteLocalRssStorage(
                         put("group_name", nextGroup)
                     }
                     db.update("entries", gcv, "feed_id = ?", arrayOf(f.id.toString()))
+                }
+            }
+            val liveFeedIds = feeds.asSequence().map { it.id }.toSet()
+            if (liveFeedIds.isEmpty()) {
+                db.delete("entry_contents", null, null)
+                db.delete("entries", null, null)
+            } else {
+                val removedFeedIds = prevGroups.keys.filter { it !in liveFeedIds }
+                if (removedFeedIds.isNotEmpty()) {
+                    val placeholders = removedFeedIds.joinToString(",") { "?" }
+                    val args = removedFeedIds.map { it.toString() }.toTypedArray()
+                    db.execSQL(
+                        "DELETE FROM entry_contents WHERE entry_id IN (SELECT id FROM entries WHERE feed_id IN ($placeholders))",
+                        args,
+                    )
+                    db.delete("entries", "feed_id IN ($placeholders)", args)
                 }
             }
             db.setTransactionSuccessful()
@@ -481,67 +502,105 @@ class SqliteLocalRssStorage(
     }
 
     override fun upsertEntryDetail(detail: EntryDetailDto) {
+        upsertEntryDetails(listOf(detail))
+    }
+
+    override fun upsertEntryDetails(details: List<EntryDetailDto>) {
+        if (details.isEmpty()) return
         val db = helper.writableDatabase
         val now = System.currentTimeMillis()
+        val groupMap = readFeedGroupMap(db)
         db.beginTransactionNonExclusive()
         try {
-            val cv = ContentValues().apply {
-                put("entry_id", detail.id)
-                put("detail_json", storageJson.encodeToString(detail))
-                put("cached_at", now)
-            }
-            db.insertWithOnConflict("entry_contents", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            for (detail in details) {
+                val cv = ContentValues().apply {
+                    put("entry_id", detail.id)
+                    put("detail_json", storageJson.encodeToString(detail))
+                    put("cached_at", now)
+                }
+                db.insertWithOnConflict("entry_contents", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
 
-            // Also ensure summary row exists & stays fresh.
-            val summary = EntrySummaryDto(
-                id = detail.id,
-                feedId = detail.feedId,
-                feedTitle = detail.feedTitle,
-                feedSiteUrl = detail.feedSiteUrl,
-                url = detail.url,
-                title = detail.title,
-                author = detail.author,
-                snippet = detail.snippet,
-                publishedAt = detail.publishedAt,
-                fetchedAt = detail.fetchedAt,
-                updatedAt = detail.updatedAt,
-                read = detail.read,
-                starred = detail.starred,
-                ruleState = detail.ruleState,
-                labels = detail.labels,
-                ruleHits = detail.ruleHits,
-                preferIframe = detail.preferIframe,
-                skipAi = detail.skipAi,
-                autoSummary = detail.autoSummary,
-                autoTranslate = detail.autoTranslate,
-                hasVideo = detail.hasVideo,
-                thumbnailUrl = detail.thumbnailUrl,
-                thumbnailProxyUrl = detail.thumbnailProxyUrl,
-                thumbnailHost = detail.thumbnailHost,
-                extractionStatus = detail.extractionStatus,
-            )
-            val groupName = db.rawQuery(
-                "SELECT group_name FROM feeds WHERE id = ?",
-                arrayOf(summary.feedId.toString()),
-            ).use { c -> if (c.moveToFirst()) c.getString(0).orEmpty().ifBlank { "默认" } else "默认" }
-            val ecv = ContentValues().apply {
-                put("id", summary.id)
-                put("feed_id", summary.feedId)
-                put("group_name", groupName)
-                put("published_at", summary.publishedAt)
-                put("read", if (summary.read) 1 else 0)
-                put("starred", if (summary.starred) 1 else 0)
-                put("rule_state", summary.ruleState.ifBlank { "normal" })
-                put("title", summary.title)
-                put("snippet", summary.snippet)
-                put("labels_json", storageJson.encodeToString(summary.labels))
-                put("summary_json", storageJson.encodeToString(summary))
-                put("cached_at", now)
+                // Also ensure summary row exists & stays fresh.
+                val summary = EntrySummaryDto(
+                    id = detail.id,
+                    feedId = detail.feedId,
+                    feedTitle = detail.feedTitle,
+                    feedSiteUrl = detail.feedSiteUrl,
+                    url = detail.url,
+                    title = detail.title,
+                    author = detail.author,
+                    snippet = detail.snippet,
+                    publishedAt = detail.publishedAt,
+                    fetchedAt = detail.fetchedAt,
+                    updatedAt = detail.updatedAt,
+                    read = detail.read,
+                    starred = detail.starred,
+                    ruleState = detail.ruleState,
+                    labels = detail.labels,
+                    ruleHits = detail.ruleHits,
+                    skipAi = detail.skipAi,
+                    autoSummary = detail.autoSummary,
+                    autoTranslate = detail.autoTranslate,
+                    hasVideo = detail.hasVideo,
+                    thumbnailUrl = detail.thumbnailUrl,
+                    thumbnailProxyUrl = detail.thumbnailProxyUrl,
+                    thumbnailHost = detail.thumbnailHost,
+                    extractionStatus = detail.extractionStatus,
+                )
+                val groupName = groupMap[summary.feedId]?.ifBlank { "默认" } ?: "默认"
+                val ecv = ContentValues().apply {
+                    put("id", summary.id)
+                    put("feed_id", summary.feedId)
+                    put("group_name", groupName)
+                    put("published_at", summary.publishedAt)
+                    put("read", if (summary.read) 1 else 0)
+                    put("starred", if (summary.starred) 1 else 0)
+                    put("rule_state", summary.ruleState.ifBlank { "normal" })
+                    put("title", summary.title)
+                    put("snippet", summary.snippet)
+                    put("labels_json", storageJson.encodeToString(summary.labels))
+                    put("summary_json", storageJson.encodeToString(summary))
+                    put("cached_at", now)
+                }
+                db.insertWithOnConflict("entries", null, ecv, SQLiteDatabase.CONFLICT_REPLACE)
             }
-            db.insertWithOnConflict("entries", null, ecv, SQLiteDatabase.CONFLICT_REPLACE)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
+    }
+
+    override fun getSyncCursor(scopeKey: String): SyncCursor {
+        val db = helper.readableDatabase
+        db.rawQuery(
+            "SELECT since_ts, since_id FROM sync_state WHERE scope_key = ?",
+            arrayOf(scopeKey),
+        ).use { c ->
+            if (!c.moveToFirst()) return SyncCursor()
+            return SyncCursor(
+                sinceTs = c.getLong(0).coerceAtLeast(0L),
+                sinceId = c.getLong(1).coerceAtLeast(0L),
+            )
+        }
+    }
+
+    override fun setSyncCursor(scopeKey: String, cursor: SyncCursor) {
+        val db = helper.writableDatabase
+        val cv = ContentValues().apply {
+            put("scope_key", scopeKey)
+            put("since_ts", cursor.sinceTs.coerceAtLeast(0L))
+            put("since_id", cursor.sinceId.coerceAtLeast(0L))
+            put("updated_at", System.currentTimeMillis())
+        }
+        db.insertWithOnConflict("sync_state", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    override fun resetSyncCursor(scopeKey: String?) {
+        val db = helper.writableDatabase
+        if (scopeKey == null) {
+            db.delete("sync_state", null, null)
+        } else {
+            db.delete("sync_state", "scope_key = ?", arrayOf(scopeKey))
         }
     }
 
@@ -801,6 +860,7 @@ class SqliteLocalRssStorage(
             db.delete("entry_contents", null, null)
             db.delete("entry_ai_cache", null, null)
             db.delete("pending_mutations", null, null)
+            db.delete("sync_state", null, null)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -820,6 +880,6 @@ class SqliteLocalRssStorage(
 
     companion object {
         const val DB_NAME = "rss_local_cache_v1.db"
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
     }
 }

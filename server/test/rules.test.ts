@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Rule } from '@rss-reader/shared';
+import type { Rule } from '../src/types.js';
 import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../src/config.js';
 import { initSchema, openDatabase } from '../src/db.js';
 import { FeedScheduler } from '../src/scheduler.js';
 import { createApp } from '../src/app.js';
 import {
-  applyRewrites,
   evaluateEntry,
   replayAllEntries,
   validateRuleDefinition,
@@ -77,26 +76,25 @@ describe('pure rule engine', () => {
     expect(res.hits.map((h) => h.ruleId)).toEqual([1, 2, 4]);
   });
 
-  it('enforces hide > collapse precedence and merges rewrites', () => {
+  it('enforces hide > collapse precedence and merges action flags', () => {
     const rules = [
       makeRule({
         id: 1,
         name: '折叠',
         priority: 10,
-        actions: { collapse: true, rewrites: [{ target: 'title', pattern: '【广告】', replacement: '' }] }
+        actions: { collapse: true, auto_extract: true }
       }),
       makeRule({
         id: 2,
         name: '隐藏',
         priority: 20,
-        actions: { hide: true, prefer_iframe: true }
+        actions: { hide: true, auto_summary: true }
       })
     ];
     const res = evaluateEntry(sampleEntry, rules);
     expect(res.ruleState).toBe('hidden');
-    expect(res.actions.prefer_iframe).toBe(true);
-    expect(applyRewrites(sampleEntry.title, res.actions.rewrites, 'title')).toBe('双十一京东满减攻略');
-    expect(applyRewrites('<p>广告文本</p>', [{ target: 'html', pattern: '广告', replacement: '', isRegex: true }], 'html')).toBe('<p>文本</p>');
+    expect(res.actions.auto_extract).toBe(true);
+    expect(res.actions.auto_summary).toBe(true);
   });
 
   it('rejects ReDoS / invalid regex patterns during validation', () => {
@@ -169,7 +167,7 @@ describe('rules DB migration & API integration', () => {
     db.close();
   });
 
-  it('supports rule CRUD, preview, replay, hidden filter, prefer_iframe, rewrites, and reversibility', async () => {
+  it('supports rule CRUD, preview, replay, hidden filter, and reversibility', async () => {
     const config = loadConfig({ dbPath: ':memory:', appToken: 'tok', hmacSecret: 'sec' });
     const db = openDatabase(':memory:');
     const app = createApp(db, config, new FeedScheduler(db, config));
@@ -193,64 +191,56 @@ describe('rules DB migration & API integration', () => {
         scope: 'feed',
         feed_id: f1,
         match: { mode: 'any', conditions: [] },
-        actions: { prefer_iframe: true }
+        actions: { auto_extract: true }
       })
     })).json() as { checked: number; matched: number };
     expect(prevRes.matched).toBe(1);
 
-    // Create rule with hide + prefer_iframe + label + non-destructive rewrite + replayAfter
+    // Create rule with hide + label + auto_extract + replayAfter
     const createRes = await (await app.request('/api/rules', {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        name: '隐藏推广并改写',
+        name: '隐藏推广并标记',
         scope: 'feed',
         feed_id: f1,
         match: { mode: 'any', conditions: [{ field: 'title', op: 'contains', value: '推广' }] },
         actions: {
           hide: true,
-          prefer_iframe: true,
-          label: '已标记',
-          rewrites: [
-            { target: 'title', pattern: '【推广】', replacement: '' },
-            { target: 'html', pattern: '尾巴', replacement: '' }
-          ]
+          auto_extract: true,
+          label: '已标记'
         },
         replayAfter: true
       })
-    })).json() as { rule: Rule; replay: { hidden: number; preferIframe: number } };
+    })).json() as { rule: Rule; replay: { hidden: number; labeled: number } };
     expect(createRes.replay.hidden).toBe(1);
-    expect(createRes.replay.preferIframe).toBe(1);
+    expect(createRes.replay.labeled).toBe(1);
 
-    // Hidden from normal timeline, visible in hidden filter with rewritten title
+    // Hidden from normal timeline, visible in hidden filter
     const normalTl = await (await app.request('/api/timeline?filter=all', { headers })).json() as { items: unknown[] };
     expect(normalTl.items).toHaveLength(0);
 
     const hiddenTl = await (await app.request('/api/timeline?filter=hidden', { headers })).json() as {
-      items: Array<{ title: string; prefer_iframe: boolean; labels: string[] }>;
+      items: Array<{ title: string; labels: string[] }>;
     };
     expect(hiddenTl.items).toHaveLength(1);
-    expect(hiddenTl.items[0].title).toBe('测试文章');
-    expect(hiddenTl.items[0].prefer_iframe).toBe(true);
+    expect(hiddenTl.items[0].title).toBe('【推广】测试文章');
     expect(hiddenTl.items[0].labels).toEqual(['已标记']);
 
     const detail = await (await app.request(`/api/entries/${e1}`, { headers })).json() as {
       title: string;
       feed_html: string;
-      prefer_iframe: boolean;
     };
-    expect(detail.title).toBe('测试文章');
-    expect(detail.feed_html).toBe('<p>原文</p>');
-    expect(detail.prefer_iframe).toBe(true);
+    expect(detail.title).toBe('【推广】测试文章');
+    expect(detail.feed_html).toBe('<p>原文尾巴</p>');
 
-    // Delete rule with replay=1 -> fully reversible! Original title and html come right back!
+    // Delete rule with replay=1 -> fully reversible!
     await app.request(`/api/rules/${createRes.rule.id}?replay=1`, { method: 'DELETE', headers });
     const restoredTl = await (await app.request('/api/timeline?filter=all', { headers })).json() as {
-      items: Array<{ title: string; prefer_iframe: boolean; labels: string[] }>;
+      items: Array<{ title: string; labels: string[] }>;
     };
     expect(restoredTl.items).toHaveLength(1);
     expect(restoredTl.items[0].title).toBe('【推广】测试文章');
-    expect(restoredTl.items[0].prefer_iframe).toBe(false);
     expect(restoredTl.items[0].labels).toEqual([]);
 
     const beforeUpdated = (db.prepare('SELECT updated_at FROM entries WHERE id = ?').get(e1) as { updated_at: number }).updated_at;

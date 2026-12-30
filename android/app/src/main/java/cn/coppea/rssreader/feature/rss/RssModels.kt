@@ -54,7 +54,6 @@ data class EntrySummaryDto(
     @SerialName("rule_state") val ruleState: String = "normal",
     val labels: List<String> = emptyList(),
     @SerialName("rule_hits") val ruleHits: List<RuleHitDto> = emptyList(),
-    @SerialName("prefer_iframe") val preferIframe: Boolean = false,
     @SerialName("skip_ai") val skipAi: Boolean = false,
     @SerialName("auto_summary") val autoSummary: Boolean = false,
     @SerialName("auto_translate") val autoTranslate: Boolean = false,
@@ -83,7 +82,6 @@ data class EntryDetailDto(
     @SerialName("rule_state") val ruleState: String = "normal",
     val labels: List<String> = emptyList(),
     @SerialName("rule_hits") val ruleHits: List<RuleHitDto> = emptyList(),
-    @SerialName("prefer_iframe") val preferIframe: Boolean = false,
     @SerialName("skip_ai") val skipAi: Boolean = false,
     @SerialName("auto_summary") val autoSummary: Boolean = false,
     @SerialName("auto_translate") val autoTranslate: Boolean = false,
@@ -104,6 +102,28 @@ data class TimelineResponseDto(
     val nextCursor: String? = null,
     val hasMore: Boolean = false,
     val unreadTotal: Int = 0,
+)
+
+@Serializable
+data class SyncResponseDto(
+    val feeds: List<FeedDto> = emptyList(),
+    val entries: List<EntrySummaryDto> = emptyList(),
+    val nextSinceTs: Long = 0L,
+    val nextSinceId: Long = 0L,
+    val hasMore: Boolean = false,
+    val unreadTotal: Int = 0,
+    val serverTime: Long = 0L,
+)
+
+@Serializable
+data class BatchEntryContentsResponseDto(
+    val items: List<EntryDetailDto> = emptyList(),
+    val missingIds: List<Long> = emptyList(),
+)
+
+data class SyncCursor(
+    val sinceTs: Long = 0L,
+    val sinceId: Long = 0L,
 )
 
 @Serializable
@@ -210,26 +230,16 @@ data class RuleMatchDto(
 )
 
 @Serializable
-data class RuleRewriteDto(
-    val target: String = "title",
-    val pattern: String = "",
-    val replacement: String = "",
-    val isRegex: Boolean = false,
-)
-
-@Serializable
 data class RuleActionsDto(
     val hide: Boolean = false,
     val collapse: Boolean = false,
     @SerialName("mark_read") val markRead: Boolean = false,
     val star: Boolean = false,
     val label: String? = null,
-    @SerialName("prefer_iframe") val preferIframe: Boolean = false,
     @SerialName("auto_extract") val autoExtract: Boolean = false,
     @SerialName("skip_ai") val skipAi: Boolean = false,
     @SerialName("auto_summary") val autoSummary: Boolean = false,
     @SerialName("auto_translate") val autoTranslate: Boolean = false,
-    val rewrites: List<RuleRewriteDto> = emptyList(),
 )
 
 @Serializable
@@ -280,7 +290,6 @@ data class RuleReplayResultDto(
     val hidden: Int = 0,
     val collapsed: Int = 0,
     val labeled: Int = 0,
-    val preferIframe: Int = 0,
     val durationMs: Long = 0L,
 )
 
@@ -409,25 +418,11 @@ enum class AiTranslateMode(val wire: String, val label: String) {
     TRANSLATED("translated", "译文"),
 }
 
-const val READ_LATER_FEED_URL = "internal://read-later"
-
-@Serializable
-data class SaveUrlResponseDto(
-    val entry: EntryDetailDto,
-    val created: Boolean = true,
-    val feedId: Long = 0L,
-)
-
 @Serializable
 data class BatchEntryStateResponseDto(
     val updated: Int = 0,
     val ids: List<Long> = emptyList(),
 )
-
-sealed interface SaveUrlOutcome {
-    data class Saved(val entry: EntryDetailDto, val created: Boolean) : SaveUrlOutcome
-    data class QueuedOffline(val url: String) : SaveUrlOutcome
-}
 
 @Serializable
 data class ErrorResponseDto(
@@ -571,8 +566,7 @@ fun resolveInitialArticleMode(
     return 0
 }
 
-fun canEditArticleFeed(feed: FeedDto?): Boolean =
-    feed != null && feed.url != READ_LATER_FEED_URL
+fun canEditArticleFeed(feed: FeedDto?): Boolean = feed != null
 
 fun formatFindMatchCounter(activeMatchOrdinal: Int, totalMatches: Int): String =
     if (totalMatches <= 0) {

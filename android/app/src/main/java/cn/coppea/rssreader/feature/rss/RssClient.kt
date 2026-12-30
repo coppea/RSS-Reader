@@ -260,7 +260,6 @@ class RssClient(
                 put("collapse", a.collapse)
                 put("mark_read", a.markRead)
                 put("star", a.star)
-                put("prefer_iframe", a.preferIframe)
                 put("auto_extract", a.autoExtract)
                 put("skip_ai", a.skipAi)
                 put("auto_summary", a.autoSummary)
@@ -268,24 +267,6 @@ class RssClient(
                 val cleanLabel = a.label?.trim().orEmpty()
                 if (cleanLabel.isNotEmpty()) {
                     put("label", cleanLabel)
-                }
-                val cleanRewrites = a.rewrites.filter { it.pattern.isNotEmpty() }
-                if (cleanRewrites.isNotEmpty()) {
-                    put(
-                        "rewrites",
-                        buildJsonArray {
-                            cleanRewrites.forEach { rw ->
-                                add(
-                                    buildJsonObject {
-                                        put("target", rw.target)
-                                        put("pattern", rw.pattern)
-                                        put("replacement", rw.replacement)
-                                        put("isRegex", rw.isRegex)
-                                    },
-                                )
-                            }
-                        },
-                    )
                 }
             },
         )
@@ -420,6 +401,50 @@ class RssClient(
         }
     }
 
+    suspend fun sync(
+        base: String,
+        token: String,
+        sinceTs: Long = 0L,
+        sinceId: Long = 0L,
+        limit: Int = 300,
+    ): Result<SyncResponseDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = "$base/api/sync".toHttpUrlOrNull()
+                ?: error("服务器地址无效")
+            val url = baseUrl.newBuilder()
+                .addQueryParameter("since_ts", sinceTs.coerceAtLeast(0L).toString())
+                .addQueryParameter("since_id", sinceId.coerceAtLeast(0L).toString())
+                .addQueryParameter("limit", limit.coerceIn(1, 300).toString())
+                .build()
+                .toString()
+            executeJson(authRequest(url, token).get().build())
+        }
+    }
+
+    suspend fun getEntriesContents(
+        base: String,
+        token: String,
+        ids: List<Long>,
+    ): Result<BatchEntryContentsResponseDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanIds = ids.distinct().filter { it > 0L }.take(30)
+            require(cleanIds.isNotEmpty()) { "缺少有效的文章 ID" }
+            val payload = buildJsonObject {
+                put(
+                    "ids",
+                    buildJsonArray {
+                        cleanIds.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                    },
+                )
+            }
+            executeJson(
+                authRequest("$base/api/entries/contents", token)
+                    .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
+
     suspend fun getEntry(base: String, token: String, entryId: Long): Result<EntryDetailDto> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -452,29 +477,6 @@ class RssClient(
             }
             executeJson(
                 authRequest("$base/api/entries/$entryId/state", token)
-                    .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
-                    .build(),
-            )
-        }
-    }
-
-    suspend fun saveUrl(
-        base: String,
-        token: String,
-        url: String,
-        title: String? = null,
-        useProxy: Boolean = false,
-        star: Boolean = false,
-    ): Result<SaveUrlResponseDto> = withContext(Dispatchers.IO) {
-        runCatching {
-            val payload = buildJsonObject {
-                put("url", url.trim())
-                if (!title.isNullOrBlank()) put("title", title.trim())
-                put("use_proxy", useProxy)
-                put("star", star)
-            }
-            executeJson(
-                authRequest("$base/api/entries/save-url", token)
                     .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
                     .build(),
             )

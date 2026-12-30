@@ -56,25 +56,16 @@ export interface RuleMatch {
   conditions: RuleCondition[];
 }
 
-export interface RuleRewrite {
-  target: 'title' | 'html';
-  pattern: string;
-  replacement: string;
-  isRegex?: boolean;
-}
-
 export interface RuleActions {
   hide?: boolean;
   collapse?: boolean;
   mark_read?: boolean;
   star?: boolean;
   label?: string;
-  prefer_iframe?: boolean;
   auto_extract?: boolean;
   skip_ai?: boolean;
   auto_summary?: boolean;
   auto_translate?: boolean;
-  rewrites?: RuleRewrite[];
 }
 
 export interface RuleHit {
@@ -138,7 +129,6 @@ export interface RuleReplayResult {
   hidden: number;
   collapsed: number;
   labeled: number;
-  preferIframe: number;
   durationMs: number;
 }
 
@@ -159,7 +149,6 @@ export interface EntrySummary {
   rule_state: string;
   labels: string[];
   rule_hits: RuleHit[];
-  prefer_iframe: boolean;
   skip_ai: boolean;
   auto_summary: boolean;
   auto_translate: boolean;
@@ -182,6 +171,25 @@ export interface TimelineResponse {
   nextCursor: string | null;
   hasMore: boolean;
   unreadTotal: number;
+}
+
+export interface SyncResponse {
+  feeds: Feed[];
+  entries: EntrySummary[];
+  nextSinceTs: number;
+  nextSinceId: number;
+  hasMore: boolean;
+  unreadTotal: number;
+  serverTime: number;
+}
+
+export interface BatchEntryContentsInput {
+  ids: number[];
+}
+
+export interface BatchEntryContentsResponse {
+  items: EntryDetail[];
+  missingIds: number[];
 }
 
 export interface HealthResponse {
@@ -299,23 +307,6 @@ export interface PurgeResult {
   remaining: number;
   retentionDays: number;
   ranAt: number;
-}
-
-// Read-it-later & Batch Entry State
-export const READ_LATER_FEED_URL = 'internal://read-later';
-
-export interface SaveUrlInput {
-  url: string;
-  title?: string;
-  use_proxy?: boolean;
-  star?: boolean;
-  read?: boolean;
-}
-
-export interface SaveUrlResponse {
-  entry: EntryDetail;
-  created: boolean;
-  feedId: number;
 }
 
 export interface BatchEntryStateInput {

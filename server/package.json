@@ -14,7 +14,6 @@
   "dependencies": {
     "@hono/node-server": "^2.2.0",
     "@mozilla/readability": "^0.6.0",
-    "@rss-reader/shared": "*",
     "defuddle": "^0.19.13",
     "fast-xml-parser": "^5.12.2",
     "hono": "^4.12.0",

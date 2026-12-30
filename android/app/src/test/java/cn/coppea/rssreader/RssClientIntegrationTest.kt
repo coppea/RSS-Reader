@@ -5,7 +5,6 @@ import cn.coppea.rssreader.feature.rss.RuleActionsDto
 import cn.coppea.rssreader.feature.rss.RuleConditionDto
 import cn.coppea.rssreader.feature.rss.RuleInputDto
 import cn.coppea.rssreader.feature.rss.RuleMatchDto
-import cn.coppea.rssreader.feature.rss.RuleRewriteDto
 import cn.coppea.rssreader.feature.rss.RssClient
 import cn.coppea.rssreader.feature.rss.TranslatableBlockDto
 import cn.coppea.rssreader.feature.rss.UpdateAiSettingsInput
@@ -148,13 +147,13 @@ class RssClientIntegrationTest {
                 ex,
                 200,
                 "application/json",
-                """[{"id":1,"name":"hlj.fun 默认原页","scope":"feed","feed_id":6,"group_name":null,"priority":100,"enabled":true,"match":{"mode":"any","conditions":[]},"actions":{"prefer_iframe":true},"updated_at":1798517028446},{"id":2,"name":"折叠线报推广","scope":"feed","feed_id":3,"group_name":null,"priority":100,"enabled":true,"match":{"mode":"any","conditions":[{"field":"title","op":"contains","value":"线报"}]},"actions":{"hide":false,"label":"推广","collapse":true},"updated_at":1798517115747}]""",
+                """[{"id":1,"name":"hlj.fun 自动全文","scope":"feed","feed_id":6,"group_name":null,"priority":100,"enabled":true,"match":{"mode":"any","conditions":[]},"actions":{"auto_extract":true},"updated_at":1798517028446},{"id":2,"name":"折叠线报推广","scope":"feed","feed_id":3,"group_name":null,"priority":100,"enabled":true,"match":{"mode":"any","conditions":[{"field":"title","op":"contains","value":"线报"}]},"actions":{"hide":false,"label":"推广","collapse":true},"updated_at":1798517115747}]""",
             )
             method == "POST" && path == "/api/rules" -> respond(
                 ex,
                 201,
                 "application/json",
-                """{"rule":{"id":3,"name":"新建规则","scope":"global","feed_id":null,"group_name":null,"priority":50,"enabled":true,"match":{"mode":"all","conditions":[{"field":"title","op":"contains","value":"广告","caseSensitive":false}]},"actions":{"hide":true,"label":"推广","rewrites":[{"target":"title","pattern":"[广告]","replacement":"","isRegex":false}]},"updated_at":1798517200000},"replay":{"processed":12,"hidden":2,"collapsed":0,"labeled":2,"preferIframe":0,"durationMs":9}}""",
+                """{"rule":{"id":3,"name":"新建规则","scope":"global","feed_id":null,"group_name":null,"priority":50,"enabled":true,"match":{"mode":"all","conditions":[{"field":"title","op":"contains","value":"广告","caseSensitive":false}]},"actions":{"hide":true,"label":"推广"},"updated_at":1798517200000},"replay":{"processed":12,"hidden":2,"collapsed":0,"labeled":2,"durationMs":9}}""",
             )
             method == "POST" && path == "/api/rules/preview" -> respond(
                 ex,
@@ -166,25 +165,25 @@ class RssClientIntegrationTest {
                 ex,
                 200,
                 "application/json",
-                """{"rule":{"id":2,"name":"折叠线报推广","scope":"feed","feed_id":3,"group_name":null,"priority":100,"enabled":false,"match":{"mode":"any","conditions":[]},"actions":{"collapse":true,"rewrites":[{"target":"title","pattern":"线报","replacement":"优惠","isRegex":false}]},"updated_at":1798517115999},"replay":{"processed":10,"hidden":0,"collapsed":0,"labeled":0,"preferIframe":1,"durationMs":12}}""",
+                """{"rule":{"id":2,"name":"折叠线报推广","scope":"feed","feed_id":3,"group_name":null,"priority":100,"enabled":false,"match":{"mode":"any","conditions":[]},"actions":{"collapse":true,"label":"优惠"},"updated_at":1798517115999},"replay":{"processed":10,"hidden":0,"collapsed":0,"labeled":0,"durationMs":12}}""",
             )
             method == "DELETE" && path == "/api/rules/2" -> respond(
                 ex,
                 200,
                 "application/json",
-                """{"ok":true,"replay":{"processed":10,"hidden":0,"collapsed":0,"labeled":0,"preferIframe":1,"durationMs":8}}""",
+                """{"ok":true,"replay":{"processed":10,"hidden":0,"collapsed":0,"labeled":0,"durationMs":8}}""",
             )
             method == "POST" && path == "/api/rules/replay" -> respond(
                 ex,
                 200,
                 "application/json",
-                """{"processed":70,"hidden":0,"collapsed":8,"labeled":8,"preferIframe":10,"durationMs":15}""",
+                """{"processed":70,"hidden":0,"collapsed":8,"labeled":8,"durationMs":15}""",
             )
             method == "GET" && path == "/api/timeline" -> respond(
                 ex,
                 200,
                 "application/json",
-                """{"items":[{"id":53,"feed_id":3,"feed_title":"博海拾贝","feed_site_url":"https://www.bohaishibei.com/","url":"https://www.bohaishibei.com/post/1/","title":"13.79元包邮","snippet":"摘要","published_at":1700000000000,"read":false,"starred":false,"rule_state":"collapsed","labels":["推广"],"rule_hits":[{"ruleId":2,"ruleName":"折叠线报推广","summary":["折叠"]}],"prefer_iframe":true,"has_video":true,"thumbnail_url":"/img?u=1","thumbnail_proxy_url":null,"thumbnail_host":"assets.example","extraction_status":"none"}],"nextCursor":"1700000000000:53","hasMore":true,"unreadTotal":18}""",
+                """{"items":[{"id":53,"feed_id":3,"feed_title":"博海拾贝","feed_site_url":"https://www.bohaishibei.com/","url":"https://www.bohaishibei.com/post/1/","title":"13.79元包邮","snippet":"摘要","published_at":1700000000000,"read":false,"starred":false,"rule_state":"collapsed","labels":["推广"],"rule_hits":[{"ruleId":2,"ruleName":"折叠线报推广","summary":["折叠"]}],"has_video":true,"thumbnail_url":"/img?u=1","thumbnail_proxy_url":null,"thumbnail_host":"assets.example","extraction_status":"none"}],"nextCursor":"1700000000000:53","hasMore":true,"unreadTotal":18}""",
             )
             method == "GET" && path == "/api/entries/53" -> respond(
                 ex,
@@ -291,7 +290,7 @@ class RssClientIntegrationTest {
 
         val rules = client.getRules(baseUrl, "tok").getOrThrow()
         assertEquals(2, rules.size)
-        assertTrue(rules[0].actions.preferIframe)
+        assertTrue(rules[0].actions.autoExtract)
         assertTrue(rules[1].actions.collapse)
         assertEquals("推广", rules[1].actions.label)
         assertFalse(client.setRuleEnabled(baseUrl, "tok", 2L, false).getOrThrow().rule?.enabled ?: true)
@@ -307,16 +306,14 @@ class RssClientIntegrationTest {
             actions = RuleActionsDto(
                 hide = true,
                 label = "推广",
-                rewrites = listOf(RuleRewriteDto(target = "title", pattern = "[广告]", replacement = "", isRegex = false)),
             ),
             replayAfter = true,
         )
         val createdRule = client.createRule(baseUrl, "tok", ruleInput).getOrThrow()
         assertEquals(3L, createdRule.rule?.id)
         assertEquals(12, createdRule.replay?.processed)
-        assertEquals(1, createdRule.rule?.actions?.rewrites?.size)
         val updatedRule = client.updateRule(baseUrl, "tok", 2L, ruleInput.copy(name = "更新规则")).getOrThrow()
-        assertEquals("优惠", updatedRule.rule?.actions?.rewrites?.firstOrNull()?.replacement)
+        assertEquals("优惠", updatedRule.rule?.actions?.label)
         val previewRes = client.previewRule(baseUrl, "tok", ruleInput).getOrThrow()
         assertEquals(50, previewRes.checked)
         assertEquals(3, previewRes.matched)
@@ -324,7 +321,6 @@ class RssClientIntegrationTest {
         val createBody = recordedBodies.first { it.startsWith("POST /api/rules ::") }
         assertTrue(createBody.contains("\"field\":\"title\""))
         assertTrue(createBody.contains("\"op\":\"contains\""))
-        assertTrue(createBody.contains("\"rewrites\""))
         assertTrue(createBody.contains("\"replayAfter\":true"))
         assertEquals(10, client.deleteRule(baseUrl, "tok", 2L, replay = true).getOrThrow().replay?.processed)
         assertEquals(8, client.replayRules(baseUrl, "tok").getOrThrow().collapsed)
@@ -332,7 +328,6 @@ class RssClientIntegrationTest {
         val tl = client.getTimeline(baseUrl, "tok", EntryFilter.HIDDEN, feedId = 3L, group = "杂谈", label = "推广", query = "包邮", cursor = "c1", limit = 20).getOrThrow()
         assertEquals("collapsed", tl.items.first().ruleState)
         assertEquals("折叠线报推广", tl.items.first().ruleHits.first().ruleName)
-        assertTrue(tl.items.first().preferIframe)
         assertTrue(tl.items.first().hasVideo)
         assertTrue(recordedRequests.any { it.contains("filter=hidden") && it.contains("feedId=3") && it.contains("label=") && it.contains("cursor=c1") })
 

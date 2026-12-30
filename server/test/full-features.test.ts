@@ -49,36 +49,31 @@ afterEach(() => {
 });
 
 describe('full feature API integration', () => {
-  it('handles session lifecycle: GET, invalid POST, valid POST, DELETE', async () => {
+  it('handles Bearer-only session probe and rejects cookie login/logout routes', async () => {
     const { app } = createHarness();
 
     const unauth = await (await app.request('/api/session')).json() as { authenticated: boolean };
     expect(unauth.authenticated).toBe(false);
 
-    const badLogin = await app.request('/api/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: 'wrong-token' })
-    });
-    expect(badLogin.status).toBe(401);
+    const badBearer = await (await app.request('/api/session', {
+      headers: { Authorization: 'Bearer wrong-token' }
+    })).json() as { authenticated: boolean };
+    expect(badBearer.authenticated).toBe(false);
 
-    const okLogin = await app.request('/api/session', {
+    const okBearer = await (await app.request('/api/session', {
+      headers: { Authorization: 'Bearer secret-token' }
+    })).json() as { authenticated: boolean };
+    expect(okBearer.authenticated).toBe(true);
+
+    const postLogin = await app.request('/api/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: 'secret-token' })
     });
-    expect(okLogin.status).toBe(200);
-    const cookie = okLogin.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect(cookie).toContain('rss_session=');
+    expect(postLogin.status).toBe(404);
 
-    const authed = await (await app.request('/api/session', { headers: { Cookie: cookie } })).json() as {
-      authenticated: boolean;
-    };
-    expect(authed.authenticated).toBe(true);
-
-    const logout = await app.request('/api/session', { method: 'DELETE' });
-    expect(logout.status).toBe(200);
-    expect(logout.headers.get('set-cookie')).toContain('Max-Age=0');
+    const deleteLogout = await app.request('/api/session', { method: 'DELETE' });
+    expect(deleteLogout.status).toBe(404);
   });
 
   it('supports feed CRUD, validation, duplicate check, and FTS cleanup on delete', async () => {

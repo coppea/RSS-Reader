@@ -100,7 +100,6 @@ fun ScopedTimelineScreen(
     val actionSheet = rememberSaveableMochiSheetState()
 
     val currentFeed = route.feedId?.let { id -> state.feeds.firstOrNull { it.id == id } }
-    val isReadLater = currentFeed?.url == READ_LATER_FEED_URL
     val screenTitle = currentFeed?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) } ?: route.title
     val groupName = if (currentFeed == null && !isHiddenLocked) route.group?.takeIf { it.isNotBlank() } else null
 
@@ -198,24 +197,6 @@ fun ScopedTimelineScreen(
         )
     }
 
-    val readLaterMenuItems = remember {
-        persistentListOf(
-            MochiItem(
-                label = "全部标为已读",
-                icon = { tint -> MochiLucideIcon("check-check", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "为此列表新建规则",
-                divider = true,
-                icon = { tint -> MochiLucideIcon("filter", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "管理内容规则",
-                icon = { tint -> MochiLucideIcon("sliders-horizontal", size = 18.dp, tint = tint) },
-            ),
-        )
-    }
-
     val groupMenuItems = remember {
         persistentListOf(
             MochiItem(
@@ -240,27 +221,6 @@ fun ScopedTimelineScreen(
             navigationIcon = { MochiBackButton(history = backTitle) },
             actions = {
                 when {
-                    currentFeed != null && isReadLater -> {
-                        MochiBarIconDropdown(
-                            expanded = menuOpen,
-                            onExpandedChange = { menuOpen = it },
-                            items = readLaterMenuItems,
-                            onItemClick = { index ->
-                                menuOpen = false
-                                when (index) {
-                                    0 -> confirmMarkAll = true
-                                    1 -> onCreateRuleForFeed(currentFeed.id)
-                                    2 -> onOpenRules()
-                                }
-                            },
-                            navId = "scoped.readlater.menu",
-                            contentKey = "readlater-menu",
-                            modifier = Modifier.semantics { contentDescription = "稍后阅读操作" },
-                        ) {
-                            MochiLucideIcon("ellipsis", size = 19.dp)
-                        }
-                    }
-
                     currentFeed != null -> {
                         MochiBarIconDropdown(
                             expanded = menuOpen,
@@ -333,20 +293,14 @@ fun ScopedTimelineScreen(
                 )
             },
             onRefresh = {
-                if (isReadLater) {
-                    store.flushPendingMutations()
-                    store.reloadFeeds()
-                    loadPage(reset = true)
-                } else {
-                    store.refreshScope(route.feedId, reloadGlobalTimeline = false)
-                        .onSuccess { added ->
-                            toast.show(if (added > 0) "拉取到 $added 篇新文章" else "已是最新")
-                        }
-                        .onFailure { err ->
-                            toast.show("刷新失败", subtitle = err.message)
-                        }
-                    loadPage(reset = true)
-                }
+                store.refreshScope(route.feedId, reloadGlobalTimeline = false)
+                    .onSuccess { added ->
+                        toast.show(if (added > 0) "拉取到 $added 篇新文章" else "已是最新")
+                    }
+                    .onFailure { err ->
+                        toast.show("刷新失败", subtitle = err.message)
+                    }
+                loadPage(reset = true)
             },
         ) {
             if (!isHiddenLocked) {
@@ -404,7 +358,6 @@ fun ScopedTimelineScreen(
                     item(key = "empty") {
                         val emptyMsg = when {
                             searchQuery.isNotBlank() -> "换个关键词试试，或切换到「全部」。"
-                            isReadLater -> "在其他 App 中点击「分享 → RSS 阅读器」即可将任意网页存到这里。"
                             activeFilter == EntryFilter.HIDDEN -> "当前没有被规则隐藏的文章。"
                             activeFilter == EntryFilter.STARRED -> "左滑或阅读时点星标收藏喜欢的内容。"
                             else -> "当前筛选下没有文章，下拉可刷新。"
@@ -414,7 +367,7 @@ fun ScopedTimelineScreen(
                             message = emptyMsg,
                             icon = {
                                 MochiLucideIcon(
-                                    name = if (isReadLater) "bookmark" else "inbox",
+                                    name = "inbox",
                                     size = 34.dp,
                                     tint = slate,
                                 )
@@ -549,7 +502,7 @@ fun ScopedTimelineScreen(
         },
     )
 
-    if (currentFeed != null && !isReadLater) {
+    if (currentFeed != null) {
         FeedEditorSheet(
             state = editorSheet,
             editingFeed = currentFeed,

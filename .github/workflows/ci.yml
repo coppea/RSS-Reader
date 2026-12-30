@@ -121,11 +121,18 @@ jobs:
             sleep 1
           done
 
-          curl -fsS http://127.0.0.1:13000/ | grep -qi '<html'
+          ROOT_CODE="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:13000/)"
+          test "$ROOT_CODE" = "404"
           UNAUTH_CODE="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:13000/api/feeds)"
           test "$UNAUTH_CODE" = "401"
           AUTH_CODE="$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci-smoke-token' http://127.0.0.1:13000/api/feeds)"
           test "$AUTH_CODE" = "200"
+          SYNC_BODY="$(curl -fsS -H 'Authorization: Bearer ci-smoke-token' 'http://127.0.0.1:13000/api/sync?since_ts=0&since_id=0&limit=10')"
+          echo "$SYNC_BODY" | grep -q '"feeds"'
+          CONTENTS_BAD="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer ci-smoke-token' -H 'Content-Type: application/json' -d '{"ids":[]}' http://127.0.0.1:13000/api/entries/contents)"
+          test "$CONTENTS_BAD" = "400"
+          CONTENTS_OK="$(curl -fsS -X POST -H 'Authorization: Bearer ci-smoke-token' -H 'Content-Type: application/json' -d '{"ids":[999999]}' http://127.0.0.1:13000/api/entries/contents)"
+          echo "$CONTENTS_OK" | grep -q '"missingIds"'
           FTS_CODE="$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci-smoke-token' 'http://127.0.0.1:13000/api/timeline?q=test')"
           test "$FTS_CODE" = "200"
           docker exec "$CID" node --input-type=module -e "

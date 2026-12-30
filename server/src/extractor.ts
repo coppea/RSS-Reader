@@ -186,62 +186,6 @@ export async function sanitizeFeedHtml(rawHtml: string, baseUrl: string): Promis
   return { html: res.html, plainText: res.plainText };
 }
 
-export type ExtractPageResult =
-  | {
-      ok: true;
-      html: string;
-      plainText: string;
-      title?: string;
-      author?: string | null;
-      method: string;
-    }
-  | {
-      ok: false;
-      error: string;
-    };
-
-export async function extractPageFromUrl(
-  url: string,
-  config: AppConfig,
-  useProxy: boolean
-): Promise<ExtractPageResult> {
-  try {
-    const res = await fetchWithTransport(url, {
-      headers: {
-        'User-Agent': BROWSER_UA,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-      },
-      timeoutMs: FETCH_TIMEOUT_MS,
-      useProxy,
-      config
-    });
-
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-
-    const contentType = res.headers.get('content-type');
-    const buf = Buffer.from(await res.arrayBuffer());
-    const html = decodeBufferWithCharset(buf, contentType);
-    const extracted = await runInWorkerOrInline({ html, url, mode: 'extract' });
-
-    if (!extracted.html || (extracted.plainText.length < 20 && !/<(?:iframe|video|img)\b/i.test(extracted.html))) {
-      throw new Error('未能提取到有效正文');
-    }
-
-    return {
-      ok: true,
-      html: extracted.html,
-      plainText: extracted.plainText,
-      title: extracted.title,
-      author: extracted.author ?? null,
-      method: extracted.method
-    };
-  } catch (err) {
-    return { ok: false, error: formatFetchError(err) };
-  }
-}
-
 export async function extractFullArticle(
   db: RssDatabase,
   config: AppConfig,
@@ -309,7 +253,7 @@ export async function extractFullArticle(
         extraction_error = excluded.extraction_error,
         updated_at = excluded.updated_at
     `).run(row.id, message.slice(0, 300), now);
-    db.prepare("UPDATE entries SET extraction_status = 'failed' WHERE id = ?").run(row.id);
+    db.prepare("UPDATE entries SET extraction_status = 'failed', updated_at = ? WHERE id = ?").run(now, row.id);
     return { status: 'failed', method: 'none', error: message };
   }
 }

@@ -3,7 +3,7 @@ import type {
   AiTranslateDisplay,
   AiTranslateProvider,
   UpdateAiSettingsInput
-} from '@rss-reader/shared';
+} from './types.js';
 import type { AppConfig } from './config.js';
 import type { RssDatabase } from './db.js';
 

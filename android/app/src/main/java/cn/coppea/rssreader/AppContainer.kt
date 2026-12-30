@@ -11,7 +11,6 @@ import cn.coppea.rssreader.core.security.AndroidKeystoreSecretStore
 import cn.coppea.rssreader.core.security.SecretStore
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.feature.rss.RssClient
-import cn.coppea.rssreader.feature.rss.RssFormatters
 import cn.coppea.rssreader.feature.rss.RssStore
 import cn.coppea.rssreader.feature.rss.SqliteLocalRssStorage
 import cn.coppea.rssreader.feature.rss.SyncScheduler
@@ -22,28 +21,12 @@ import coil.memory.MemoryCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import java.util.concurrent.atomic.AtomicLong
-
-data class SharedUrlEvent(
-    val id: Long,
-    val url: String,
-    val rawText: String,
-)
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val nextSharedEventId = AtomicLong(1L)
-    private val _sharedEvents = MutableStateFlow<SharedUrlEvent?>(null)
-    val sharedEvents: StateFlow<SharedUrlEvent?> = _sharedEvents.asStateFlow()
 
     @Volatile
     var volumeScrollHandler: ((down: Boolean) -> Unit)? = null
@@ -94,14 +77,7 @@ class AppContainer(context: Context) {
                     override fun onAvailable(network: Network) {
                         if (rssStore.state.value.pendingSyncCount > 0 || rssStore.state.value.isOffline) {
                             syncScope.launch {
-                                val flushed = rssStore.flushPendingMutations()
-                                if (flushed > 0) {
-                                    coroutineScope {
-                                        val feedsDef = async { rssStore.reloadFeeds() }
-                                        val tlDef = async { rssStore.reloadTimeline(showSpinner = false) }
-                                        awaitAll(feedsDef, tlDef)
-                                    }
-                                }
+                                rssStore.syncIncremental(showSpinner = false)
                             }
                         }
                     }
@@ -117,22 +93,6 @@ class AppContainer(context: Context) {
         localTag = appVersion.first,
         localVersionCode = appVersion.second,
     )
-
-    fun publishSharedText(text: String) {
-        val clean = text.trim()
-        if (clean.isEmpty()) return
-        val extracted = RssFormatters.extractFirstUrl(clean) ?: clean
-        _sharedEvents.value = SharedUrlEvent(
-            id = nextSharedEventId.getAndIncrement(),
-            url = extracted,
-            rawText = clean,
-        )
-    }
-
-    fun consumeSharedText(id: Long) {
-        val cur = _sharedEvents.value ?: return
-        if (cur.id == id) _sharedEvents.value = null
-    }
 
     private fun readAppVersion(context: Context): Pair<String, Int> {
         val pkgInfo = runCatching {

@@ -2,35 +2,28 @@ package cn.coppea.rssreader
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.RssTheme
 import cn.coppea.rssreader.feature.rss.AiSettingsScreen
 import cn.coppea.rssreader.feature.rss.ArticleScreen
 import cn.coppea.rssreader.feature.rss.DataSettingsScreen
-import cn.coppea.rssreader.feature.rss.FeedEditorSheet
 import cn.coppea.rssreader.feature.rss.FeedsScreen
 import cn.coppea.rssreader.feature.rss.ReadingSettingsScreen
-import cn.coppea.rssreader.feature.rss.RssFormatters
 import cn.coppea.rssreader.feature.rss.RuleEditorScreen
 import cn.coppea.rssreader.feature.rss.RulesScreen
 import cn.coppea.rssreader.feature.rss.ScopedTimelineScreen
 import cn.coppea.rssreader.feature.rss.ServerSettingsScreen
 import cn.coppea.rssreader.feature.rss.SettingsScreen
-import cn.coppea.rssreader.feature.rss.ShareIntakeSheet
 import cn.coppea.rssreader.feature.rss.TimelineScreen
 import cn.coppea.rssreader.feature.rss.UpdateSettingsScreen
 import kotlinx.collections.immutable.persistentListOf
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.rememberMochiToastState
-import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiLucideIcon
@@ -50,10 +43,6 @@ fun RssReaderApp(container: AppContainer) {
         val tabState = rememberMochiTabScaffoldState()
         val toast = rememberMochiToastState()
         val rssState by container.rssStore.state.collectAsState()
-        val intakeSheet = rememberSaveableMochiSheetState()
-        val shareSheet = rememberSaveableMochiSheetState()
-        var sharedUrl by remember { mutableStateOf("") }
-        var sharedTitle by remember { mutableStateOf("") }
 
         val backTitle: (String) -> String = { route ->
             when (val decoded = nav.decodeRoute(route)) {
@@ -116,21 +105,6 @@ fun RssReaderApp(container: AppContainer) {
                     MochiLucideIcon("settings", tint = tint)
                 },
             )
-        }
-
-        LaunchedEffect(container) {
-            container.sharedEvents.collect { event ->
-                if (event == null) return@collect
-                container.consumeSharedText(event.id)
-                if (!container.rssStore.state.value.config.isReady) {
-                    toast.show("请先配置服务器与 Token")
-                    nav.push(AppRoute.ServerSettings)
-                    return@collect
-                }
-                sharedUrl = event.url
-                sharedTitle = RssFormatters.extractSharedTitle(event.rawText, event.url).orEmpty()
-                intakeSheet.show()
-            }
         }
 
         ProvideMochiOverscroll {
@@ -302,37 +276,6 @@ fun RssReaderApp(container: AppContainer) {
                     )
                 }
             }
-
-            ShareIntakeSheet(
-                state = intakeSheet,
-                url = sharedUrl,
-                initialTitle = sharedTitle,
-                store = container.rssStore,
-                toast = toast,
-                onSwitchToFeed = { targetUrl ->
-                    sharedUrl = targetUrl
-                    shareSheet.show()
-                },
-                onOpenArticle = { entryId ->
-                    nav.push(AppRoute.Article(entryId))
-                },
-                onDone = {
-                    sharedUrl = ""
-                    sharedTitle = ""
-                },
-            )
-
-            FeedEditorSheet(
-                state = shareSheet,
-                editingFeed = null,
-                initialUrl = sharedUrl,
-                store = container.rssStore,
-                toast = toast,
-                onDone = {
-                    sharedUrl = ""
-                    sharedTitle = ""
-                },
-            )
 
             MochiToastHost(toast)
         }

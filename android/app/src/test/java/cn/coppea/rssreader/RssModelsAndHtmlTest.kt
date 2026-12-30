@@ -7,7 +7,6 @@ import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.EntryFilter
 import cn.coppea.rssreader.feature.rss.FeedDto
 import cn.coppea.rssreader.feature.rss.OpmlImportResultDto
-import cn.coppea.rssreader.feature.rss.READ_LATER_FEED_URL
 import cn.coppea.rssreader.feature.rss.RetentionStatusDto
 import cn.coppea.rssreader.feature.rss.RssFormatters
 import cn.coppea.rssreader.feature.rss.RuleDto
@@ -44,10 +43,9 @@ class RssModelsAndHtmlTest {
         assertEquals("https://rss.example.com/img?u=abc", RssFormatters.resolveServerUrl("https://rss.example.com", tl.items[0].thumbnailProxyUrl))
 
         val collapsedTl = json.decodeFromString<TimelineResponseDto>(
-            """{"items":[{"id":11,"feed_id":1,"title":"【推广】测试","rule_state":"collapsed","prefer_iframe":true,"rule_hits":[{"ruleId":3,"ruleName":"折叠推广","summary":["折叠"]}]}],"hasMore":false,"unreadTotal":1}""",
+            """{"items":[{"id":11,"feed_id":1,"title":"【推广】测试","rule_state":"collapsed","rule_hits":[{"ruleId":3,"ruleName":"折叠推广","summary":["折叠"]}]}],"hasMore":false,"unreadTotal":1}""",
         )
         assertEquals("collapsed", collapsedTl.items[0].ruleState)
-        assertTrue(collapsedTl.items[0].preferIframe)
         assertEquals("折叠推广", collapsedTl.items[0].ruleHits.first().ruleName)
         assertEquals(EntryFilter.HIDDEN, EntryFilter.fromWire("hidden"))
     }
@@ -67,13 +65,11 @@ class RssModelsAndHtmlTest {
         assertEquals("译文", cache.translation?.blocks?.get("b0"))
 
         val rule = json.decodeFromString<RuleDto>(
-            """{"id":5,"name":"跳过AI","scope":"feed","feed_id":1,"enabled":true,"match":{"mode":"all","conditions":[{"field":"title","op":"contains","value":"广告"}]},"actions":{"hide":true,"skip_ai":true,"label":"水帖","rewrites":[{"target":"title","pattern":"^\\[广告\\]","replacement":"","isRegex":true}]}}""",
+            """{"id":5,"name":"跳过AI","scope":"feed","feed_id":1,"enabled":true,"match":{"mode":"all","conditions":[{"field":"title","op":"contains","value":"广告"}]},"actions":{"hide":true,"skip_ai":true,"label":"水帖"}}""",
         )
         assertTrue(rule.actions.hide)
         assertTrue(rule.actions.skipAi)
         assertEquals("水帖", rule.actions.label)
-        assertEquals(1, rule.actions.rewrites.size)
-        assertTrue(rule.actions.rewrites.first().isRegex)
 
         val ret = json.decodeFromString<RetentionStatusDto>("""{"retentionDays":90,"totalEntries":500,"starredEntries":12,"expirableEntries":30}""")
         assertEquals(90, ret.retentionDays)
@@ -222,7 +218,6 @@ class RssModelsAndHtmlTest {
             url = "https://www.bohaishibei.com/post/116007/",
             extractedHtml = "<p>全文</p>",
             extractionStatus = "ok",
-            preferIframe = false,
         )
         // Extracted entry on a normal feed defaults to Feed (0), NOT extracted (1)
         assertEquals(0, resolveInitialArticleMode(extracted, feedFetchFulltext = false))
@@ -269,13 +264,7 @@ class RssModelsAndHtmlTest {
             url = "https://example.com/feed.xml",
             title = "Example",
         )
-        val readLaterFeed = FeedDto(
-            id = 11,
-            url = READ_LATER_FEED_URL,
-            title = "稍后读",
-        )
         assertFalse(canEditArticleFeed(null))
-        assertFalse(canEditArticleFeed(readLaterFeed))
         assertTrue(canEditArticleFeed(regularFeed))
 
         assertEquals("0/0", formatFindMatchCounter(0, 0))

@@ -1,18 +1,14 @@
-# Stage 1: Build shared, server (esbuild-bundled), and web
+# Stage 1: Build server (esbuild-bundled)
 FROM node:24-alpine AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-COPY shared/package.json ./shared/
 COPY server/package.json ./server/
-COPY web/package.json ./web/
 
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --no-audit --no-fund
 
-COPY shared ./shared
 COPY server ./server
-COPY web ./web
 
 RUN npm run build
 
@@ -29,7 +25,6 @@ RUN apk add --no-cache nodejs ca-certificates-bundle \
 
 COPY package.json ./
 COPY --from=builder /app/server/dist ./server/dist
-COPY --from=builder /app/web/dist ./web/dist
 
 EXPOSE 3000
 
