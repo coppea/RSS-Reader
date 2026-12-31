@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color as AndroidColor
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -23,8 +22,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,9 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -76,8 +71,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
-import cn.coppea.rssreader.core.theme.softNeutralTint
-import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
@@ -86,6 +79,7 @@ import coil.compose.AsyncImage
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,13 +88,21 @@ import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonDefaults
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiEmptyState
+import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.MochiLightbox
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetHeader
+import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
+import ui.feice.mochi.basic.rememberMochiLightboxState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
@@ -111,14 +113,10 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.shape.MochiCapsule
-import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.LocalContentColor
 import ui.feice.mochi.theme.MochiTheme
 
-private data class LightboxState(
-    val urls: List<String>,
-    val index: Int,
-)
+private const val LIGHTBOX_KEY = "article-image"
 
 private class RssWebBridge(
     private val onImageClickCb: (urlsJson: String, index: Int) -> Unit,
@@ -205,6 +203,8 @@ fun ArticleScreen(
     var loadingEntry by remember(activeEntryId) { mutableStateOf(detail == null) }
     var extracting by remember(activeEntryId) { mutableStateOf(false) }
     var loadError by remember(activeEntryId) { mutableStateOf<String?>(null) }
+    var reloadNonce by remember(activeEntryId) { mutableIntStateOf(0) }
+    var modeUserChanged by remember(activeEntryId) { mutableStateOf(false) }
 
     // 0 = Feed, 1 = 全文
     val feedFetchFulltext: (Long) -> Boolean = { feedId ->
@@ -247,7 +247,9 @@ fun ArticleScreen(
     var translateJob by remember { mutableStateOf<Job?>(null) }
     var autoTrTriggered by remember(activeEntryId, mode) { mutableStateOf(false) }
 
-    var lightbox by remember { mutableStateOf<LightboxState?>(null) }
+    val lightboxState = rememberMochiLightboxState()
+    var lightboxUrls by remember { mutableStateOf<List<String>>(emptyList()) }
+    var lightboxIndex by remember { mutableIntStateOf(0) }
     var customVideoView by remember { mutableStateOf<View?>(null) }
     var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     val readerHubSheet = rememberSaveableMochiSheetState()
@@ -428,6 +430,29 @@ fun ArticleScreen(
             }
         }
     }
+    val shareArticle: () -> Unit = {
+        val d = detail
+        val url = d?.url.orEmpty()
+        if (url.isNotBlank()) {
+            try {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, d?.title.orEmpty())
+                    putExtra(Intent.EXTRA_TEXT, url)
+                }
+                context.startActivity(
+                    Intent.createChooser(shareIntent, "分享文章").apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+            } catch (_: ActivityNotFoundException) {
+                clipboardHelper.copy("rss_url", url)
+                toast.show("未能打开分享面板，已复制链接")
+            }
+        } else {
+            toast.show("该文章缺少原文链接")
+        }
+    }
     val latestOpenExternal by rememberUpdatedState(openExternal)
     val openSummaryPanel: () -> Unit = {
         summarySheet.show()
@@ -496,7 +521,7 @@ fun ArticleScreen(
     }
 
     // Load entry from API when activeEntryId changes
-    LaunchedEffect(activeEntryId) {
+    LaunchedEffect(activeEntryId, reloadNonce) {
         loadError = null
         val cached = state.entryCache[activeEntryId]
         if (cached == null) {
@@ -509,10 +534,14 @@ fun ArticleScreen(
             .onSuccess { d ->
                 detail = d
                 loadingEntry = false
-                mode = resolveInitialArticleMode(
-                    entry = d,
-                    feedFetchFulltext = feedFetchFulltext(d.feedId),
-                    feedDefaultMode = store.getFeedViewMode(d.feedId),
+                mode = resolveArticleModeOnLoaded(
+                    currentMode = mode,
+                    userChanged = modeUserChanged,
+                    resolvedMode = resolveInitialArticleMode(
+                        entry = d,
+                        feedFetchFulltext = feedFetchFulltext(d.feedId),
+                        feedDefaultMode = store.getFeedViewMode(d.feedId),
+                    ),
                 )
                 if (!d.read) {
                     store.setEntryState(d.id, read = true)
@@ -579,7 +608,10 @@ fun ArticleScreen(
             Json.decodeFromString<List<String>>(urlsJson)
         }.getOrDefault(emptyList()).filter { it.isNotBlank() }
         if (list.isNotEmpty()) {
-            lightbox = LightboxState(urls = list, index = idx.coerceIn(0, list.lastIndex))
+            val safeIdx = idx.coerceIn(0, list.lastIndex)
+            lightboxUrls = list
+            lightboxIndex = safeIdx
+            lightboxState.open(LIGHTBOX_KEY)
         }
     }
     val onImageFallbackState = rememberUpdatedState<(String) -> Unit> { host ->
@@ -729,6 +761,7 @@ fun ArticleScreen(
             findActiveOrdinal = 0
             findTotalMatches = 0
         } else {
+            delay(250L)
             wv.findAllAsync(findQuery)
         }
     }
@@ -750,7 +783,15 @@ fun ArticleScreen(
     }
 
     val isStarred = detail?.starred ?: state.entries.firstOrNull { it.id == activeEntryId }?.starred ?: false
-    val floatingBtnBg = if (isDark) Color(0xD91C1C1E) else Color(0xEBF2F2F7)
+    val isRead = detail?.read ?: state.entries.firstOrNull { it.id == activeEntryId }?.read ?: true
+    val floatingChipBg = cs.surfaceContainerHigh.copy(alpha = 0.84f)
+    val capsuleBg = cs.surfaceContainerHigh.copy(alpha = if (isDark) 0.68f else 0.74f)
+    val railIconColors = MochiButtonDefaults.colors(MochiButtonStyle.Text).copy(
+        container = Color.Transparent,
+        content = cs.onSurface,
+        pressedContainer = cs.onSurface.copy(alpha = 0.08f),
+        glow = cs.onSurface.copy(alpha = 0.10f),
+    )
 
     Box(
         modifier = Modifier
@@ -842,19 +883,22 @@ fun ArticleScreen(
                 }
             }
         } else if (!loadError.isNullOrBlank() && detail == null) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = loadError.orEmpty(),
-                    style = MochiTheme.textStyles.body,
-                    color = cs.error,
-                )
-            }
+            MochiEmptyState(
+                title = "加载失败",
+                message = loadError,
+                icon = { SafeLucideIcon("circle-alert", "inbox", size = 34.dp, tint = cs.onSurfaceVariant) },
+                action = {
+                    MochiButton(onClick = { reloadNonce += 1 }) {
+                        Text("重试")
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 12.dp),
+            )
         }
 
-        // Minimal auto-hiding top bar (Back + 摘要 + •••)
+        // Minimal auto-hiding top bar (Back only)
         AnimatedVisibility(
             visible = !hideChrome && !findBarOpen,
             enter = slideInVertically(animationSpec = tween(160)) { -it } + fadeIn(animationSpec = tween(140)),
@@ -875,83 +919,35 @@ fun ArticleScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
                             .clip(MochiCapsule)
-                            .background(floatingBtnBg),
+                            .background(floatingChipBg),
                         contentAlignment = Alignment.Center,
                     ) {
                         MochiBackButton(history = backTitle)
-                    }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(MochiCapsule)
-                                .background(floatingBtnBg),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            MochiBarIconButton(
-                                onClick = { openSummaryPanel() },
-                                modifier = Modifier.semantics { contentDescription = "AI 摘要" },
-                            ) {
-                                if (summaryLoading) {
-                                    MochiActivityIndicator(size = 16.dp, color = purple)
-                                } else {
-                                    MochiLucideIcon(
-                                        name = "sparkles",
-                                        size = 18.dp,
-                                        tint = if (summaryText.isNotBlank() || !summaryError.isNullOrBlank()) purple else cs.onSurface,
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(MochiCapsule)
-                                .background(floatingBtnBg),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            MochiBarIconButton(
-                                onClick = {
-                                    readerHubSheet.show()
-                                },
-                                modifier = Modifier.semantics { contentDescription = "文章菜单" },
-                            ) {
-                                MochiLucideIcon(
-                                    name = "ellipsis",
-                                    size = 19.dp,
-                                    tint = if (translating || translateMode != AiTranslateMode.ORIGINAL) blue else cs.onSurface,
-                                )
-                            }
-                        }
                     }
                 }
             }
         }
 
-        // Floating Find-in-Page bar
+        // Find-in-Page bar replacing the top bar while open
         AnimatedVisibility(
             visible = findBarOpen,
             enter = slideInVertically(animationSpec = tween(160)) { -it } + fadeIn(animationSpec = tween(140)),
             exit = slideOutVertically(animationSpec = tween(160)) { -it } + fadeOut(animationSpec = tween(140)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .fillMaxWidth(),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(MochiRoundedRectangle(18.dp))
-                    .background(floatingBtnBg)
+                    .background(cs.surfaceContainerHigh.copy(alpha = 0.92f))
+                    .statusBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -968,46 +964,111 @@ fun ArticleScreen(
                         style = MochiTheme.textStyles.footnote,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        modifier = Modifier.padding(horizontal = 2.dp),
                     )
-                    MochiCompactSurface(
-                        shape = MochiCapsule,
-                        color = Color.Transparent,
-                        contentColor = cs.onSurface,
-                        enabled = findTotalMatches > 0,
+                    MochiBarIconButton(
                         onClick = { webViewRef.value?.findNext(false) },
-                        modifier = Modifier
-                            .size(30.dp)
-                            .semantics { contentDescription = "上一个匹配" },
-                    ) {
-                        SafeLucideIcon("chevron-up", "chevrons-up", size = 16.dp, tint = cs.onSurface)
-                    }
-                    MochiCompactSurface(
-                        shape = MochiCapsule,
-                        color = Color.Transparent,
-                        contentColor = cs.onSurface,
                         enabled = findTotalMatches > 0,
-                        onClick = { webViewRef.value?.findNext(true) },
-                        modifier = Modifier
-                            .size(30.dp)
-                            .semantics { contentDescription = "下一个匹配" },
+                        modifier = Modifier.semantics { contentDescription = "上一个匹配" },
                     ) {
-                        MochiLucideIcon("chevron-down", size = 16.dp, tint = cs.onSurface)
+                        SafeLucideIcon("chevron-up", "chevrons-up", size = 18.dp, tint = LocalContentColor.current)
+                    }
+                    MochiBarIconButton(
+                        onClick = { webViewRef.value?.findNext(true) },
+                        enabled = findTotalMatches > 0,
+                        modifier = Modifier.semantics { contentDescription = "下一个匹配" },
+                    ) {
+                        MochiLucideIcon("chevron-down", size = 18.dp, tint = LocalContentColor.current)
                     }
                 }
-                MochiCompactSurface(
-                    shape = MochiCapsule,
-                    color = Color.Transparent,
-                    contentColor = cs.onSurface,
+                MochiBarIconButton(
                     onClick = {
                         findBarOpen = false
                         findQuery = ""
                     },
-                    modifier = Modifier
-                        .size(30.dp)
-                        .semantics { contentDescription = "关闭查找" },
+                    modifier = Modifier.semantics { contentDescription = "关闭查找" },
                 ) {
-                    MochiLucideIcon("x", size = 16.dp, tint = cs.onSurface)
+                    MochiLucideIcon("x", size = 18.dp, tint = LocalContentColor.current)
+                }
+            }
+        }
+
+        // Right-side quick action capsule
+        AnimatedVisibility(
+            visible = !hideChrome && !findBarOpen && detail != null && !loadingEntry && !extracting,
+            enter = fadeIn(animationSpec = tween(140)),
+            exit = fadeOut(animationSpec = tween(140)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 12.dp, bottom = 96.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .clip(MochiCapsule)
+                    .background(capsuleBg)
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                MochiIconButton(
+                    onClick = { openSummaryPanel() },
+                    colors = railIconColors,
+                    modifier = Modifier.semantics { contentDescription = "AI 摘要" },
+                ) {
+                    if (summaryLoading) {
+                        MochiActivityIndicator(size = 18.dp, color = purple)
+                    } else {
+                        MochiLucideIcon(
+                            name = "sparkles",
+                            size = 19.dp,
+                            tint = if (summaryText.isNotBlank() || !summaryError.isNullOrBlank()) purple else cs.onSurface,
+                        )
+                    }
+                }
+                MochiIconButton(
+                    onClick = {
+                        scope.launch {
+                            store.setEntryState(activeEntryId, starred = !isStarred)
+                                .onSuccess { toast.show(if (!isStarred) "已加入星标" else "已取消星标") }
+                                .onFailure { toast.show("操作失败", subtitle = it.message) }
+                        }
+                    },
+                    colors = railIconColors,
+                    modifier = Modifier.semantics { contentDescription = if (isStarred) "取消星标" else "星标" },
+                ) {
+                    MochiLucideIcon(
+                        name = "star",
+                        size = 19.dp,
+                        tint = if (isStarred) amber else cs.onSurface,
+                    )
+                }
+                MochiIconButton(
+                    onClick = shareArticle,
+                    colors = railIconColors,
+                    modifier = Modifier.semantics { contentDescription = "分享" },
+                ) {
+                    MochiLucideIcon(name = "share-2", size = 18.dp, tint = cs.onSurface)
+                }
+                MochiIconButton(
+                    onClick = {
+                        val url = detail?.url.orEmpty()
+                        if (url.isNotBlank()) {
+                            openExternal(url)
+                        } else {
+                            toast.show("该文章缺少原文链接")
+                        }
+                    },
+                    colors = railIconColors,
+                    modifier = Modifier.semantics { contentDescription = "打开原文" },
+                ) {
+                    MochiLucideIcon(name = "globe", size = 19.dp, tint = cs.onSurface)
+                }
+                MochiIconButton(
+                    onClick = { readerHubSheet.show() },
+                    colors = railIconColors,
+                    modifier = Modifier.semantics { contentDescription = "更多操作" },
+                ) {
+                    MochiLucideIcon(name = "ellipsis", size = 19.dp, tint = cs.onSurface)
                 }
             }
         }
@@ -1031,7 +1092,7 @@ fun ArticleScreen(
                 if (prevId != null) {
                     MochiCompactSurface(
                         shape = MochiCapsule,
-                        color = if (isDark) Color(0xCC1C1C1E) else Color(0xE6FFFFFF),
+                        color = cs.surfaceContainerHigh.copy(alpha = 0.86f),
                         contentColor = cs.onSurface,
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
                         onClick = { switchToArticle(prevId) },
@@ -1056,7 +1117,7 @@ fun ArticleScreen(
                 if (nextId != null) {
                     MochiCompactSurface(
                         shape = MochiCapsule,
-                        color = if (isDark) Color(0xCC1C1C1E) else Color(0xE6FFFFFF),
+                        color = cs.surfaceContainerHigh.copy(alpha = 0.86f),
                         contentColor = cs.onSurface,
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
                         onClick = { switchToArticle(nextId) },
@@ -1082,7 +1143,6 @@ fun ArticleScreen(
         }
     }
 
-    // Plan A full-width reader control center sheet
     val currentFeed = detail?.let { d -> state.feeds.firstOrNull { it.id == d.feedId } }
     val canEditFeed = canEditArticleFeed(currentFeed)
     val sheetFeedName = detail?.let {
@@ -1091,10 +1151,24 @@ fun ArticleScreen(
     val sheetFeedHost = detail?.let {
         RssFormatters.hostOf(it.url).ifBlank { RssFormatters.hostOf(it.feedSiteUrl) }
     }.orEmpty()
+    val prevTitle = prevId?.let { id ->
+        state.entryCache[id]?.title ?: state.entries.firstOrNull { it.id == id }?.title
+    }
+    val nextTitle = nextId?.let { id ->
+        state.entryCache[id]?.title ?: state.entries.firstOrNull { it.id == id }?.title
+    }
 
     MochiSheet(state = readerHubSheet) {
         MochiSheetHeader(
             title = "文章菜单",
+            navigationIcon = {
+                MochiBarIconButton(
+                    onClick = { readerHubSheet.hide() },
+                    modifier = Modifier.semantics { contentDescription = "关闭" },
+                ) {
+                    MochiLucideIcon("x")
+                }
+            },
             actions = {
                 if (canEditFeed && currentFeed != null) {
                     MochiBarIconButton(
@@ -1108,12 +1182,6 @@ fun ArticleScreen(
                         MochiLucideIcon("sliders-horizontal", size = 18.dp)
                     }
                 }
-                MochiBarIconButton(
-                    onClick = { readerHubSheet.hide() },
-                    modifier = Modifier.semantics { contentDescription = "关闭" },
-                ) {
-                    MochiLucideIcon("x")
-                }
             },
         )
         MochiSheetContent {
@@ -1121,7 +1189,6 @@ fun ArticleScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(bottom = 20.dp),
             ) {
-                // Feed source entry (clickable -> scoped timeline)
                 MochiListSection {
                     MochiListRow(
                         title = sheetFeedName.ifBlank { "查看订阅源" },
@@ -1147,175 +1214,51 @@ fun ArticleScreen(
                     )
                 }
 
-                // Row 1: 3 quick action tiles (星标 / 浏览器 / 分享)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    ReaderQuickActionTile(
-                        iconName = "star",
-                        label = if (isStarred) "已星标" else "星标",
-                        active = isStarred,
-                        activeTint = amber,
-                        onClick = {
-                            scope.launch {
-                                store.setEntryState(activeEntryId, starred = !isStarred)
-                                    .onSuccess {
-                                        toast.show(if (!isStarred) "已加入星标" else "已取消星标")
-                                    }
-                                    .onFailure { toast.show("操作失败", subtitle = it.message) }
-                            }
+                MochiListSection(header = "阅读模式") {
+                    MochiListRow(
+                        title = "记住此订阅源默认视图",
+                        subtitle = if (rememberFeedDefault) {
+                            "已记住，切换视图时自动保存"
+                        } else {
+                            "开启后，本订阅源下次按当前视图打开"
                         },
-                        modifier = Modifier.weight(1f),
-                    )
-                    ReaderQuickActionTile(
-                        iconName = "globe",
-                        fallbackIconName = "newspaper",
-                        label = "浏览器",
-                        active = false,
-                        activeTint = cs.onSurface,
-                        onClick = {
-                            readerHubSheet.hide()
-                            val url = detail?.url.orEmpty()
-                            if (url.isNotBlank()) {
-                                openExternal(url)
-                            } else {
-                                toast.show("该文章缺少原文链接")
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    ReaderQuickActionTile(
-                        iconName = "share-2",
-                        fallbackIconName = "newspaper",
-                        label = "分享",
-                        active = false,
-                        activeTint = cs.onSurface,
-                        onClick = {
-                            readerHubSheet.hide()
-                            val d = detail ?: return@ReaderQuickActionTile
-                            val url = d.url
-                            if (url.isNotBlank()) {
-                                try {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, d.title)
-                                        putExtra(Intent.EXTRA_TEXT, url)
+                        trailing = {
+                            MochiSwitch(
+                                checked = rememberFeedDefault,
+                                onCheckedChange = { next ->
+                                    rememberFeedDefault = next
+                                    detail?.let { d ->
+                                        store.setFeedViewMode(d.feedId, if (next) mode else null)
                                     }
-                                    context.startActivity(
-                                        Intent.createChooser(shareIntent, "分享文章").apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        },
+                                    toast.show(
+                                        if (next) "已设为该订阅源默认视图" else "已取消该订阅源默认视图",
                                     )
-                                } catch (_: ActivityNotFoundException) {
-                                    clipboardHelper.copy("rss_url", url)
-                                    toast.show("未能打开分享面板，已复制链接")
-                                }
-                            } else {
-                                toast.show("该文章缺少原文链接")
-                            }
+                                },
+                            )
                         },
-                        modifier = Modifier.weight(1f),
                     )
-                }
-
-                // Full-width card: 阅读模式
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MochiRoundedRectangle(14.dp))
-                        .background(cs.surface)
-                        .padding(12.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(28.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                SafeLucideIcon("file-text", "newspaper", size = 14.dp, tint = orange)
-                                Text(
-                                    text = "阅读模式",
-                                    style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
-                                    color = cs.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MochiCompactSurface(
-                                    shape = MochiCapsule,
-                                    color = if (rememberFeedDefault) softTint(green) else softNeutralTint(),
-                                    contentColor = if (rememberFeedDefault) green else cs.onSurfaceVariant,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                    onClick = {
-                                        val next = !rememberFeedDefault
-                                        rememberFeedDefault = next
-                                        detail?.let { d ->
-                                            store.setFeedViewMode(d.feedId, if (next) mode else null)
-                                        }
-                                        toast.show(
-                                            if (next) "已设为该订阅源默认视图" else "已取消该订阅源默认视图",
-                                        )
-                                    },
-                                    modifier = Modifier.semantics { contentDescription = "记住此订阅源默认视图" },
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        SafeLucideIcon(
-                                            iconName = "pin",
-                                            fallbackIconName = "bookmark",
-                                            size = 12.dp,
-                                            tint = if (rememberFeedDefault) green else cs.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = if (rememberFeedDefault) "已设默认" else "记住默认",
-                                            style = MochiTheme.textStyles.footnote,
-                                            color = if (rememberFeedDefault) green else cs.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                                if (!detail?.url.isNullOrBlank()) {
-                                    MochiCompactSurface(
-                                        shape = MochiCapsule,
-                                        color = softNeutralTint(),
-                                        contentColor = cs.onSurfaceVariant,
-                                        enabled = !extracting,
-                                        onClick = {
-                                            readerHubSheet.hide()
-                                            onRetryExtractState.value()
-                                        },
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .semantics { contentDescription = "重新抽取全文" },
-                                    ) {
-                                        SafeLucideIcon(
-                                            iconName = "refresh-cw",
-                                            fallbackIconName = "layers",
-                                            size = 13.dp,
-                                            tint = cs.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
+                    if (!detail?.url.isNullOrBlank()) {
+                        MochiListRow(
+                            title = "重新抽取全文",
+                            subtitle = if (extracting) "正在抽取…" else "从原文重新抓取正文",
+                            leading = { MochiLucideIcon("refresh-cw", size = 18.dp) },
+                            loading = extracting,
+                            enabled = !extracting,
+                            onClick = {
+                                readerHubSheet.hide()
+                                onRetryExtractState.value()
+                            },
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
                         MochiSegmentedControl(
                             selectedIndex = mode.coerceIn(0, 1),
                             onSelect = { idx ->
+                                modeUserChanged = true
                                 mode = idx
                                 if (rememberFeedDefault) {
                                     detail?.let { store.setFeedViewMode(it.feedId, idx) }
@@ -1328,96 +1271,49 @@ fun ArticleScreen(
                     }
                 }
 
-                // Full-width card: 双语阅读
-                val trActive = translating || translateMode != AiTranslateMode.ORIGINAL
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MochiRoundedRectangle(14.dp))
-                        .background(if (trActive) softTint(blue) else cs.surface)
-                        .padding(12.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(28.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                MochiLucideIcon(
-                                    name = "layers",
-                                    size = 14.dp,
-                                    tint = if (trActive) blue else cs.onSurface,
-                                )
-                                Text(
-                                    text = "双语阅读",
-                                    style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (trActive) blue else cs.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (translating) {
-                                    Text(
-                                        text = "$translateDone/$translateTotal",
-                                        style = MochiTheme.textStyles.footnote,
-                                        color = blue,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
+                MochiListSection(header = "双语阅读") {
+                    MochiListRow(
+                        title = "双语翻译",
+                        subtitle = when {
+                            translating -> "正在翻译 $translateDone/$translateTotal"
+                            !translateError.isNullOrBlank() -> "翻译失败"
+                            translateTotal > 0 && translateDone < translateTotal -> "已停止，已译 $translateDone/$translateTotal"
+                            translatedBlocks.isNotEmpty() -> "已翻译，可切换原文、双语或译文"
+                            else -> "选择下方模式开始翻译"
+                        },
+                        leading = { MochiLucideIcon("layers", size = 18.dp) },
+                        trailing = {
                             if (translating) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                MochiIconButton(
+                                    onClick = {
+                                        translateJob?.cancel()
+                                        translateJob = null
+                                        translating = false
+                                    },
+                                    modifier = Modifier.semantics { contentDescription = "停止翻译" },
                                 ) {
-                                    MochiActivityIndicator(size = 13.dp, color = blue)
-                                    MochiCompactSurface(
-                                        shape = MochiCapsule,
-                                        color = softNeutralTint(),
-                                        contentColor = cs.error,
-                                        onClick = {
-                                            translateJob?.cancel()
-                                            translateJob = null
-                                            translating = false
-                                        },
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .semantics { contentDescription = "停止翻译" },
-                                    ) {
-                                        MochiLucideIcon("x", size = 12.dp, tint = cs.error)
-                                    }
+                                    MochiLucideIcon("square", size = 15.dp, tint = cs.error)
                                 }
                             } else if (translatedBlocks.isNotEmpty()) {
-                                MochiCompactSurface(
-                                    shape = MochiCapsule,
-                                    color = softNeutralTint(),
-                                    contentColor = if (trActive) blue else cs.onSurfaceVariant,
+                                MochiIconButton(
                                     onClick = {
                                         startTranslate(
                                             if (translateMode == AiTranslateMode.ORIGINAL) AiTranslateMode.BILINGUAL else translateMode,
                                             force = true,
                                         )
                                     },
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .semantics { contentDescription = "重新翻译全文" },
+                                    modifier = Modifier.semantics { contentDescription = "重新翻译全文" },
                                 ) {
-                                    SafeLucideIcon(
-                                        iconName = "refresh-cw",
-                                        fallbackIconName = "layers",
-                                        size = 13.dp,
-                                        tint = if (trActive) blue else cs.onSurfaceVariant,
-                                    )
+                                    MochiLucideIcon("refresh-cw", size = 17.dp)
                                 }
                             }
-                        }
-
+                        },
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
                         MochiSegmentedControl(
                             selectedIndex = AiTranslateMode.entries.indexOf(translateMode),
                             onSelect = { idx ->
@@ -1433,17 +1329,18 @@ fun ArticleScreen(
                             behavior = MochiSegmentedDefaults.behavior(height = 32.dp),
                             modifier = Modifier.fillMaxWidth(),
                         )
-
-                        if (!translateError.isNullOrBlank()) {
-                            Text(
-                                text = translateError.orEmpty(),
-                                style = MochiTheme.textStyles.footnote,
-                                color = cs.error,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
+                }
+
+                if (!translateError.isNullOrBlank()) {
+                    Text(
+                        text = translateError.orEmpty(),
+                        style = MochiTheme.textStyles.footnote,
+                        color = cs.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
 
                 // AI 摘要入口
@@ -1470,7 +1367,7 @@ fun ArticleScreen(
                     )
                 }
 
-                // Bottom row: 页内查找
+                // 页内查找
                 MochiListSection {
                     MochiListRow(
                         title = "页内查找",
@@ -1490,6 +1387,50 @@ fun ArticleScreen(
                             readerHubSheet.hide()
                             hideChrome = false
                             findBarOpen = true
+                        },
+                    )
+                }
+
+                // 已读状态与切篇兜底
+                MochiListSection {
+                    MochiListRow(
+                        title = if (isRead) "标为未读" else "标为已读",
+                        leadingStyle = MochiListLeadingStyle.Tile,
+                        leading = {
+                            MochiListIconTile(containerColor = blue) {
+                                MochiLucideIcon(if (isRead) "mail" else "check", size = 16.dp)
+                            }
+                        },
+                        onClick = {
+                            scope.launch {
+                                store.setEntryState(activeEntryId, read = !isRead)
+                                    .onSuccess { toast.show(if (isRead) "已标为未读" else "已标为已读") }
+                                    .onFailure { toast.show("操作失败", subtitle = it.message) }
+                            }
+                        },
+                    )
+                    MochiListRow(
+                        title = "上一篇",
+                        subtitle = prevTitle,
+                        leading = { MochiLucideIcon("chevrons-up", size = 18.dp) },
+                        enabled = prevId != null,
+                        onClick = {
+                            prevId?.let { target ->
+                                readerHubSheet.hide()
+                                switchToArticle(target)
+                            }
+                        },
+                    )
+                    MochiListRow(
+                        title = "下一篇",
+                        subtitle = nextTitle,
+                        leading = { MochiLucideIcon("chevron-down", size = 18.dp) },
+                        enabled = nextId != null,
+                        onClick = {
+                            nextId?.let { target ->
+                                readerHubSheet.hide()
+                                switchToArticle(target)
+                            }
                         },
                     )
                 }
@@ -1535,14 +1476,57 @@ fun ArticleScreen(
         )
     }
 
-    lightbox?.let { lb ->
-        BackHandler { lightbox = null }
-        ImageLightboxOverlay(
-            urls = lb.urls,
-            initialIndex = lb.index,
-            imageLoader = imageLoader,
-            onDismiss = { lightbox = null },
-        )
+    MochiLightbox(
+        state = lightboxState,
+        caption = {
+            if (lightboxUrls.size > 1) {
+                val fg = LocalContentColor.current
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MochiCompactSurface(
+                        shape = MochiCapsule,
+                        color = fg.copy(alpha = 0.16f),
+                        contentColor = fg,
+                        enabled = lightboxIndex > 0,
+                        onClick = { if (lightboxIndex > 0) lightboxIndex -= 1 },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { contentDescription = "上一张" },
+                    ) {
+                        MochiLucideIcon("chevron-left", size = 20.dp, tint = fg)
+                    }
+                    Text(
+                        text = "${lightboxIndex + 1} / ${lightboxUrls.size}",
+                        style = MochiTheme.textStyles.footnote,
+                        color = fg,
+                    )
+                    MochiCompactSurface(
+                        shape = MochiCapsule,
+                        color = fg.copy(alpha = 0.16f),
+                        contentColor = fg,
+                        enabled = lightboxIndex < lightboxUrls.lastIndex,
+                        onClick = { if (lightboxIndex < lightboxUrls.lastIndex) lightboxIndex += 1 },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { contentDescription = "下一张" },
+                    ) {
+                        MochiLucideIcon("chevron-right", size = 20.dp, tint = fg)
+                    }
+                }
+            }
+        },
+    ) { key ->
+        if (key == LIGHTBOX_KEY) {
+            AsyncImage(
+                model = lightboxUrls.getOrNull(lightboxIndex).orEmpty(),
+                imageLoader = imageLoader,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 
     customVideoView?.let { fsView ->
@@ -1580,144 +1564,4 @@ private fun SafeLucideIcon(
         size = size,
         tint = tint,
     )
-}
-
-@Composable
-private fun ReaderQuickActionTile(
-    iconName: String,
-    label: String,
-    active: Boolean,
-    activeTint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    fallbackIconName: String = "star",
-) {
-    val cs = MochiTheme.colorScheme
-    val fg = if (active) activeTint else cs.onSurface
-    val bg = if (active) softTint(activeTint) else cs.surface
-    MochiCompactSurface(
-        shape = MochiRoundedRectangle(14.dp),
-        color = bg,
-        contentColor = fg,
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
-        onClick = onClick,
-        modifier = modifier,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            SafeLucideIcon(
-                iconName = iconName,
-                fallbackIconName = fallbackIconName,
-                size = 18.dp,
-                tint = fg,
-            )
-            Text(
-                text = label,
-                style = MochiTheme.textStyles.footnote,
-                color = fg,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ImageLightboxOverlay(
-    urls: List<String>,
-    initialIndex: Int,
-    imageLoader: ImageLoader,
-    onDismiss: () -> Unit,
-) {
-    var currentIdx by remember(urls, initialIndex) { mutableIntStateOf(initialIndex) }
-    var scale by remember(currentIdx) { mutableFloatStateOf(1f) }
-    var offsetX by remember(currentIdx) { mutableFloatStateOf(0f) }
-    var offsetY by remember(currentIdx) { mutableFloatStateOf(0f) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .pointerInput(currentIdx) {
-                detectTapGestures(
-                    onTap = { onDismiss() },
-                    onDoubleTap = {
-                        if (scale > 1.05f) {
-                            scale = 1f
-                            offsetX = 0f
-                            offsetY = 0f
-                        } else {
-                            scale = 2f
-                        }
-                    },
-                )
-            }
-            .pointerInput(currentIdx) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val nextScale = (scale * zoom).coerceIn(1f, 4f)
-                    scale = nextScale
-                    if (nextScale > 1.02f) {
-                        offsetX += pan.x
-                        offsetY += pan.y
-                    } else {
-                        offsetX = 0f
-                        offsetY = 0f
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        AsyncImage(
-            model = urls.getOrNull(currentIdx).orEmpty(),
-            imageLoader = imageLoader,
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer(
-                    scaleX = scale,
-                    scaleY = scale,
-                    translationX = offsetX,
-                    translationY = offsetY,
-                ),
-        )
-
-        if (urls.size > 1) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 28.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MochiCompactSurface(
-                    shape = MochiCapsule,
-                    color = Color(0x991C1C1E),
-                    contentColor = Color.White,
-                    onClick = { if (currentIdx > 0) currentIdx -= 1 },
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    MochiLucideIcon("chevron-left", size = 18.dp, tint = Color.White)
-                }
-                Text(
-                    text = "${currentIdx + 1} / ${urls.size}",
-                    style = MochiTheme.textStyles.footnote,
-                    color = Color.White,
-                )
-                MochiCompactSurface(
-                    shape = MochiCapsule,
-                    color = Color(0x991C1C1E),
-                    contentColor = Color.White,
-                    onClick = { if (currentIdx < urls.lastIndex) currentIdx += 1 },
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    MochiLucideIcon("chevron-right", size = 18.dp, tint = Color.White)
-                }
-            }
-        }
-    }
 }

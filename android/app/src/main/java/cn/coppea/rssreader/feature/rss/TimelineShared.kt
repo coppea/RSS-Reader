@@ -60,7 +60,7 @@ internal fun buildTimelineSwipeActions(
             )
         },
     )
-    return listOf(starAction, readAction)
+    return listOf(readAction, starAction)
 }
 
 @Composable

@@ -275,11 +275,12 @@ internal fun EntryQuickActionSheet(
     onMarkAboveRead: (EntrySummaryDto) -> Unit,
     onMarkBelowRead: (EntrySummaryDto) -> Unit,
 ) {
+    val cs = MochiTheme.colorScheme
     MochiSheet(state = state) {
         val target = entry
         MochiSheetHeader(
-            title = target?.title?.ifBlank { "批量标为已读" } ?: "批量标为已读",
-            actions = {
+            title = "批量已读",
+            navigationIcon = {
                 MochiBarIconButton(
                     onClick = { state.hide() },
                     modifier = Modifier.semantics { contentDescription = "关闭" },
@@ -291,19 +292,27 @@ internal fun EntryQuickActionSheet(
         MochiSheetContent {
             if (target != null) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(bottom = 18.dp),
                 ) {
-                    MochiListSection(header = "批量已读") {
+                    Text(
+                        text = target.title.ifBlank { "无标题" },
+                        style = MochiTheme.textStyles.footnote,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    MochiListSection {
                         MochiListButton(
-                            text = "将以上标为已读",
+                            text = "此条及以上标为已读",
                             onClick = {
                                 state.hide()
                                 onMarkAboveRead(target)
                             },
                         )
                         MochiListButton(
-                            text = "将以下标为已读",
+                            text = "此条及以下标为已读",
                             onClick = {
                                 state.hide()
                                 onMarkBelowRead(target)

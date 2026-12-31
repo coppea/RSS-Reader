@@ -37,10 +37,12 @@ import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListStatusChip
 import ui.feice.mochi.list.MochiSwipeRow
+import ui.feice.mochi.list.MochiLoadMore
+import ui.feice.mochi.list.MochiLoadMoreEffect
+import ui.feice.mochi.list.MochiLoadMoreState
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
@@ -86,13 +88,10 @@ fun TimelineScreen(
     }
 
     val performRefresh: suspend () -> Unit = {
-        store.pullRefresh()
-            .onSuccess { added ->
-                toast.show(if (added > 0) "拉取到 $added 篇新文章" else "已是最新")
-            }
-            .onFailure { err ->
-                toast.show("刷新失败", subtitle = err.message)
-            }
+        val res = store.pullRefresh()
+        if (res.isFailure) {
+            toast.show("刷新失败", subtitle = res.exceptionOrNull()?.message)
+        }
     }
 
     val cs = MochiTheme.colorScheme
@@ -101,6 +100,19 @@ fun TimelineScreen(
     val amber = appTone(AppTone.Amber)
     val slate = appTone(AppTone.Slate)
     val purple = appTone(AppTone.Purple)
+
+    val loadMoreState = resolveLoadMoreState(
+        loadingFirstPage = state.loading,
+        loadingMore = state.loadingMore,
+        loadMoreError = state.loadMoreError,
+        hasMore = state.hasMore && state.error.isNullOrBlank() && state.entries.isNotEmpty(),
+    )
+
+    MochiLoadMoreEffect(
+        listState = listState,
+        state = if (state.config.isReady) loadMoreState else MochiLoadMoreState.End,
+        onLoadMore = { scope.launch { store.loadMore() } },
+    )
 
     MochiLazyCompactTitleScaffold(
         title = "阅读",
@@ -196,13 +208,17 @@ fun TimelineScreen(
             }
 
             if (!state.error.isNullOrBlank()) {
-                item(key = "error-banner") {
-                    Text(
-                        text = state.error.orEmpty(),
-                        style = MochiTheme.textStyles.footnote,
-                        color = cs.error,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
+                mochiListSection(key = "error-banner") {
+                    row(key = "error-banner-row") {
+                        MochiListRow(
+                            title = "加载失败",
+                            subtitle = state.error,
+                            value = "重试",
+                            onClick = {
+                                scope.launch { store.reloadTimeline(showSpinner = false) }
+                            },
+                        )
+                    }
                 }
             }
 
@@ -224,8 +240,8 @@ fun TimelineScreen(
                     item(key = "empty") {
                         val emptyMsg = when {
                             state.searchQuery.isNotBlank() -> "换个关键词试试，或切换到「全部」。"
-                            state.filter == EntryFilter.UNREAD -> "下拉可刷新最新文章，或前往「订阅」页添加订阅源。"
-                            else -> "下拉可刷新最新文章，或前往「订阅」页添加订阅源。"
+                            state.filter == EntryFilter.UNREAD -> "未读已读完，可切换到「全部」看看。"
+                            else -> "下拉刷新，或前往「订阅」页添加订阅源。"
                         }
                         MochiEmptyState(
                             title = "暂无文章",
@@ -298,35 +314,15 @@ fun TimelineScreen(
                             }
                         }
 
-                        if (state.hasMore) {
-                            row(key = "load-more") {
-                                // 触底自动加载一页：只在页脚进入组合时触发一次。
-                                // 不能在 LaunchedEffect 的 key 里放 loadingMore/entries.size，否则
-                                // loadMore 一改这些状态就会取消正在执行的协程，loadingMore 永远停 true。
-                                var autoRequested by remember { mutableStateOf(false) }
-                                LaunchedEffect(Unit) {
-                                    if (!state.loadingMore && state.loadMoreError == null) {
-                                        autoRequested = true
-                                        scope.launch { store.loadMore() }
-                                    }
-                                }
-                                when {
-                                    !state.loadMoreError.isNullOrBlank() -> MochiListRow(
-                                        title = "加载更多失败，点此重试",
-                                        subtitle = state.loadMoreError,
-                                        onClick = { scope.launch { store.loadMore() } },
-                                    )
-                                    state.loadingMore || !autoRequested -> MochiListRow(
-                                        title = "加载更多…",
-                                        loading = true,
-                                    )
-                                    else -> MochiListButton(
-                                        text = "加载更多",
-                                        centered = true,
-                                        onClick = { scope.launch { store.loadMore() } },
-                                    )
-                                }
-                            }
+                        row(key = "load-more") {
+                            MochiLoadMore(
+                                state = loadMoreState,
+                                onLoadMore = { scope.launch { store.loadMore() } },
+                                retryText = "重试",
+                                loadText = "加载更多",
+                                loadingText = "加载更多…",
+                                endText = "已全部加载",
+                            )
                         }
                     }
                 }
@@ -347,7 +343,19 @@ fun TimelineScreen(
                 } else {
                     scope.launch {
                         store.batchSetEntryState(ids, read = true)
-                            .onSuccess { toast.show("已将上方 ${ids.size} 篇标为已读") }
+                            .onSuccess {
+                                toast.showUndo(
+                                    title = "已将上方 ${ids.size} 篇标为已读",
+                                    actionLabel = "撤销",
+                                    onUndo = {
+                                        scope.launch {
+                                            store.batchSetEntryState(ids, read = false)
+                                                .onSuccess { toast.show("已恢复为未读") }
+                                                .onFailure { toast.show("撤销失败", subtitle = it.message) }
+                                        }
+                                    },
+                                )
+                            }
                             .onFailure { toast.show("操作失败", subtitle = it.message) }
                     }
                 }
@@ -362,7 +370,19 @@ fun TimelineScreen(
                 } else {
                     scope.launch {
                         store.batchSetEntryState(ids, read = true)
-                            .onSuccess { toast.show("已将下方 ${ids.size} 篇标为已读") }
+                            .onSuccess {
+                                toast.showUndo(
+                                    title = "已将下方 ${ids.size} 篇标为已读",
+                                    actionLabel = "撤销",
+                                    onUndo = {
+                                        scope.launch {
+                                            store.batchSetEntryState(ids, read = false)
+                                                .onSuccess { toast.show("已恢复为未读") }
+                                                .onFailure { toast.show("撤销失败", subtitle = it.message) }
+                                        }
+                                    },
+                                )
+                            }
                             .onFailure { toast.show("操作失败", subtitle = it.message) }
                     }
                 }

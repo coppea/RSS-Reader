@@ -3,6 +3,7 @@ package cn.coppea.rssreader.feature.rss
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,11 +41,11 @@ import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiLoadMore
+import ui.feice.mochi.list.MochiLoadMoreEffect
 import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
@@ -71,6 +72,7 @@ fun ScopedTimelineScreen(
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val listState = rememberLazyListState()
 
     val isHiddenLocked = route.filterWire == EntryFilter.HIDDEN.wire
     val isStarredLocked = route.filterWire == EntryFilter.STARRED.wire
@@ -170,6 +172,19 @@ fun ScopedTimelineScreen(
 
     val selectedFilterIdx = SCOPED_FILTERS.indexOf(activeFilter).coerceAtLeast(0)
 
+    val loadMoreState = resolveLoadMoreState(
+        loadingFirstPage = loading,
+        loadingMore = loadingMore,
+        loadMoreError = loadMoreError,
+        hasMore = hasMore && errorText.isNullOrBlank() && displayedEntries.isNotEmpty(),
+    )
+
+    MochiLoadMoreEffect(
+        listState = listState,
+        state = loadMoreState,
+        onLoadMore = { scope.launch { loadPage(reset = false) } },
+    )
+
     val feedMenuItems = remember {
         persistentListOf(
             MochiItem(
@@ -222,6 +237,7 @@ fun ScopedTimelineScreen(
     MochiPageMenuHost {
         MochiLazyCompactTitleScaffold(
             title = screenTitle,
+            listState = listState,
             navigationIcon = { MochiBackButton(history = backTitle) },
             actions = {
                 when {
@@ -297,13 +313,10 @@ fun ScopedTimelineScreen(
                 )
             },
             onRefresh = {
-                store.refreshScope(route.feedId, reloadGlobalTimeline = false)
-                    .onSuccess { added ->
-                        toast.show(if (added > 0) "拉取到 $added 篇新文章" else "已是最新")
-                    }
-                    .onFailure { err ->
-                        toast.show("刷新失败", subtitle = err.message)
-                    }
+                val res = store.refreshScope(route.feedId, reloadGlobalTimeline = false)
+                if (res.isFailure) {
+                    toast.show("刷新失败", subtitle = res.exceptionOrNull()?.message)
+                }
                 loadPage(reset = true)
             },
         ) {
@@ -334,13 +347,17 @@ fun ScopedTimelineScreen(
             }
 
             if (!errorText.isNullOrBlank()) {
-                item(key = "error-banner") {
-                    Text(
-                        text = errorText.orEmpty(),
-                        style = MochiTheme.textStyles.footnote,
-                        color = cs.error,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
+                mochiListSection(key = "error-banner") {
+                    row(key = "error-banner-row") {
+                        MochiListRow(
+                            title = "加载失败",
+                            subtitle = errorText,
+                            value = "重试",
+                            onClick = {
+                                scope.launch { loadPage(reset = true) }
+                            },
+                        )
+                    }
                 }
             }
 
@@ -441,33 +458,15 @@ fun ScopedTimelineScreen(
                             }
                         }
 
-                        if (hasMore) {
-                            row(key = "load-more") {
-                                // 触底自动加载一页；不要把这些状态放进 key，避免自己取消自己。
-                                var autoRequested by remember { mutableStateOf(false) }
-                                LaunchedEffect(Unit) {
-                                    if (!loadingMore && loadMoreError == null) {
-                                        autoRequested = true
-                                        scope.launch { loadPage(reset = false) }
-                                    }
-                                }
-                                when {
-                                    !loadMoreError.isNullOrBlank() -> MochiListRow(
-                                        title = "加载更多失败，点此重试",
-                                        subtitle = loadMoreError,
-                                        onClick = { scope.launch { loadPage(reset = false) } },
-                                    )
-                                    loadingMore || !autoRequested -> MochiListRow(
-                                        title = "加载更多…",
-                                        loading = true,
-                                    )
-                                    else -> MochiListButton(
-                                        text = "加载更多",
-                                        centered = true,
-                                        onClick = { scope.launch { loadPage(reset = false) } },
-                                    )
-                                }
-                            }
+                        row(key = "load-more") {
+                            MochiLoadMore(
+                                state = loadMoreState,
+                                onLoadMore = { scope.launch { loadPage(reset = false) } },
+                                retryText = "重试",
+                                loadText = "加载更多",
+                                loadingText = "加载更多…",
+                                endText = "已全部加载",
+                            )
                         }
                     }
                 }
@@ -489,7 +488,19 @@ fun ScopedTimelineScreen(
                 } else {
                     scope.launch {
                         store.batchSetEntryState(ids, read = true)
-                            .onSuccess { toast.show("已将上方 ${ids.size} 篇标为已读") }
+                            .onSuccess {
+                                toast.showUndo(
+                                    title = "已将上方 ${ids.size} 篇标为已读",
+                                    actionLabel = "撤销",
+                                    onUndo = {
+                                        scope.launch {
+                                            store.batchSetEntryState(ids, read = false)
+                                                .onSuccess { toast.show("已恢复为未读") }
+                                                .onFailure { toast.show("撤销失败", subtitle = it.message) }
+                                        }
+                                    },
+                                )
+                            }
                             .onFailure { toast.show("操作失败", subtitle = it.message) }
                     }
                 }
@@ -504,7 +515,19 @@ fun ScopedTimelineScreen(
                 } else {
                     scope.launch {
                         store.batchSetEntryState(ids, read = true)
-                            .onSuccess { toast.show("已将下方 ${ids.size} 篇标为已读") }
+                            .onSuccess {
+                                toast.showUndo(
+                                    title = "已将下方 ${ids.size} 篇标为已读",
+                                    actionLabel = "撤销",
+                                    onUndo = {
+                                        scope.launch {
+                                            store.batchSetEntryState(ids, read = false)
+                                                .onSuccess { toast.show("已恢复为未读") }
+                                                .onFailure { toast.show("撤销失败", subtitle = it.message) }
+                                        }
+                                    },
+                                )
+                            }
                             .onFailure { toast.show("操作失败", subtitle = it.message) }
                     }
                 }

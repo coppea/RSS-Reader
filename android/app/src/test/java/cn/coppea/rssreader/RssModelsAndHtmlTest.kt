@@ -15,6 +15,9 @@ import cn.coppea.rssreader.feature.rss.TimelineResponseDto
 import cn.coppea.rssreader.feature.rss.canEditArticleFeed
 import cn.coppea.rssreader.feature.rss.formatFindMatchCounter
 import cn.coppea.rssreader.feature.rss.resolveInitialArticleMode
+import cn.coppea.rssreader.feature.rss.resolveArticleModeOnLoaded
+import cn.coppea.rssreader.feature.rss.resolveLoadMoreState
+import ui.feice.mochi.list.MochiLoadMoreState
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -255,5 +258,22 @@ class RssModelsAndHtmlTest {
         assertEquals("3/5", formatFindMatchCounter(2, 5))
         assertEquals("1/5", formatFindMatchCounter(-2, 5))
         assertEquals("5/5", formatFindMatchCounter(9, 5))
+    }
+
+    @Test
+    fun resolveArticleModeOnLoadedKeepsManualChoice() {
+        assertEquals(1, resolveArticleModeOnLoaded(currentMode = 0, userChanged = false, resolvedMode = 1))
+        assertEquals(0, resolveArticleModeOnLoaded(currentMode = 0, userChanged = true, resolvedMode = 1))
+        assertEquals(1, resolveArticleModeOnLoaded(currentMode = 1, userChanged = true, resolvedMode = 0))
+    }
+
+    @Test
+    fun resolveLoadMoreStateCoversAllStates() {
+        assertEquals(MochiLoadMoreState.Loading, resolveLoadMoreState(loadingFirstPage = true, loadingMore = false, loadMoreError = null, hasMore = true))
+        assertEquals(MochiLoadMoreState.Loading, resolveLoadMoreState(loadingFirstPage = false, loadingMore = true, loadMoreError = null, hasMore = true))
+        assertEquals(MochiLoadMoreState.Failed("boom"), resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = "boom", hasMore = true))
+        assertEquals(MochiLoadMoreState.Idle, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = null, hasMore = true))
+        assertEquals(MochiLoadMoreState.End, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = null, hasMore = false))
+        assertEquals(MochiLoadMoreState.End, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = "  ", hasMore = false))
     }
 }

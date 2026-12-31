@@ -7,6 +7,7 @@ import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import ui.feice.mochi.list.MochiLoadMoreState
 
 @Serializable
 data class FeedDto(
@@ -576,3 +577,23 @@ fun formatFindMatchCounter(activeMatchOrdinal: Int, totalMatches: Int): String =
     } else {
         "${(activeMatchOrdinal + 1).coerceIn(1, totalMatches)}/$totalMatches"
     }
+
+/** Keeps a mode the user picked manually while the entry request was in flight. */
+fun resolveArticleModeOnLoaded(
+    currentMode: Int,
+    userChanged: Boolean,
+    resolvedMode: Int,
+): Int = if (userChanged) currentMode else resolvedMode
+
+/** Maps timeline/list loading flags to the shared MochiLoadMore state. */
+fun resolveLoadMoreState(
+    loadingFirstPage: Boolean,
+    loadingMore: Boolean,
+    loadMoreError: String?,
+    hasMore: Boolean,
+): MochiLoadMoreState = when {
+    loadingFirstPage || loadingMore -> MochiLoadMoreState.Loading
+    !loadMoreError.isNullOrBlank() -> MochiLoadMoreState.Failed(loadMoreError.orEmpty())
+    hasMore -> MochiLoadMoreState.Idle
+    else -> MochiLoadMoreState.End
+}

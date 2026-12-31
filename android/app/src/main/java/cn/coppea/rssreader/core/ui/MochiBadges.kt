@@ -88,7 +88,7 @@ fun MochiPill(
                 Modifier
             },
         )
-        .padding(horizontal = 8.dp, vertical = 2.dp)
+        .padding(horizontal = 10.dp, vertical = 5.dp)
 
     Box(
         modifier = boxModifier,

@@ -82,7 +82,7 @@ fun MochiHomeTabHost(
 
     val barHidden = remember { mutableStateOf(false) }
     val accumulated = remember { mutableFloatStateOf(0f) }
-    val hideThreshold = with(density) { 12.dp.toPx() }
+    val hideThreshold = with(density) { 20.dp.toPx() }
     val showThreshold = with(density) { 16.dp.toPx() }
 
     val scrollConnection = remember(density, hideThreshold, showThreshold) {
