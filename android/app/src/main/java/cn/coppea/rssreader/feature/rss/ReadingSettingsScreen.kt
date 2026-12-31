@@ -20,6 +20,8 @@ fun ReadingSettingsScreen(
     val state by store.state.collectAsState()
     val defaultFilterOptions = remember { persistentListOf("未读", "全部") }
     val selectedDefaultFilterIdx = if (state.prefs.defaultFilter == EntryFilter.ALL) 1 else 0
+    val capsuleToneOptions = remember { persistentListOf("浅灰", "近白") }
+    val selectedCapsuleToneIdx = ReaderPrefs.CAPSULE_TONES.indexOf(state.prefs.capsuleTone).coerceAtLeast(0)
 
     FeatureSettingsScaffold(
         title = "阅读与交互",
@@ -59,6 +61,14 @@ fun ReadingSettingsScreen(
                             store.updatePrefs { it.copy(volumeKeySwitch = checked) }
                         },
                     )
+                },
+            )
+            MochiListPickerRow(
+                title = "阅读页胶囊底色",
+                options = capsuleToneOptions,
+                selectedIndex = selectedCapsuleToneIdx,
+                onSelect = { idx ->
+                    store.updatePrefs { it.copy(capsuleTone = ReaderPrefs.CAPSULE_TONES.getOrElse(idx) { "high" }) }
                 },
             )
         }

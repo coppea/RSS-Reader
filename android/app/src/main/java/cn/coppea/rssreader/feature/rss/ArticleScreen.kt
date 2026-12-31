@@ -56,6 +56,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -113,8 +116,8 @@ import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
+import ui.feice.mochi.effect.shadow.drawMochiShadow
 import ui.feice.mochi.shape.MochiCapsule
-import ui.feice.mochi.shape.mochiBorder
 import ui.feice.mochi.theme.LocalContentColor
 import ui.feice.mochi.theme.MochiTheme
 
@@ -789,9 +792,9 @@ fun ArticleScreen(
     val isStarred = detail?.starred ?: state.entries.firstOrNull { it.id == activeEntryId }?.starred ?: false
     val isRead = detail?.read ?: state.entries.firstOrNull { it.id == activeEntryId }?.read ?: true
     val floatingChipBg = cs.surfaceContainerHigh.copy(alpha = 0.84f)
-    val capsuleBg = if (isDark) cs.surfaceContainerHigh else cs.surfaceContainerLowest
-    val capsuleBorder = cs.outlineVariant.copy(alpha = if (isDark) 0.42f else 0.6f)
-    val capsuleMiniBorder = cs.outlineVariant.copy(alpha = if (isDark) 0.6f else 0.85f)
+    val capsuleToneLow = state.prefs.capsuleTone == "low"
+    val capsuleBg = if (capsuleToneLow) cs.surfaceContainerLow else cs.surfaceContainerHigh
+    val capsuleShadow = MochiTheme.shadows.raised
     val railIconColors = MochiButtonDefaults.colors(MochiButtonStyle.Text).copy(
         container = Color.Transparent,
         content = cs.onSurface,
@@ -1015,13 +1018,16 @@ fun ArticleScreen(
                         animationSpec = tween(180),
                         alignment = Alignment.BottomCenter,
                     )
+                    .drawBehind {
+                        drawMochiShadow(
+                            rect = Rect(Offset.Zero, size),
+                            cornerRadius = size.minDimension / 2f,
+                            shadow = capsuleShadow.resolve(this, isDark),
+                            color = cs.shadow,
+                        )
+                    }
                     .clip(MochiCapsule)
-                    .background(capsuleBg)
-                    .mochiBorder(
-                        width = if (railExpanded) 0.5.dp else 1.dp,
-                        color = if (railExpanded) capsuleBorder else capsuleMiniBorder,
-                        shape = MochiCapsule,
-                    ),
+                    .background(capsuleBg),
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 if (railExpanded) {
