@@ -126,7 +126,7 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("window.__applyTranslation"))
         assertTrue(html.contains("window.__applyTranslationTitle"))
         assertTrue(html.contains("window.__applyTranslationBlock"))
-        assertTrue(html.contains("window.__scrollByViewport"))
+        assertFalse(html.contains("window.__scrollByViewport"))
         assertTrue(html.contains("bridge.onScroll(0, false, atBottom)"))
         assertTrue(html.contains("var lastAtBottom = null;"))
         assertTrue(html.contains("setTimeout(scheduleReport, 180)"))

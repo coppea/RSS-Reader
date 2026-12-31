@@ -447,8 +447,7 @@ enum class EntryFilter(val wire: String, val label: String) {
 data class ReaderPrefs(
     val showThumbnails: Boolean = true,
     val defaultFilter: EntryFilter = EntryFilter.UNREAD,
-    val volumeKeyScroll: Boolean = false,
-    val swipeArticleNav: Boolean = true,
+    val volumeKeySwitch: Boolean = false,
     val bgSyncIntervalHours: Int = 2,
     val offlineWifiOnly: Boolean = true,
     val offlineMaxArticles: Int = 200,

@@ -221,8 +221,8 @@ fun RssReaderApp(container: AppContainer) {
                             nav.push(AppRoute.RuleEditor(presetFeedId = feedId))
                         },
                         onFeedDeleted = { nav.pop() },
-                        onRegisterVolumeScroll = { handler ->
-                            container.volumeScrollHandler = handler
+                        onRegisterVolumeNav = { handler ->
+                            container.volumeNavHandler = handler
                         },
                     )
                 }

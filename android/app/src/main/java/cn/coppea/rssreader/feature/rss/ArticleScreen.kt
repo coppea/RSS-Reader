@@ -125,7 +125,6 @@ private class RssWebBridge(
     private val onImageFallbackCb: (host: String) -> Unit,
     private val onScrollCb: (progress: Float, hideBar: Boolean, atBottom: Boolean) -> Unit,
     private val onBlocksReadyCb: (blocksJson: String) -> Unit,
-    private val onHorizontalSwipeCb: (direction: Int) -> Unit,
     private val onPullOpenHapticCb: () -> Unit,
     private val onPullOpenOriginalCb: () -> Unit,
     private val onRetryExtractCb: () -> Unit,
@@ -151,11 +150,6 @@ private class RssWebBridge(
     @JavascriptInterface
     fun onBlocksReady(blocksJson: String) {
         mainHandler.post { onBlocksReadyCb(blocksJson) }
-    }
-
-    @JavascriptInterface
-    fun onHorizontalSwipe(direction: Int) {
-        mainHandler.post { onHorizontalSwipeCb(direction) }
     }
 
     @JavascriptInterface
@@ -196,7 +190,7 @@ fun ArticleScreen(
     onOpenFeed: (AppRoute.ScopedTimeline) -> Unit = {},
     onCreateRuleForFeed: (Long) -> Unit = {},
     onFeedDeleted: () -> Unit = {},
-    onRegisterVolumeScroll: (((Boolean) -> Unit)?) -> Unit = {},
+    onRegisterVolumeNav: (((Boolean, Boolean) -> Boolean)?) -> Unit = {},
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -447,6 +441,14 @@ fun ArticleScreen(
     val prevId = if (activeIdx > 0) navIds[activeIdx - 1] else null
     val nextId = if (activeIdx >= 0 && activeIdx < navIds.lastIndex) navIds[activeIdx + 1] else null
 
+    val switchToArticle: (Long) -> Unit = { target ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        hideChrome = false
+        scrollAccumDyDp = 0f
+        atBottom = false
+        activeEntryId = target
+    }
+
     LaunchedEffect(activeEntryId, state.entryCache[activeEntryId]) {
         val cached = state.entryCache[activeEntryId]
         if (cached != null) detail = cached
@@ -467,16 +469,27 @@ fun ArticleScreen(
         translateJob?.cancel()
     }
 
-    // Register volume-key scrolling callback while ArticleScreen is active
-    DisposableEffect(Unit) {
-        onRegisterVolumeScroll { down ->
-            webViewRef.value?.evaluateJavascript(
-                "window.__scrollByViewport && window.__scrollByViewport(${if (down) "true" else "false"});",
-                null,
-            )
+    // 音量键：上键切上一篇、下键切下一篇；菜单抽屉/页内查找打开时把音量键还给系统。
+    val onVolumeNavState = rememberUpdatedState<(Boolean, Boolean) -> Boolean> { down, repeated ->
+        if (readerHubSheet.isVisible || findBarOpen) {
+            false
+        } else {
+            if (!repeated) {
+                val target = if (down) nextId else prevId
+                if (target != null) {
+                    switchToArticle(target)
+                } else {
+                    toast.show(if (down) "已是最后一篇" else "已是第一篇")
+                }
+            }
+            true
         }
+    }
+
+    DisposableEffect(Unit) {
+        onRegisterVolumeNav { down, repeated -> onVolumeNavState.value(down, repeated) }
         onDispose {
-            onRegisterVolumeScroll(null)
+            onRegisterVolumeNav(null)
             summaryJob?.cancel()
             translateJob?.cancel()
         }
@@ -621,33 +634,6 @@ fun ArticleScreen(
             pushTranslationToWebView(translateMode)
         }
     }
-    val onHorizontalSwipeState = rememberUpdatedState<(Int) -> Unit> { direction ->
-        if (!state.prefs.swipeArticleNav) return@rememberUpdatedState
-        if (direction < 0) {
-            val target = prevId
-            if (target != null) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                hideChrome = false
-                scrollAccumDyDp = 0f
-                atBottom = false
-                activeEntryId = target
-            } else {
-                toast.show("已是第一篇")
-            }
-        } else {
-            val target = nextId
-            if (target != null) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                hideChrome = false
-                scrollAccumDyDp = 0f
-                atBottom = false
-                activeEntryId = target
-            } else {
-                toast.show("已是最后一篇")
-            }
-        }
-    }
-
     val onPullOpenHapticState = rememberUpdatedState<() -> Unit> {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
     }
@@ -719,7 +705,6 @@ fun ArticleScreen(
             onImageFallbackCb = { host -> onImageFallbackState.value(host) },
             onScrollCb = { progress, hidden, bottom -> onScrollState.value(progress, hidden, bottom) },
             onBlocksReadyCb = { blocksJson -> onBlocksReadyState.value(blocksJson) },
-            onHorizontalSwipeCb = { direction -> onHorizontalSwipeState.value(direction) },
             onPullOpenHapticCb = { onPullOpenHapticState.value() },
             onPullOpenOriginalCb = { onPullOpenOriginalState.value() },
             onRetryExtractCb = { onRetryExtractState.value() },
@@ -1077,12 +1062,7 @@ fun ArticleScreen(
                         color = if (isDark) Color(0xCC1C1C1E) else Color(0xE6FFFFFF),
                         contentColor = cs.onSurface,
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
-                        onClick = {
-                            hideChrome = false
-                            scrollAccumDyDp = 0f
-                            atBottom = false
-                            activeEntryId = prevId
-                        },
+                        onClick = { switchToArticle(prevId) },
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),
@@ -1107,12 +1087,7 @@ fun ArticleScreen(
                         color = if (isDark) Color(0xCC1C1C1E) else Color(0xE6FFFFFF),
                         contentColor = cs.onSurface,
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
-                        onClick = {
-                            hideChrome = false
-                            scrollAccumDyDp = 0f
-                            atBottom = false
-                            activeEntryId = nextId
-                        },
+                        onClick = { switchToArticle(nextId) },
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),

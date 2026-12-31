@@ -223,8 +223,7 @@ class RssStore(
         val prefs = ReaderPrefs(
             showThumbnails = prefsStore.getBoolean(KEY_SHOW_THUMBNAILS, true),
             defaultFilter = EntryFilter.fromWire(prefsStore.getString(KEY_DEFAULT_FILTER, "unread") ?: "unread"),
-            volumeKeyScroll = prefsStore.getBoolean(KEY_VOLUME_SCROLL, false),
-            swipeArticleNav = prefsStore.getBoolean(KEY_SWIPE_ARTICLE_NAV, true),
+            volumeKeySwitch = prefsStore.getBoolean(KEY_VOLUME_KEY_SWITCH, false),
             bgSyncIntervalHours = prefsStore.getInt(KEY_BG_SYNC_HOURS, 2).coerceIn(0, 6),
             offlineWifiOnly = prefsStore.getBoolean(KEY_OFFLINE_WIFI_ONLY, true),
             offlineMaxArticles = prefsStore.getInt(KEY_OFFLINE_MAX_ARTICLES, 200).coerceIn(100, 500),
@@ -343,8 +342,7 @@ class RssStore(
         prefsStore.edit {
             putBoolean(KEY_SHOW_THUMBNAILS, next.showThumbnails)
             putString(KEY_DEFAULT_FILTER, next.defaultFilter.wire)
-            putBoolean(KEY_VOLUME_SCROLL, next.volumeKeyScroll)
-            putBoolean(KEY_SWIPE_ARTICLE_NAV, next.swipeArticleNav)
+            putBoolean(KEY_VOLUME_KEY_SWITCH, next.volumeKeySwitch)
             putInt(KEY_BG_SYNC_HOURS, next.bgSyncIntervalHours)
             putBoolean(KEY_OFFLINE_WIFI_ONLY, next.offlineWifiOnly)
             putInt(KEY_OFFLINE_MAX_ARTICLES, next.offlineMaxArticles)
@@ -1508,8 +1506,8 @@ class RssStore(
         const val PREFS_NAME = "rss_reader_prefs_v1"
         const val KEY_SHOW_THUMBNAILS = "show_thumbnails"
         const val KEY_DEFAULT_FILTER = "default_filter"
-        const val KEY_VOLUME_SCROLL = "volume_key_scroll"
-        const val KEY_SWIPE_ARTICLE_NAV = "swipe_article_nav"
+        // 沿用旧 key，之前开过“音量键翻页”的用户升级后开关保持开启，只是行为变为切篇。
+        const val KEY_VOLUME_KEY_SWITCH = "volume_key_scroll"
         const val KEY_BG_SYNC_HOURS = "bg_sync_interval_hours"
         const val KEY_OFFLINE_WIFI_ONLY = "offline_wifi_only"
         const val KEY_OFFLINE_MAX_ARTICLES = "offline_max_articles"

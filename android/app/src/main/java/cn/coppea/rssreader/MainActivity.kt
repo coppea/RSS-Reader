@@ -9,6 +9,7 @@ import ui.feice.mochi.utils.mochiEnableEdgeToEdge
 class MainActivity : ComponentActivity() {
     private val container: AppContainer
         get() = (application as RssApplication).container
+    private var volumeKeyConsumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         mochiEnableEdgeToEdge()
@@ -19,30 +20,30 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        val handler = container.volumeScrollHandler
-        val enabled = container.rssStore.state.value.prefs.volumeKeyScroll
+        val handler = container.volumeNavHandler
+        val enabled = container.rssStore.state.value.prefs.volumeKeySwitch
         if (enabled && handler != null) {
-            when (keyCode) {
-                KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    handler(true)
-                    return true
-                }
-                KeyEvent.KEYCODE_VOLUME_UP -> {
-                    handler(false)
-                    return true
-                }
+            val down = when (keyCode) {
+                KeyEvent.KEYCODE_VOLUME_DOWN -> true
+                KeyEvent.KEYCODE_VOLUME_UP -> false
+                else -> return super.onKeyDown(keyCode, event)
             }
+            // 长按的重复事件也交给 handler 判断是否消费，但不会连续切换文章。
+            val consumed = handler(down, event.repeatCount > 0)
+            volumeKeyConsumed = consumed
+            if (consumed) return true
+        } else {
+            volumeKeyConsumed = false
         }
         return super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        val handler = container.volumeScrollHandler
-        val enabled = container.rssStore.state.value.prefs.volumeKeyScroll
-        if (enabled && handler != null &&
-            (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)
-        ) {
-            return true
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            if (volumeKeyConsumed) {
+                volumeKeyConsumed = false
+                return true
+            }
         }
         return super.onKeyUp(keyCode, event)
     }

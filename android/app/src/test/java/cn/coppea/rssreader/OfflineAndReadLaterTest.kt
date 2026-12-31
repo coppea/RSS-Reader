@@ -232,7 +232,7 @@ class OfflineAndReadLaterTest {
     }
 
     @Test
-    fun htmlBuilderIncludesHorizontalSwipeGuardAndBridgeCall() {
+    fun htmlBuilderNoLongerIncludesHorizontalSwipeNavigation() {
         val detail = EntryDetailDto(
             id = 42L,
             feedId = 1L,
@@ -248,9 +248,9 @@ class OfflineAndReadLaterTest {
             fontSizeSp = 16,
             lineHeight = 1.75f,
         )
-        assertTrue(html.contains("bridge.onHorizontalSwipe"))
-        assertTrue(html.contains("isInHorizontalScroller"))
-        assertTrue(html.contains("t.clientX < 28"))
+        assertFalse(html.contains("bridge.onHorizontalSwipe"))
+        assertFalse(html.contains("isInHorizontalScroller"))
+        assertFalse(html.contains("__scrollByViewport"))
     }
 
     @Test

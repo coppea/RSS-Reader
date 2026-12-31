@@ -29,7 +29,7 @@ class AppContainer(context: Context) {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
-    var volumeScrollHandler: ((down: Boolean) -> Unit)? = null
+    var volumeNavHandler: ((down: Boolean, repeated: Boolean) -> Boolean)? = null
 
     val secretStore: SecretStore = AndroidKeystoreSecretStore(appContext)
     val clipboardHelper: ClipboardHelper = ClipboardHelper(appContext)
