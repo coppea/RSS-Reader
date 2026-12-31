@@ -32,13 +32,13 @@ private fun SettingsNavRow(
     onClick: () -> Unit,
     value: String? = null,
     subtitle: String? = null,
-    status: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     MochiListRow(
         title = title,
         subtitle = subtitle,
         value = value,
-        status = status,
+        trailing = trailing,
         leadingStyle = MochiListLeadingStyle.Tile,
         leadingSize = 36.dp,
         leading = {
@@ -116,7 +116,7 @@ fun SettingsScreen(
                 icon = "server",
                 tone = green,
                 subtitle = if (state.config.isReady) null else "填写地址与 Token 后可开始阅读",
-                status = if (state.config.isReady) {
+                trailing = if (state.config.isReady) {
                     {
                         MochiListStatusChip(
                             text = "已连接",
