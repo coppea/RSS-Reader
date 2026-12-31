@@ -17,6 +17,9 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -67,6 +70,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.coppea.rssreader.core.navigation.AppRoute
@@ -87,6 +91,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
+import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
@@ -1010,7 +1015,7 @@ fun ArticleScreen(
             Box(
                 modifier = Modifier
                     .animateContentSize(
-                        animationSpec = tween(180),
+                        animationSpec = CapsuleExpandSpec,
                         alignment = Alignment.BottomCenter,
                     )
                     .clip(MochiCapsule)
@@ -1505,6 +1510,16 @@ fun ArticleScreen(
         }
     }
 }
+
+// 胶囊展开 / 收起：沿用 mochi 高度变化的弹簧节奏（MochiMotionTokens.Settle，临界阻尼，response 0.28s），阈值按像素换算
+private val CapsuleExpandSpec: FiniteAnimationSpec<IntSize> =
+    (MochiMotionTokens.Settle as? SpringSpec<Float>)?.let { settle ->
+        spring<IntSize>(
+            dampingRatio = settle.dampingRatio,
+            stiffness = settle.stiffness,
+            visibilityThreshold = IntSize.VisibilityThreshold,
+        )
+    } ?: spring<IntSize>(visibilityThreshold = IntSize.VisibilityThreshold)
 
 @Composable
 private fun SafeLucideIcon(
