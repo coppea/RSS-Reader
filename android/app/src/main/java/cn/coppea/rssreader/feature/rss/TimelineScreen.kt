@@ -1,12 +1,8 @@
 package cn.coppea.rssreader.feature.rss
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -20,8 +16,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
@@ -33,10 +30,14 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiBarIconDropdown
 import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiDropdown
+import ui.feice.mochi.basic.MochiDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiItem
+import ui.feice.mochi.basic.MochiPageMenuHost
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
@@ -49,7 +50,6 @@ import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
-import ui.feice.mochi.theme.LocalContentColor
 import ui.feice.mochi.theme.MochiTheme
 
 private val PRIMARY_FILTERS = listOf(EntryFilter.UNREAD, EntryFilter.ALL, EntryFilter.STARRED)
@@ -71,7 +71,22 @@ fun TimelineScreen(
     var searchInput by rememberSaveable { mutableStateOf(state.searchQuery) }
     var expandedCollapsedIds by remember(state.filter) { mutableStateOf(setOf<Long>()) }
     var actionEntry by remember { mutableStateOf<EntrySummaryDto?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var confirmMarkAll by remember { mutableStateOf(false) }
     val actionSheet = rememberSaveableMochiSheetState()
+
+    val menuItems = remember {
+        persistentListOf(
+            MochiItem(label = PRIMARY_FILTER_LABELS[0]),
+            MochiItem(label = PRIMARY_FILTER_LABELS[1]),
+            MochiItem(label = PRIMARY_FILTER_LABELS[2]),
+            MochiItem(
+                label = "全部标为已读",
+                divider = true,
+                icon = { tint -> MochiLucideIcon("check-check", size = 18.dp, tint = tint) },
+            ),
+        )
+    }
 
     LaunchedEffect(state.config.normalizedBase, state.config.apiToken) {
         if (state.config.isReady) {
@@ -108,9 +123,35 @@ fun TimelineScreen(
     val slate = appTone(AppTone.Slate)
     val purple = appTone(AppTone.Purple)
 
+    MochiPageMenuHost {
     MochiLazyCompactTitleScaffold(
         title = "阅读",
         listState = listState,
+        actions = {
+            if (state.config.isReady) {
+                val selectedFilterIdx = PRIMARY_FILTERS.indexOf(state.filter).coerceAtLeast(0)
+                MochiBarIconDropdown(
+                    expanded = menuOpen,
+                    onExpandedChange = { menuOpen = it },
+                    items = menuItems,
+                    onItemClick = { index ->
+                        menuOpen = false
+                        when (index) {
+                            0 -> scope.launch { store.selectFilter(PRIMARY_FILTERS[0]) }
+                            1 -> scope.launch { store.selectFilter(PRIMARY_FILTERS[1]) }
+                            2 -> scope.launch { store.selectFilter(PRIMARY_FILTERS[2]) }
+                            3 -> confirmMarkAll = true
+                        }
+                    },
+                    selectedIndex = selectedFilterIdx,
+                    navId = "timeline.more",
+                    contentKey = "more",
+                    modifier = Modifier.semantics { contentDescription = "筛选与更多操作" },
+                ) {
+                    MochiLucideIcon("ellipsis", size = 19.dp)
+                }
+            }
+        },
         searchBar = if (state.config.isReady) {
             {
                 MochiSearchBar(
@@ -325,6 +366,7 @@ fun TimelineScreen(
                 }
             }
         }
+    }
 
     val targetEntry = actionEntry
 
@@ -362,52 +404,24 @@ fun TimelineScreen(
             }
         },
     )
-}
 
-/**
- * 阅读页底部筛选胶囊（挂在底栏附件槽里）：显示当前筛选，点开菜单选择未读/全部/星标。
- */
-@Composable
-fun TimelineFilterAccessory(store: RssStore) {
-    val state by store.state.collectAsState()
-    val scope = rememberCoroutineScope()
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val selectedIndex = PRIMARY_FILTERS.indexOf(state.filter).coerceAtLeast(0)
-    val filterItems = remember {
-        persistentListOf(
-            MochiItem(label = PRIMARY_FILTER_LABELS.getOrElse(0) { "未读" }),
-            MochiItem(label = PRIMARY_FILTER_LABELS.getOrElse(1) { "全部" }),
-            MochiItem(label = PRIMARY_FILTER_LABELS.getOrElse(2) { "星标" }),
-        )
-    }
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.CenterEnd,
-    ) {
-        MochiDropdown(
-            expanded = expanded,
-            onExpandedChange = { expanded = it },
-            items = filterItems,
-            onItemClick = { idx ->
-                expanded = false
-                val target = PRIMARY_FILTERS.getOrElse(idx) { EntryFilter.UNREAD }
-                scope.launch { store.selectFilter(target) }
+    MochiDialog(
+        visible = confirmMarkAll,
+        onDismissRequest = { confirmMarkAll = false },
+        title = "全部标为已读？",
+        message = "将所有订阅源的未读文章全部标为已读。",
+        actions = persistentListOf(
+            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+                confirmMarkAll = false
             },
-            selectedIndex = selectedIndex,
-            buttonMinHeight = 40.dp,
-            buttonPadding = PaddingValues(horizontal = 16.dp),
-            buttonContent = {
-                Text(
-                    text = PRIMARY_FILTER_LABELS.getOrElse(selectedIndex) { "未读" },
-                    style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.Medium),
-                )
-                Spacer(Modifier.width(4.dp))
-                MochiLucideIcon(
-                    name = "chevron-down",
-                    size = 16.dp,
-                    tint = LocalContentColor.current,
-                )
+            MochiDialogAction("确认", MochiDialogActionRole.Destructive) {
+                confirmMarkAll = false
+                scope.launch {
+                    store.markAllRead()
+                        .onSuccess { count -> toast.show("已标读 $count 篇文章") }
+                        .onFailure { toast.show("操作失败", subtitle = it.message) }
+                }
             },
-        )
-    }
+        ),
+    )
 }

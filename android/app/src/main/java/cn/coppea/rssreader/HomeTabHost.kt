@@ -65,7 +65,6 @@ fun MochiHomeTabHost(
     state: MochiTabScaffoldState,
     onReselect: (Int) -> Unit = {},
     revealTick: Int = 0,
-    accessory: (@Composable (Boolean) -> Unit)? = null,
     content: @Composable (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -178,7 +177,6 @@ fun MochiHomeTabHost(
                     },
                     items = tabs,
                     behavior = behavior,
-                    accessory = accessory,
                     onReselect = { index -> onReselect(index) },
                     modifier = Modifier
                         .onSizeChanged { barPx = it.height }

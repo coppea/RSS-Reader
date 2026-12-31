@@ -22,7 +22,6 @@ import cn.coppea.rssreader.feature.rss.RulesScreen
 import cn.coppea.rssreader.feature.rss.ScopedTimelineScreen
 import cn.coppea.rssreader.feature.rss.ServerSettingsScreen
 import cn.coppea.rssreader.feature.rss.SettingsScreen
-import cn.coppea.rssreader.feature.rss.TimelineFilterAccessory
 import cn.coppea.rssreader.feature.rss.TimelineScreen
 import cn.coppea.rssreader.feature.rss.UpdateSettingsScreen
 import kotlinx.collections.immutable.persistentListOf
@@ -140,11 +139,6 @@ fun RssReaderApp(container: AppContainer) {
                         tabs = tabs,
                         state = tabState,
                         revealTick = homeBarRevealTick,
-                        accessory = if (tabState.selectedIndex == 0) {
-                            { _ -> TimelineFilterAccessory(store = container.rssStore) }
-                        } else {
-                            null
-                        },
                         onReselect = { index ->
                             appScope.launch {
                                 when (index) {
