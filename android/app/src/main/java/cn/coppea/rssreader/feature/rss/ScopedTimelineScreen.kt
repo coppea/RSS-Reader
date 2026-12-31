@@ -32,9 +32,6 @@ import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiBarIconDropdown
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiPageMenuHost
@@ -96,7 +93,6 @@ fun ScopedTimelineScreen(
     var loadingMore by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var loadMoreError by remember { mutableStateOf<String?>(null) }
-    var confirmMarkAll by remember { mutableStateOf(false) }
     var confirmDeleteFeed by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var expandedCollapsedIds by remember(activeFilter) { mutableStateOf(setOf<Long>()) }
@@ -259,7 +255,14 @@ fun ScopedTimelineScreen(
                                             }
                                             .onFailure { toast.show("刷新失败", subtitle = it.message) }
                                     }
-                                    2 -> confirmMarkAll = true
+                                    2 -> markAllReadWithUndo(
+                                        scope = scope,
+                                        store = store,
+                                        toast = toast,
+                                        feedId = currentFeed.id,
+                                        onSuccess = { scope.launch { loadPage(reset = true) } },
+                                        onUndone = { scope.launch { loadPage(reset = true) } },
+                                    )
                                     3 -> onCreateRuleForFeed(currentFeed.id)
                                     4 -> onOpenRules()
                                     5 -> confirmDeleteFeed = true
@@ -281,7 +284,14 @@ fun ScopedTimelineScreen(
                             onItemClick = { index ->
                                 menuOpen = false
                                 when (index) {
-                                    0 -> confirmMarkAll = true
+                                    0 -> markAllReadWithUndo(
+                                        scope = scope,
+                                        store = store,
+                                        toast = toast,
+                                        group = groupName,
+                                        onSuccess = { scope.launch { loadPage(reset = true) } },
+                                        onUndone = { scope.launch { loadPage(reset = true) } },
+                                    )
                                     1 -> onCreateRuleForGroup(groupName)
                                     2 -> onOpenRules()
                                 }
@@ -296,7 +306,17 @@ fun ScopedTimelineScreen(
 
                     !isLocked && displayedEntries.any { !it.read } -> {
                         MochiBarIconButton(
-                            onClick = { confirmMarkAll = true },
+                            onClick = {
+                                markAllReadWithUndo(
+                                    scope = scope,
+                                    store = store,
+                                    toast = toast,
+                                    feedId = route.feedId,
+                                    group = if (route.feedId == null) route.group else null,
+                                    onSuccess = { scope.launch { loadPage(reset = true) } },
+                                    onUndone = { scope.launch { loadPage(reset = true) } },
+                                )
+                            },
                             navId = "scoped.markall",
                             contentKey = "markall",
                             modifier = Modifier.semantics { contentDescription = "全部标为已读" },
@@ -576,31 +596,4 @@ fun ScopedTimelineScreen(
             },
         )
     }
-
-    MochiDialog(
-        visible = confirmMarkAll,
-        onDismissRequest = { confirmMarkAll = false },
-        title = "全部标为已读？",
-        message = when {
-            route.feedId != null -> "将「$screenTitle」的未读文章全部标为已读。"
-            !route.group.isNullOrBlank() -> "将分组「${route.group}」下的未读文章全部标为已读。"
-            else -> "将所有订阅源的未读文章全部标为已读。"
-        },
-        actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
-                confirmMarkAll = false
-            },
-            MochiDialogAction("确认", MochiDialogActionRole.Destructive) {
-                confirmMarkAll = false
-                scope.launch {
-                    store.markAllRead(feedId = route.feedId, group = if (route.feedId == null) route.group else null)
-                        .onSuccess { count ->
-                            toast.show("已标读 $count 篇文章")
-                            loadPage(reset = true)
-                        }
-                        .onFailure { toast.show("操作失败", subtitle = it.message) }
-                }
-            },
-        ),
-    )
 }

@@ -2,9 +2,11 @@ package cn.coppea.rssreader.feature.rss
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,7 +17,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiBarIconButton
@@ -27,14 +29,14 @@ import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.MochiSheetState
+import ui.feice.mochi.basic.MochiSuggestionField
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListButton
+import ui.feice.mochi.list.MochiListDisclosure
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.theme.MochiTheme
 
 @Composable
 fun FeedEditorSheet(
@@ -71,6 +73,17 @@ fun FeedEditorSheet(
     var saving by remember(state.isVisible) { mutableStateOf(false) }
     var errorText by remember(state.isVisible) { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // 新增时默认收起高级选项，保持「贴地址 → 保存」的主流程轻量；编辑时默认展开，方便直接改。
+    var advancedExpanded by remember(editingFeed?.id, state.isVisible) { mutableStateOf(!isNew) }
+
+    val rssState by store.state.collectAsState()
+    val existingGroupNames = remember(rssState.feeds) { groupFeedNames(rssState.feeds) }
+    val groupSuggestions = remember(existingGroupNames, groupInput) {
+        val q = groupInput.trim()
+        existingGroupNames
+            .filter { it != q && (q.isEmpty() || it.contains(q, ignoreCase = true)) }
+            .toImmutableList()
+    }
 
     fun submit() {
         if (saving) return
@@ -107,7 +120,9 @@ fun FeedEditorSheet(
                     onDone()
                 }
                 .onFailure { err ->
-                    errorText = err.message ?: "保存失败"
+                    val msg = err.message ?: "保存失败"
+                    errorText = msg
+                    toast.show("保存失败", subtitle = msg)
                 }
         }
     }
@@ -161,54 +176,65 @@ fun FeedEditorSheet(
                         onValueChange = { titleInput = it },
                         placeholder = if (isNew) "留空自动读取" else "订阅源备注名称",
                     )
-                    MochiListTextFieldRow(
-                        label = "分组",
-                        value = groupInput,
-                        onValueChange = { groupInput = it },
-                        placeholder = "默认",
-                    )
                 }
 
-                MochiListSection(header = "抓取选项") {
-                    MochiListRow(
-                        title = "走海外代理/中继",
-                        subtitle = "适用于国内直连超时的源",
-                        trailing = {
-                            MochiSwitch(
-                                checked = useProxy,
-                                onCheckedChange = { useProxy = it },
-                            )
-                        },
-                    )
-                    MochiListRow(
-                        title = "入库自动抓全文",
-                        trailing = {
-                            MochiSwitch(
-                                checked = fetchFulltext,
-                                onCheckedChange = { fetchFulltext = it },
-                            )
-                        },
-                    )
-                    if (!isNew) {
+                // 分组：可自由输入，也带出已有分组候选，避免手输误差产生重复分组。
+                MochiSuggestionField(
+                    value = groupInput,
+                    onValueChange = { groupInput = it },
+                    suggestions = groupSuggestions,
+                    placeholder = "分组（默认）",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                if (!errorText.isNullOrBlank()) {
+                    MochiListSection {
                         MochiListRow(
-                            title = "启用定时更新",
-                            trailing = {
-                                MochiSwitch(
-                                    checked = enabled,
-                                    onCheckedChange = { enabled = it },
-                                )
-                            },
+                            title = "保存失败",
+                            subtitle = errorText,
+                            destructive = true,
                         )
                     }
                 }
 
-                if (!errorText.isNullOrBlank()) {
-                    Text(
-                        text = errorText.orEmpty(),
-                        style = MochiTheme.textStyles.footnote,
-                        color = MochiTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
+                MochiListSection {
+                    MochiListDisclosure(
+                        title = "高级选项",
+                        subtitle = if (isNew) "代理、自动抓全文" else "代理、自动抓全文、定时更新",
+                        expanded = advancedExpanded,
+                        onExpandedChange = { advancedExpanded = it },
+                    ) {
+                        MochiListRow(
+                            title = "走海外代理/中继",
+                            subtitle = "适用于国内直连超时的源",
+                            trailing = {
+                                MochiSwitch(
+                                    checked = useProxy,
+                                    onCheckedChange = { useProxy = it },
+                                )
+                            },
+                        )
+                        MochiListRow(
+                            title = "入库自动抓全文",
+                            trailing = {
+                                MochiSwitch(
+                                    checked = fetchFulltext,
+                                    onCheckedChange = { fetchFulltext = it },
+                                )
+                            },
+                        )
+                        if (!isNew) {
+                            MochiListRow(
+                                title = "启用定时更新",
+                                trailing = {
+                                    MochiSwitch(
+                                        checked = enabled,
+                                        onCheckedChange = { enabled = it },
+                                    )
+                                },
+                            )
+                        }
+                    }
                 }
 
                 if (!isNew) {
@@ -239,7 +265,7 @@ fun FeedEditorSheet(
 
     ConfirmDeleteFeedDialog(
         visible = confirmDelete,
-        feedDisplayName = editingFeed?.title.orEmpty(),
+        feedDisplayName = editingFeed?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) }.orEmpty(),
         onDismiss = { confirmDelete = false },
         onConfirm = {
             val id = editingFeed?.id ?: return@ConfirmDeleteFeedDialog

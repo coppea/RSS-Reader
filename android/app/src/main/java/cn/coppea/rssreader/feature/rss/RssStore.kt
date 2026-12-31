@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1486,6 +1487,121 @@ class RssStore(
                 reloadTimeline(showSpinner = false)
                 0
             }
+    }
+
+    /**
+     * 预取某个订阅源 / 分组下当前未读文章 id（最多翻 [maxPages] 页），
+     * 给「全部标为已读」后的撤销用：撤销时用 batchSetEntryState 把这些文章恢复未读。
+     * 失败或超限时返回已拿到的部分，调用方据此决定是否提供撤销。
+     */
+    suspend fun fetchUnreadEntryIds(
+        feedId: Long? = null,
+        group: String? = null,
+        maxPages: Int = 20,
+    ): List<Long> {
+        val cleanGroup = group?.trim()?.takeIf { it.isNotEmpty() }
+        val ids = ArrayList<Long>()
+        var cursor: String? = null
+        var page = 0
+        while (page < maxPages) {
+            val res = fetchTimelinePage(
+                filter = EntryFilter.UNREAD,
+                feedId = feedId,
+                group = cleanGroup,
+                cursor = cursor,
+                limit = 100,
+            ).getOrNull() ?: break
+            res.items.forEach { ids.add(it.id) }
+            val next = res.nextCursor
+            if (!res.hasMore || next.isNullOrBlank() || next == cursor) break
+            cursor = next
+            page += 1
+        }
+        return ids
+    }
+
+    /**
+     * 重命名分组：把该分组下的订阅源改到新分组名，并同步更新以旧分组为作用域的内容规则。
+     * 部分订阅源更新失败时返回失败（已更新的部分会保留，重新加载后以服务端为准）。
+     */
+    suspend fun renameGroup(oldName: String, newName: String): Result<GroupRenameResult> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        val from = oldName.trim()
+        val to = newName.trim()
+        if (from.isEmpty()) return Result.failure(IllegalArgumentException("分组名称不能为空"))
+        if (to.isEmpty()) return Result.failure(IllegalArgumentException("新分组名称不能为空"))
+        if (from == DEFAULT_FEED_GROUP) return Result.failure(IllegalArgumentException("默认分组不能重命名"))
+        if (to == DEFAULT_FEED_GROUP) return Result.failure(IllegalArgumentException("「默认」是保留分组名，请换一个名称"))
+        if (from == to) return Result.success(GroupRenameResult(0, 0, 0))
+
+        val targets = _state.value.feeds.filter { feedGroupKey(it) == from }
+        if (targets.isEmpty()) return Result.failure(IllegalStateException("分组不存在"))
+
+        val results = coroutineScope {
+            targets.map { feed ->
+                async { api.updateFeed(cfg.normalizedBase, cfg.apiToken, feed.id, groupName = to) }
+            }.awaitAll()
+        }
+        reloadFeeds()
+        val failedFeeds = results.count { it.isFailure }
+        if (failedFeeds > 0) {
+            return Result.failure(IllegalStateException("$failedFeeds 个订阅源重命名失败，请重试"))
+        }
+
+        val rules = api.getRules(cfg.normalizedBase, cfg.apiToken).getOrNull().orEmpty()
+        val groupRules = rules.filter { it.scope == "group" && it.groupName?.trim() == from }
+        var rulesFailed = 0
+        for (rule in groupRules) {
+            val input = RuleInputDto(
+                name = rule.name,
+                scope = rule.scope,
+                feedId = rule.feedId,
+                groupName = to,
+                priority = rule.priority,
+                enabled = rule.enabled,
+                match = rule.match,
+                actions = rule.actions,
+            )
+            if (api.updateRule(cfg.normalizedBase, cfg.apiToken, rule.id, input).isFailure) {
+                rulesFailed += 1
+            }
+        }
+        if (groupRules.isNotEmpty()) {
+            loadRules()
+            reloadTimeline(showSpinner = false)
+        }
+        return Result.success(
+            GroupRenameResult(
+                feedsUpdated = targets.size,
+                rulesUpdated = groupRules.size - rulesFailed,
+                rulesFailed = rulesFailed,
+            ),
+        )
+    }
+
+    /** 解散分组：把该分组下的订阅源移到「默认」分组；订阅源、文章与分组规则都不删除。 */
+    suspend fun dissolveGroup(groupName: String): Result<Int> {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        val from = groupName.trim()
+        if (from.isEmpty()) return Result.failure(IllegalArgumentException("分组名称不能为空"))
+        if (from == DEFAULT_FEED_GROUP) return Result.failure(IllegalArgumentException("默认分组不能解散"))
+        val targets = _state.value.feeds.filter { feedGroupKey(it) == from }
+        if (targets.isEmpty()) return Result.success(0)
+
+        val results = coroutineScope {
+            targets.map { feed ->
+                async { api.updateFeed(cfg.normalizedBase, cfg.apiToken, feed.id, groupName = DEFAULT_FEED_GROUP) }
+            }.awaitAll()
+        }
+        reloadFeeds()
+        val failed = results.count { it.isFailure }
+        return if (failed > 0) {
+            Result.failure(IllegalStateException("$failed 个订阅源未能移出分组，请重试"))
+        } else {
+            Result.success(targets.size)
+        }
     }
 
     fun reportImgHost(host: String) {

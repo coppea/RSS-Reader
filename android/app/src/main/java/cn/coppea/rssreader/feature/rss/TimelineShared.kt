@@ -87,6 +87,52 @@ internal fun buildTimelineStarAction(
     icon = { tint -> MochiLucideIcon("star", size = 18.dp, tint = tint) },
 )
 
+/**
+ * 全部标为已读，并在成功后给「撤销」toast：
+ * 先用当前未读列表预取受影响文章 id，撤销时用 batchSetEntryState 把这些文章恢复未读。
+ * 服务端 batch-state 单次最多接收 500 个 id，撤销按 500 分批提交。
+ */
+internal fun markAllReadWithUndo(
+    scope: CoroutineScope,
+    store: RssStore,
+    toast: MochiToastState,
+    feedId: Long? = null,
+    group: String? = null,
+    onSuccess: (() -> Unit)? = null,
+    onUndone: (() -> Unit)? = null,
+) {
+    scope.launch {
+        val ids = store.fetchUnreadEntryIds(feedId = feedId, group = group)
+        store.markAllRead(feedId = feedId, group = group)
+            .onSuccess { count ->
+                when {
+                    count <= 0 -> toast.show("没有未读文章")
+                    ids.isEmpty() -> toast.show("已标读 $count 篇文章")
+                    else -> toast.showUndo("已标读 $count 篇文章", "撤销") {
+                        scope.launch {
+                            var failure: Throwable? = null
+                            for (chunk in ids.chunked(500)) {
+                                val res = store.batchSetEntryState(chunk, read = false)
+                                if (res.isFailure) {
+                                    failure = res.exceptionOrNull()
+                                    break
+                                }
+                            }
+                            val err = failure
+                            if (err != null) {
+                                toast.show("撤销失败", subtitle = err.message)
+                            } else {
+                                onUndone?.invoke()
+                            }
+                        }
+                    }
+                }
+                onSuccess?.invoke()
+            }
+            .onFailure { toast.show("操作失败", subtitle = it.message) }
+    }
+}
+
 @Composable
 internal fun ConfirmDeleteFeedDialog(
     visible: Boolean,

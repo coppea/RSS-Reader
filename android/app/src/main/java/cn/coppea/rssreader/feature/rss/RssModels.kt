@@ -4,6 +4,7 @@ import cn.coppea.rssreader.core.network.BaseUrl
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.net.URI
+import java.text.Collator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -597,3 +598,35 @@ fun resolveLoadMoreState(
     hasMore -> MochiLoadMoreState.Idle
     else -> MochiLoadMoreState.End
 }
+
+/** 未分组 / 空分组名的订阅源统一归到这个虚拟分组，排序时固定放在最后。 */
+const val DEFAULT_FEED_GROUP = "默认"
+
+fun feedGroupKey(feed: FeedDto): String = feed.groupName.trim().ifEmpty { DEFAULT_FEED_GROUP }
+
+/** 订阅源涉及的分组名：按中文排序，「默认」固定最后。 */
+fun groupFeedNames(feeds: List<FeedDto>): List<String> {
+    val names = feeds.map(::feedGroupKey).distinct()
+    val collator = Collator.getInstance(Locale.CHINA)
+    val sorted = names
+        .filter { it != DEFAULT_FEED_GROUP }
+        .sortedWith(Comparator { a, b -> collator.compare(a, b) })
+    return if (DEFAULT_FEED_GROUP in names) sorted + DEFAULT_FEED_GROUP else sorted
+}
+
+/** 把订阅源按分组归并，分组顺序同 [groupFeedNames]（中文排序，「默认」固定最后）。 */
+fun groupFeedsForDisplay(feeds: List<FeedDto>): Map<String, List<FeedDto>> {
+    val grouped = feeds.groupBy(::feedGroupKey)
+    val ordered = LinkedHashMap<String, List<FeedDto>>()
+    for (name in groupFeedNames(feeds)) {
+        grouped[name]?.let { ordered[name] = it }
+    }
+    return ordered
+}
+
+/** [RssStore.renameGroup] 的结果：搬动的订阅源数、同步更新的分组规则数、未更新成功的规则数。 */
+data class GroupRenameResult(
+    val feedsUpdated: Int,
+    val rulesUpdated: Int,
+    val rulesFailed: Int,
+)
