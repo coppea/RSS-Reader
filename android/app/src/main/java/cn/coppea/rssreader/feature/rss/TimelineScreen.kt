@@ -3,6 +3,8 @@ package cn.coppea.rssreader.feature.rss
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +56,7 @@ fun TimelineScreen(
     toast: MochiToastState,
     onOpenArticle: (Long) -> Unit,
     onOpenServerSettings: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -103,6 +106,7 @@ fun TimelineScreen(
 
     MochiLazyCompactTitleScaffold(
         title = "阅读",
+        listState = listState,
         searchBar = if (state.config.isReady) {
             {
                 MochiSearchBar(
@@ -298,17 +302,25 @@ fun TimelineScreen(
 
                         if (state.hasMore) {
                             row(key = "load-more") {
-                                LaunchedEffect(state.entries.size, state.hasMore, state.loadingMore, state.loadMoreError) {
+                                // 触底自动加载一页：只在页脚进入组合时触发一次。
+                                // 不能在 LaunchedEffect 的 key 里放 loadingMore/entries.size，否则
+                                // loadMore 一改这些状态就会取消正在执行的协程，loadingMore 永远停 true。
+                                var autoRequested by remember { mutableStateOf(false) }
+                                LaunchedEffect(Unit) {
                                     if (!state.loadingMore && state.loadMoreError == null) {
-                                        store.loadMore()
+                                        autoRequested = true
+                                        scope.launch { store.loadMore() }
                                     }
                                 }
                                 when {
-                                    state.loadingMore -> MochiListRow(title = "加载更多…", loading = true)
                                     !state.loadMoreError.isNullOrBlank() -> MochiListRow(
                                         title = "加载更多失败，点此重试",
                                         subtitle = state.loadMoreError,
                                         onClick = { scope.launch { store.loadMore() } },
+                                    )
+                                    state.loadingMore || !autoRequested -> MochiListRow(
+                                        title = "加载更多…",
+                                        loading = true,
                                     )
                                     else -> MochiListButton(
                                         text = "加载更多",

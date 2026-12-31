@@ -439,17 +439,23 @@ fun ScopedTimelineScreen(
 
                         if (hasMore) {
                             row(key = "load-more") {
-                                LaunchedEffect(entries.size, hasMore, loadingMore, loadMoreError) {
+                                // 触底自动加载一页；不要把这些状态放进 key，避免自己取消自己。
+                                var autoRequested by remember { mutableStateOf(false) }
+                                LaunchedEffect(Unit) {
                                     if (!loadingMore && loadMoreError == null) {
-                                        loadPage(reset = false)
+                                        autoRequested = true
+                                        scope.launch { loadPage(reset = false) }
                                     }
                                 }
                                 when {
-                                    loadingMore -> MochiListRow(title = "加载更多…", loading = true)
                                     !loadMoreError.isNullOrBlank() -> MochiListRow(
                                         title = "加载更多失败，点此重试",
                                         subtitle = loadMoreError,
                                         onClick = { scope.launch { loadPage(reset = false) } },
+                                    )
+                                    loadingMore || !autoRequested -> MochiListRow(
+                                        title = "加载更多…",
+                                        loading = true,
                                     )
                                     else -> MochiListButton(
                                         text = "加载更多",

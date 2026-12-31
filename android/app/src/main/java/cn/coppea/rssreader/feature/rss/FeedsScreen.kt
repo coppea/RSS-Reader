@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -67,6 +69,7 @@ fun FeedsScreen(
     onCreateRuleForFeed: (Long) -> Unit = {},
     onCreateRuleForGroup: (String) -> Unit = {},
     onOpenRules: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -199,6 +202,7 @@ fun FeedsScreen(
     MochiPageMenuHost {
         MochiLazyCompactTitleScaffold(
             title = "订阅",
+            listState = listState,
             actions = {
                 if (state.config.isReady) {
                     MochiBarIconButton(

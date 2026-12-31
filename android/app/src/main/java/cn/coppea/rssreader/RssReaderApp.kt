@@ -1,10 +1,14 @@
 package cn.coppea.rssreader
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.RssTheme
@@ -21,6 +25,7 @@ import cn.coppea.rssreader.feature.rss.SettingsScreen
 import cn.coppea.rssreader.feature.rss.TimelineScreen
 import cn.coppea.rssreader.feature.rss.UpdateSettingsScreen
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.rememberMochiToastState
@@ -31,7 +36,6 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiCompactTitleScaffold
-import ui.feice.mochi.navigation.MochiTabScaffold
 import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 import ui.feice.mochi.navigation.typed.MochiTypedNavHost
 import ui.feice.mochi.navigation.typed.rememberMochiTypedNavigator
@@ -43,6 +47,10 @@ fun RssReaderApp(container: AppContainer) {
         val tabState = rememberMochiTabScaffoldState()
         val toast = rememberMochiToastState()
         val rssState by container.rssStore.state.collectAsState()
+        val appScope = rememberCoroutineScope()
+        val timelineListState = rememberLazyListState()
+        val feedsListState = rememberLazyListState()
+        var homeBarRevealTick by remember { mutableIntStateOf(0) }
 
         val backTitle: (String) -> String = { route ->
             when (val decoded = nav.decodeRoute(route)) {
@@ -123,43 +131,58 @@ fun RssReaderApp(container: AppContainer) {
                 },
             ) {
                 entry<AppRoute.Home> {
-                    MochiTabScaffold(
-                        items = tabs,
+                    val pushFromHome: (AppRoute) -> Unit = { route ->
+                        homeBarRevealTick += 1
+                        nav.push(route)
+                    }
+                    MochiHomeTabHost(
+                        tabs = tabs,
                         state = tabState,
+                        revealTick = homeBarRevealTick,
+                        onReselect = { index ->
+                            appScope.launch {
+                                when (index) {
+                                    0 -> timelineListState.animateScrollToItem(0)
+                                    1 -> feedsListState.animateScrollToItem(0)
+                                }
+                            }
+                        },
                     ) { index ->
                         when (index) {
                             0 -> TimelineScreen(
                                 store = container.rssStore,
                                 imageLoader = container.imageLoader,
                                 toast = toast,
-                                onOpenArticle = { id -> nav.push(AppRoute.Article(id)) },
-                                onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
+                                listState = timelineListState,
+                                onOpenArticle = { id -> pushFromHome(AppRoute.Article(id)) },
+                                onOpenServerSettings = { pushFromHome(AppRoute.ServerSettings) },
                             )
 
                             1 -> FeedsScreen(
                                 store = container.rssStore,
                                 toast = toast,
-                                onOpenScopedTimeline = { route -> nav.push(route) },
-                                onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
+                                listState = feedsListState,
+                                onOpenScopedTimeline = { route -> pushFromHome(route) },
+                                onOpenServerSettings = { pushFromHome(AppRoute.ServerSettings) },
                                 onCreateRuleForFeed = { feedId ->
-                                    nav.push(AppRoute.RuleEditor(presetFeedId = feedId))
+                                    pushFromHome(AppRoute.RuleEditor(presetFeedId = feedId))
                                 },
                                 onCreateRuleForGroup = { groupName ->
-                                    nav.push(AppRoute.RuleEditor(presetGroup = groupName))
+                                    pushFromHome(AppRoute.RuleEditor(presetGroup = groupName))
                                 },
-                                onOpenRules = { nav.push(AppRoute.Rules) },
+                                onOpenRules = { pushFromHome(AppRoute.Rules) },
                             )
 
                             else -> SettingsScreen(
                                 store = container.rssStore,
                                 updater = container.appUpdater,
                                 toast = toast,
-                                onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
-                                onOpenReadingSettings = { nav.push(AppRoute.ReadingSettings) },
-                                onOpenAiSettings = { nav.push(AppRoute.AiSettings) },
-                                onOpenRules = { nav.push(AppRoute.Rules) },
-                                onOpenDataSettings = { nav.push(AppRoute.DataSettings) },
-                                onOpenUpdateSettings = { nav.push(AppRoute.UpdateSettings) },
+                                onOpenServerSettings = { pushFromHome(AppRoute.ServerSettings) },
+                                onOpenReadingSettings = { pushFromHome(AppRoute.ReadingSettings) },
+                                onOpenAiSettings = { pushFromHome(AppRoute.AiSettings) },
+                                onOpenRules = { pushFromHome(AppRoute.Rules) },
+                                onOpenDataSettings = { pushFromHome(AppRoute.DataSettings) },
+                                onOpenUpdateSettings = { pushFromHome(AppRoute.UpdateSettings) },
                             )
                         }
                     }
