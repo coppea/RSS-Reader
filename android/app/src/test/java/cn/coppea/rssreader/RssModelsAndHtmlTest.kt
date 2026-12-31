@@ -199,8 +199,8 @@ class RssModelsAndHtmlTest {
         assertTrue(styleJs.contains("r.setProperty('--status-fade-start','rgba(255,255,255,0.88)');"))
         assertTrue(styleJs.contains("r.setProperty('--status-fade-mid','rgba(255,255,255,0.42)');"))
         assertTrue(styleJs.contains("r.setProperty('--status-fade-end','rgba(255,255,255,0)');"))
-        assertTrue(styleJs.contains("r.setProperty('--ai-bg','#F6F6F9');"))
-        assertTrue(styleJs.contains("r.setProperty('--ai-accent','#AF52DE');"))
+        assertTrue(!styleJs.contains("--ai-bg"))
+        assertTrue(!styleJs.contains("--ai-accent"))
 
         assertEquals(112, ArticleHtmlBuilder.resolveTopInsetDp(44f, 0f))
         assertEquals(116, ArticleHtmlBuilder.resolveTopInsetDp(48f, 60f))
