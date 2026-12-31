@@ -167,12 +167,13 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("bridge.onPullOpenOriginal"))
         assertTrue(html.contains("warn-retry-btn"))
         assertTrue(html.contains("bridge.onRetryExtract"))
-        // AI 摘要已迁移到原生 Compose 面板（AiSummarySheet + MochiMarkdown），WebView 不再渲染摘要卡片
-        assertTrue(!html.contains("ai-summary-inline"))
-        assertTrue(!html.contains("window.__applySummaryState"))
-        assertTrue(!html.contains("bridge.onSummaryAction"))
-        assertTrue(!html.contains("--ai-bg"))
-        assertTrue(!html.contains("--ai-accent"))
+        // AI 摘要卡片内嵌在正文顶部（WebView 内渲染），胶囊与原生面板不再承载摘要
+        assertTrue(html.contains("class=\"ai-summary-inline\" id=\"ai-summary-inline\""))
+        assertTrue(html.contains("window.__applyAiSummary"))
+        assertTrue(html.contains("bridge.onSummaryAction"))
+        assertTrue(html.contains("--ai-bg: "))
+        assertTrue(html.contains("--ai-accent: "))
+        assertTrue(html.indexOf("id=\"ai-summary-inline\"") < html.indexOf("id=\"content\""))
         assertTrue(!html.contains("弹窗播放"))
 
         val customInsetHtml = ArticleHtmlBuilder.buildDocument(
@@ -208,8 +209,8 @@ class RssModelsAndHtmlTest {
         assertTrue(styleJs.contains("r.setProperty('--status-fade-start','rgba(255,255,255,0.88)');"))
         assertTrue(styleJs.contains("r.setProperty('--status-fade-mid','rgba(255,255,255,0.42)');"))
         assertTrue(styleJs.contains("r.setProperty('--status-fade-end','rgba(255,255,255,0)');"))
-        assertTrue(!styleJs.contains("--ai-bg"))
-        assertTrue(!styleJs.contains("--ai-accent"))
+        assertTrue(styleJs.contains("r.setProperty('--ai-accent','#AF52DE');"))
+        assertTrue(styleJs.contains("r.setProperty('--ai-bg','rgba(175,82,222,0.05)');"))
 
         assertEquals(112, ArticleHtmlBuilder.resolveTopInsetDp(44f, 0f))
         assertEquals(116, ArticleHtmlBuilder.resolveTopInsetDp(48f, 60f))

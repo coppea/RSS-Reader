@@ -85,6 +85,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -132,6 +133,7 @@ private class RssWebBridge(
     private val onPullOpenHapticCb: () -> Unit,
     private val onPullOpenOriginalCb: () -> Unit,
     private val onRetryExtractCb: () -> Unit,
+    private val onSummaryActionCb: (action: String) -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -169,6 +171,11 @@ private class RssWebBridge(
     fun onRetryExtract() {
         mainHandler.post { onRetryExtractCb() }
     }
+
+    @JavascriptInterface
+    fun onSummaryAction(action: String) {
+        mainHandler.post { onSummaryActionCb(action) }
+    }
 }
 
 private fun attachRssBridge(webView: WebView, bridge: RssWebBridge) {
@@ -201,7 +208,6 @@ fun ArticleScreen(
     val amber = appTone(AppTone.Amber)
     val blue = appTone(AppTone.Blue)
     val green = appTone(AppTone.Green)
-    val purple = appTone(AppTone.Purple)
     val jsonCodec = remember { Json { ignoreUnknownKeys = true } }
 
     var activeEntryId by remember(initialEntryId) { mutableStateOf(initialEntryId) }
@@ -240,8 +246,24 @@ fun ArticleScreen(
     var summaryModel by remember(activeEntryId, mode) { mutableStateOf("") }
     var summaryLoading by remember(activeEntryId, mode) { mutableStateOf(false) }
     var summaryError by remember(activeEntryId, mode) { mutableStateOf<String?>(null) }
+    var summaryExpanded by remember(activeEntryId, mode) { mutableStateOf(false) }
+    var displaySummaryText by remember(activeEntryId, mode) { mutableStateOf("") }
     var summaryJob by remember { mutableStateOf<Job?>(null) }
     var summaryRunToken by remember { mutableIntStateOf(0) }
+
+    // 推给 WebView 的摘要按固定间隔采样：SSE 增量很密，不必每个 delta 都转 HTML 并 evaluateJavascript
+    val latestSummaryText by rememberUpdatedState(summaryText)
+    LaunchedEffect(summaryText, summaryLoading) {
+        if (!summaryLoading) displaySummaryText = summaryText
+    }
+    LaunchedEffect(summaryLoading) {
+        if (summaryLoading) {
+            while (isActive) {
+                displaySummaryText = latestSummaryText
+                delay(120L)
+            }
+        }
+    }
 
     var translateMode by remember(activeEntryId, mode) { mutableStateOf(AiTranslateMode.ORIGINAL) }
     var translatedTitle by remember(activeEntryId, mode) { mutableStateOf<String?>(null) }
@@ -260,7 +282,6 @@ fun ArticleScreen(
     var customVideoView by remember { mutableStateOf<View?>(null) }
     var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     val readerHubSheet = rememberSaveableMochiSheetState()
-    val summarySheet = rememberSaveableMochiSheetState()
     val feedEditorSheet = rememberSaveableMochiSheetState()
     var editingFeedTarget by remember { mutableStateOf<FeedDto?>(null) }
 
@@ -461,12 +482,6 @@ fun ArticleScreen(
         }
     }
     val latestOpenExternal by rememberUpdatedState(openExternal)
-    val openSummaryPanel: () -> Unit = {
-        summarySheet.show()
-        if (summaryText.isBlank() && !summaryLoading) {
-            startSummary(force = false)
-        }
-    }
 
     val navIds = state.articleNavIds.ifEmpty { state.navigableIds }
     val activeIdx = navIds.indexOf(activeEntryId)
@@ -503,7 +518,7 @@ fun ArticleScreen(
 
     // 音量键：上键切上一篇、下键切下一篇；菜单抽屉/页内查找打开时把音量键还给系统。
     val onVolumeNavState = rememberUpdatedState<(Boolean, Boolean) -> Boolean> { down, repeated ->
-        if (readerHubSheet.isVisible || summarySheet.isVisible || findBarOpen) {
+        if (readerHubSheet.isVisible || findBarOpen) {
             false
         } else {
             if (!repeated) {
@@ -610,6 +625,16 @@ fun ArticleScreen(
         )
     }
     val latestStyleJs = rememberUpdatedState(styleUpdateJs)
+    val summaryUpdateJs = remember(displaySummaryText, summaryModel, summaryLoading, summaryError, summaryExpanded) {
+        ArticleHtmlBuilder.buildSummaryUpdateJs(
+            expanded = summaryExpanded,
+            loading = summaryLoading,
+            error = summaryError,
+            model = summaryModel,
+            markdown = displaySummaryText,
+        )
+    }
+    val latestSummaryJs = rememberUpdatedState(summaryUpdateJs)
     val onImageClickState = rememberUpdatedState<(String, Int) -> Unit> { urlsJson, idx ->
         val list = runCatching {
             Json.decodeFromString<List<String>>(urlsJson)
@@ -691,6 +716,34 @@ fun ArticleScreen(
         }
     }
 
+    val onSummaryActionState = rememberUpdatedState<(String) -> Unit> { action ->
+        when (action) {
+            "expand" -> {
+                summaryExpanded = true
+                if (summaryText.isBlank() && !summaryLoading) {
+                    startSummary(force = false)
+                }
+            }
+            "collapse" -> summaryExpanded = false
+            "stop" -> {
+                summaryRunToken += 1
+                summaryJob?.cancel()
+                summaryJob = null
+                summaryLoading = false
+                if (summaryText.isBlank()) summaryExpanded = false
+            }
+            "copy" -> {
+                if (summaryText.isNotBlank()) {
+                    runCatching { clipboardHelper.copy("rss_summary", summaryText) }
+                        .onSuccess { toast.show("已复制摘要") }
+                        .onFailure { toast.show("复制失败") }
+                }
+            }
+            "retry" -> startSummary(force = true)
+            "settings" -> onOpenAiSettings()
+        }
+    }
+
     val bridge: RssWebBridge = remember {
         RssWebBridge(
             onImageClickCb = { urlsJson, idx -> onImageClickState.value(urlsJson, idx) },
@@ -700,6 +753,7 @@ fun ArticleScreen(
             onPullOpenHapticCb = { onPullOpenHapticState.value() },
             onPullOpenOriginalCb = { onPullOpenOriginalState.value() },
             onRetryExtractCb = { onRetryExtractState.value() },
+            onSummaryActionCb = { action -> onSummaryActionState.value(action) },
         )
     }
 
@@ -760,6 +814,10 @@ fun ArticleScreen(
         val wv = webViewRef.value ?: return@LaunchedEffect
         wv.setBackgroundColor(bgInt)
         wv.evaluateJavascript(styleUpdateJs, null)
+    }
+
+    LaunchedEffect(summaryUpdateJs) {
+        webViewRef.value?.evaluateJavascript(summaryUpdateJs, null)
     }
 
     LaunchedEffect(findBarOpen, findQuery, webViewRef.value) {
@@ -848,6 +906,7 @@ fun ArticleScreen(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             view?.evaluateJavascript(latestStyleJs.value, null)
+                            view?.evaluateJavascript(latestSummaryJs.value, null)
                         }
 
                         override fun shouldOverrideUrlLoading(
@@ -1027,21 +1086,6 @@ fun ArticleScreen(
                         modifier = Modifier.padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        MochiIconButton(
-                            onClick = { openSummaryPanel() },
-                            colors = railIconColors,
-                            modifier = Modifier.semantics { contentDescription = "AI 摘要" },
-                        ) {
-                            if (summaryLoading) {
-                                MochiActivityIndicator(size = 18.dp, color = purple)
-                            } else {
-                                MochiLucideIcon(
-                                    name = "sparkles",
-                                    size = 19.dp,
-                                    tint = if (summaryText.isNotBlank() || !summaryError.isNullOrBlank()) purple else cs.onSurface,
-                                )
-                            }
-                        }
                         MochiIconButton(
                             onClick = {
                                 scope.launch {
@@ -1397,33 +1441,6 @@ fun ArticleScreen(
             }
         }
     }
-
-    AiSummarySheet(
-        state = summarySheet,
-        text = summaryText,
-        model = summaryModel,
-        loading = summaryLoading,
-        error = summaryError,
-        onStop = {
-            summaryRunToken += 1
-            summaryJob?.cancel()
-            summaryJob = null
-            summaryLoading = false
-        },
-        onCopy = {
-            if (summaryText.isNotBlank()) {
-                runCatching { clipboardHelper.copy("rss_summary", summaryText) }
-                    .onSuccess { toast.show("已复制摘要") }
-                    .onFailure { toast.show("复制失败") }
-            }
-        },
-        onRetry = { startSummary(force = true) },
-        onOpenSettings = {
-            summarySheet.hide()
-            onOpenAiSettings()
-        },
-        onOpenLink = openExternal,
-    )
 
     editingFeedTarget?.let { targetFeed ->
         FeedEditorSheet(

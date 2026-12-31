@@ -161,7 +161,6 @@ dependencies {
     implementation(libs.mochi.icons)
     implementation(libs.mochi.ios)
     implementation(libs.mochi.nav.typed)
-    implementation(libs.mochi.markdown)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
