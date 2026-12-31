@@ -21,6 +21,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
@@ -37,6 +39,7 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListStatusChip
 import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.MochiLoadMore
 import ui.feice.mochi.list.MochiLoadMoreEffect
@@ -173,6 +176,13 @@ fun TimelineScreen(
                             } else {
                                 "点此立即重试同步"
                             },
+                            trailing = {
+                                MochiListStatusChip(
+                                    text = if (state.isOffline) "离线" else "待同步",
+                                    containerColor = softTint(amber),
+                                    contentColor = amber,
+                                )
+                            },
                             onClick = {
                                 scope.launch {
                                     val flushed = store.flushPendingMutations()
@@ -202,8 +212,11 @@ fun TimelineScreen(
                 mochiListSection(key = "error-banner") {
                     row(key = "error-banner-row") {
                         MochiListRow(
-                            title = "加载失败，点此重试",
+                            title = "加载失败",
                             subtitle = state.error,
+                            trailing = {
+                                MochiListTrailingValue("重试")
+                            },
                             onClick = {
                                 scope.launch { store.reloadTimeline(showSpinner = false) }
                             },

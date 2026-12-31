@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiDialog
@@ -44,6 +45,7 @@ fun RetentionSettingsScreen(
     }
 
     val ret = retention
+    val expirableText = ret?.let { "${it.expirableEntries} 篇" }
     val selectedRetIdx = ret?.let { r ->
         RETENTION_OPTIONS.indexOf(r.retentionDays).takeIf { it >= 0 } ?: 2
     } ?: 2
@@ -58,12 +60,12 @@ fun RetentionSettingsScreen(
         ) {
             MochiListRow(
                 title = "可清理旧文章",
-                value = if (ret != null) "${ret.expirableEntries} 篇" else null,
-            )
-            MochiListRow(
-                title = "上次清理",
-                value = ret?.lastPurgeAt?.let { RssFormatters.relativeTime(it) }
-                    ?: if (ret == null) "读取中…" else "尚未清理",
+                subtitle = ret?.lastPurgeAt?.let { "上次清理：${RssFormatters.relativeTime(it)}" },
+                trailing = if (expirableText != null) {
+                    { MochiListTrailingValue(expirableText) }
+                } else {
+                    null
+                },
             )
             MochiListPickerRow(
                 title = "文章保留天数",

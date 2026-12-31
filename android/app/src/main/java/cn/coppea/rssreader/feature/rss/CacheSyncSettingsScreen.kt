@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
@@ -55,15 +56,10 @@ fun CacheSyncSettingsScreen(
         ) {
             MochiListRow(
                 title = "已缓存正文",
-                value = "${cacheStats.cachedContents} 篇",
-            )
-            MochiListRow(
-                title = "已缓存摘要",
-                value = "${cacheStats.cachedEntries} 篇",
-            )
-            MochiListRow(
-                title = "已缓存 AI 结果",
-                value = "${cacheStats.cachedAi} 条",
+                subtitle = "摘要 ${cacheStats.cachedEntries} 篇，AI 结果 ${cacheStats.cachedAi} 条",
+                trailing = {
+                    MochiListTrailingValue("${cacheStats.cachedContents} 篇")
+                },
             )
             MochiListRow(
                 title = "待同步离线操作",

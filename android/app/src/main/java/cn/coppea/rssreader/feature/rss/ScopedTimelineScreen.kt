@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
@@ -350,8 +351,11 @@ fun ScopedTimelineScreen(
                 mochiListSection(key = "error-banner") {
                     row(key = "error-banner-row") {
                         MochiListRow(
-                            title = "加载失败，点此重试",
+                            title = "加载失败",
                             subtitle = errorText,
+                            trailing = {
+                                MochiListTrailingValue("重试")
+                            },
                             onClick = {
                                 scope.launch { loadPage(reset = true) }
                             },

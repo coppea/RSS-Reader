@@ -14,6 +14,7 @@ import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.feature.update.AppUpdater
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiToastState
@@ -34,11 +35,20 @@ private fun SettingsNavRow(
     subtitle: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    // 带副标题的行不能走 value（会贴标题基线），改由 trailing 整行居中。
+    val trailingValue = if (subtitle != null && trailing == null) value else null
+    val resolvedTrailing: (@Composable () -> Unit)? = when {
+        trailing != null -> trailing
+        trailingValue != null -> {
+            { MochiListTrailingValue(trailingValue) }
+        }
+        else -> null
+    }
     MochiListRow(
         title = title,
         subtitle = subtitle,
-        value = value,
-        trailing = trailing,
+        value = if (trailingValue != null) null else value,
+        trailing = resolvedTrailing,
         leadingStyle = MochiListLeadingStyle.Tile,
         leadingSize = 36.dp,
         leading = {
