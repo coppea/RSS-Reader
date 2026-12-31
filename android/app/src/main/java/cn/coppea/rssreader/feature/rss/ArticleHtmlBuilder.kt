@@ -326,86 +326,22 @@ body[data-tr-mode="translated"] .tr-text {
   border-top: 1px solid var(--border);
   margin: 20px 0;
 }
-.video-facade {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 14px 0;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--quote-bg);
-}
-.video-facade-btn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  margin: 0;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  text-align: left;
-  color: var(--fg);
-  font: inherit;
-}
-.video-facade-play {
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  background: var(--accent);
-  position: relative;
-  flex-shrink: 0;
-}
-.video-facade-play::after {
-  content: "";
-  position: absolute;
-  left: 16px;
-  top: 12px;
-  border-style: solid;
-  border-width: 8px 0 8px 13px;
-  border-color: transparent transparent transparent #FFFFFF;
-}
-.video-facade-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.video-facade-badge {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--accent);
-  line-height: 1.2;
-}
-.video-facade-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--fg);
-  line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.video-facade-hint {
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.3;
-}
-.video-inline-player {
+.video-embed {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
   margin: 14px 0;
   border-radius: 12px;
   overflow: hidden;
-  background: #000000;
+  background: var(--quote-bg);
+  border: 1px solid var(--border);
 }
-.video-inline-player iframe,
-.video-inline-player video {
+.video-embed.is-ready {
+  background: #000000;
+  border-color: transparent;
+}
+.video-embed iframe,
+.video-embed video {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -413,6 +349,47 @@ body[data-tr-mode="translated"] .tr-text {
   border: 0;
   background: #000000;
   border-radius: 0;
+}
+.video-embed-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+.video-embed.is-ready .video-embed-placeholder { display: none; }
+.video-embed.is-failed .video-embed-placeholder { pointer-events: auto; }
+.video-embed-spinner {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  animation: video-embed-spin 0.9s linear infinite;
+}
+@keyframes video-embed-spin {
+  to { transform: rotate(360deg); }
+}
+.video-embed-failed-text {
+  color: var(--muted);
+  font-size: 13px;
+}
+.video-fallback-link {
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
 }
 .article-body iframe, .article-body video {
   max-width: 100%;
@@ -540,7 +517,8 @@ $pullOpenFooterHtml
 (function() {
   var bridge = window.RssBridge;
 
-  // Detect & convert iframes, <video> tags, and video links into playable facade cards
+  // Detect & convert iframes, <video> tags, and video links into auto-loading inline players
+  // (paused embeds show the platform cover; mounted lazily when near the viewport)
   var TRUSTED_EMBED_HOSTS = {
     'player.bilibili.com': 1,
     'www.youtube.com': 1,
@@ -564,6 +542,13 @@ $pullOpenFooterHtml
     var t = String(text || '').trim();
     return /^https?:\/\//i.test(t) || t.length === 0;
   }
+  function cleanTitleHint(raw) {
+    var t = String(raw || '').trim();
+    if (!t) return '';
+    if (isUrlLikeText(t)) return '';
+    if (/^bilibili$/i.test(t) || /^BV[0-9A-Za-z]+$/.test(t)) return '';
+    return t;
+  }
   function parseVideoUrl(rawUrl, fallbackTitle) {
     var u;
     try {
@@ -574,7 +559,7 @@ $pullOpenFooterHtml
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
     var host = (u.hostname || '').toLowerCase();
     var p = u.pathname || '';
-    var titleHint = String(fallbackTitle || '').trim();
+    var titleHint = cleanTitleHint(fallbackTitle);
 
     if (host === 'www.bilibili.com' || host === 'bilibili.com' || host === 'm.bilibili.com') {
       var bv = p.match(/\/video\/(BV[0-9A-Za-z]+)/);
@@ -583,7 +568,7 @@ $pullOpenFooterHtml
         var page = u.searchParams.get('p') || '1';
         return {
           platformLabel: 'Bilibili',
-          title: titleHint || bvid,
+          title: titleHint || 'Bilibili 视频',
           embedType: 'iframe',
           embedUrl: 'https://player.bilibili.com/player.html?bvid=' + encodeURIComponent(bvid) + '&p=' + encodeURIComponent(page) + '&autoplay=0&isOutside=true',
           sourceUrl: rawUrl
@@ -595,7 +580,7 @@ $pullOpenFooterHtml
         var ap = u.searchParams.get('p') || '1';
         return {
           platformLabel: 'Bilibili',
-          title: titleHint || ('av' + aid),
+          title: titleHint || 'Bilibili 视频',
           embedType: 'iframe',
           embedUrl: 'https://player.bilibili.com/player.html?aid=' + encodeURIComponent(aid) + '&p=' + encodeURIComponent(ap) + '&autoplay=0&isOutside=true',
           sourceUrl: rawUrl
@@ -607,7 +592,7 @@ $pullOpenFooterHtml
       var bid = u.searchParams.get('bvid') || u.searchParams.get('aid') || '';
       return {
         platformLabel: 'Bilibili',
-        title: titleHint || (bid ? ('视频 ' + bid) : 'Bilibili 视频'),
+        title: titleHint || 'Bilibili 视频',
         embedType: 'iframe',
         embedUrl: normalizeEmbedSrc(rawUrl),
         sourceUrl: bid.indexOf('BV') === 0 ? ('https://www.bilibili.com/video/' + bid + '/') : rawUrl
@@ -684,74 +669,125 @@ $pullOpenFooterHtml
     return null;
   }
 
-  function mountVideoFacade(facade) {
-    var embedUrl = String(facade.getAttribute('data-embed-url') || '').trim();
-    if (!/^https?:\/\//i.test(embedUrl)) return;
-    var embedType = facade.getAttribute('data-embed-type') === 'video' ? 'video' : 'iframe';
-    var title = facade.getAttribute('data-video-title') || '视频';
-    var wrap = document.createElement('div');
-    wrap.className = 'video-inline-player';
+  var VIDEO_LOAD_TIMEOUT_MS = 10000;
+  var videoObserver = (typeof IntersectionObserver === 'function')
+    ? new IntersectionObserver(function(entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i].isIntersecting) {
+            videoObserver.unobserve(entries[i].target);
+            mountVideoEmbed(entries[i].target);
+          }
+        }
+      }, { rootMargin: '320px 0px' })
+    : null;
+
+  function showVideoFallback(wrap, sourceUrl) {
+    wrap.classList.remove('is-ready');
+    wrap.classList.add('is-failed');
+    var placeholder = wrap.querySelector('.video-embed-placeholder');
+    if (!placeholder) return;
+    placeholder.textContent = '';
+    var text = document.createElement('span');
+    text.className = 'video-embed-failed-text';
+    text.textContent = '视频加载失败';
+    placeholder.appendChild(text);
+    if (/^https?:\/\//i.test(sourceUrl)) {
+      var link = document.createElement('a');
+      link.className = 'video-fallback-link';
+      link.href = sourceUrl;
+      link.rel = 'noopener noreferrer';
+      link.textContent = '在浏览器中打开';
+      placeholder.appendChild(link);
+    }
+  }
+
+  function mountVideoEmbed(wrap) {
+    if (wrap.getAttribute('data-mounted') === '1') return;
+    wrap.setAttribute('data-mounted', '1');
+    var embedUrl = String(wrap.getAttribute('data-embed-url') || '').trim();
+    var embedType = wrap.getAttribute('data-embed-type') === 'video' ? 'video' : 'iframe';
+    var title = wrap.getAttribute('data-video-title') || '视频';
+    var sourceUrl = String(wrap.getAttribute('data-source-url') || '').trim();
+    if (!/^https?:\/\//i.test(embedUrl)) {
+      showVideoFallback(wrap, sourceUrl);
+      return;
+    }
     if (embedType === 'video') {
       var el = document.createElement('video');
       el.src = embedUrl;
       el.controls = true;
       el.playsInline = true;
       el.preload = 'metadata';
+      el.setAttribute('playsinline', '');
+      var vSettled = false;
+      var vTimer = setTimeout(function() {
+        if (vSettled) return;
+        vSettled = true;
+        if (el.parentNode) el.parentNode.removeChild(el);
+        showVideoFallback(wrap, sourceUrl);
+      }, VIDEO_LOAD_TIMEOUT_MS);
+      el.addEventListener('loadeddata', function() {
+        if (vSettled) return;
+        vSettled = true;
+        clearTimeout(vTimer);
+        wrap.classList.add('is-ready');
+      });
+      el.addEventListener('error', function() {
+        if (vSettled) return;
+        vSettled = true;
+        clearTimeout(vTimer);
+        if (el.parentNode) el.parentNode.removeChild(el);
+        showVideoFallback(wrap, sourceUrl);
+      });
       wrap.appendChild(el);
-    } else {
-      var fr = document.createElement('iframe');
-      fr.src = embedUrl;
-      fr.title = title;
-      fr.allowFullscreen = true;
-      fr.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
-      fr.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-      wrap.appendChild(fr);
+      return;
     }
-    if (facade.parentNode) facade.parentNode.replaceChild(wrap, facade);
+    var fr = document.createElement('iframe');
+    fr.src = embedUrl;
+    fr.title = title;
+    fr.allowFullscreen = true;
+    fr.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
+    fr.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    var settled = false;
+    var timer = setTimeout(function() {
+      if (settled) return;
+      settled = true;
+      if (fr.parentNode) fr.parentNode.removeChild(fr);
+      showVideoFallback(wrap, sourceUrl);
+    }, VIDEO_LOAD_TIMEOUT_MS);
+    fr.addEventListener('load', function() {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      wrap.classList.add('is-ready');
+    });
+    wrap.appendChild(fr);
   }
 
-  function createVideoFacade(info) {
+  function createVideoEmbed(info) {
     var wrap = document.createElement('div');
-    wrap.className = 'video-facade';
+    wrap.className = 'video-embed';
     wrap.setAttribute('data-embed-type', info.embedType || 'iframe');
     wrap.setAttribute('data-embed-url', info.embedUrl || '');
     wrap.setAttribute('data-video-title', info.title || info.platformLabel || '视频');
+    wrap.setAttribute('data-source-url', info.sourceUrl || '');
 
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'video-facade-btn';
-    btn.setAttribute('aria-label', '点击播放 ' + (info.title || info.platformLabel || '视频'));
+    var placeholder = document.createElement('div');
+    placeholder.className = 'video-embed-placeholder';
+    var spinner = document.createElement('span');
+    spinner.className = 'video-embed-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    placeholder.appendChild(spinner);
+    var label = document.createElement('span');
+    label.textContent = '正在加载视频…';
+    placeholder.appendChild(label);
+    wrap.appendChild(placeholder);
 
-    var play = document.createElement('span');
-    play.className = 'video-facade-play';
-    play.setAttribute('aria-hidden', 'true');
-    btn.appendChild(play);
-
-    var meta = document.createElement('span');
-    meta.className = 'video-facade-meta';
-
-    var badge = document.createElement('span');
-    badge.className = 'video-facade-badge';
-    badge.textContent = info.platformLabel || '视频';
-    meta.appendChild(badge);
-
-    var title = document.createElement('span');
-    title.className = 'video-facade-title';
-    title.textContent = info.title || info.platformLabel || '视频';
-    meta.appendChild(title);
-
-    var hint = document.createElement('span');
-    hint.className = 'video-facade-hint';
-    hint.textContent = '点击加载播放器';
-    meta.appendChild(hint);
-
-    btn.appendChild(meta);
-    btn.addEventListener('click', function(ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      mountVideoFacade(wrap);
-    });
-    wrap.appendChild(btn);
+    if (videoObserver) {
+      videoObserver.observe(wrap);
+    } else {
+      mountVideoEmbed(wrap);
+    }
     return wrap;
   }
 
@@ -768,7 +804,7 @@ $pullOpenFooterHtml
     var parsed = parseVideoUrl(src, frame.getAttribute('title') || '');
     if (!parsed) return;
     if (registerVideo(parsed)) {
-      if (frame.parentNode) frame.parentNode.replaceChild(createVideoFacade(parsed), frame);
+      if (frame.parentNode) frame.parentNode.replaceChild(createVideoEmbed(parsed), frame);
     } else if (frame.parentNode) {
       frame.parentNode.removeChild(frame);
     }
@@ -787,19 +823,19 @@ $pullOpenFooterHtml
       sourceUrl: src
     };
     if (registerVideo(parsed) && v.parentNode) {
-      v.parentNode.replaceChild(createVideoFacade(parsed), v);
+      v.parentNode.replaceChild(createVideoEmbed(parsed), v);
     }
   });
 
   var links = Array.prototype.slice.call(document.querySelectorAll('#content a[href]'));
   links.forEach(function(a) {
-    if (a.closest('.video-inline-player, .video-facade')) return;
+    if (a.closest('.video-embed')) return;
     var href = a.getAttribute('href') || '';
     var linkText = (a.textContent || '').trim();
     var labelHint = isUrlLikeText(linkText) ? '' : linkText;
     var parsed = parseVideoUrl(href, labelHint);
     if (!parsed || !registerVideo(parsed)) return;
-    var player = createVideoFacade(parsed);
+    var player = createVideoEmbed(parsed);
     var parent = a.parentElement;
     var parentText = (parent && parent.textContent ? parent.textContent : '').trim();
     var blockTags = { P: 1, DIV: 1, LI: 1, BLOCKQUOTE: 1 };
@@ -817,7 +853,7 @@ $pullOpenFooterHtml
   });
 
   var imgs = Array.prototype.slice.call(document.querySelectorAll('#content img')).filter(function(im) {
-    return !im.closest('.video-inline-player, .video-facade');
+    return !im.closest('.video-embed');
   });
   imgs.forEach(function(img, idx) {
     img.setAttribute('decoding', 'async');
@@ -859,8 +895,8 @@ $pullOpenFooterHtml
   var bIdx = 0;
   for (var i = 0; i < candidates.length; i++) {
     var el = candidates[i];
-    if (el.closest('pre, code, script, style, svg, .video-inline-player, .video-facade')) continue;
-    if (el.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, table, pre, .video-inline-player, .video-facade')) continue;
+    if (el.closest('pre, code, script, style, svg, .video-embed')) continue;
+    if (el.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, table, pre, .video-embed')) continue;
     var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
     if (text.length < 4 || PURE_URL.test(text) || PURE_SYMBOL.test(text)) continue;
     var id = 'b' + (bIdx++);
