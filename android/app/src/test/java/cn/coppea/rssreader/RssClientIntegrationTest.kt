@@ -5,6 +5,7 @@ import cn.coppea.rssreader.feature.rss.RuleActionsDto
 import cn.coppea.rssreader.feature.rss.RuleConditionDto
 import cn.coppea.rssreader.feature.rss.RuleInputDto
 import cn.coppea.rssreader.feature.rss.RuleMatchDto
+import cn.coppea.rssreader.feature.rss.RuleRewriteDto
 import cn.coppea.rssreader.feature.rss.RssClient
 import cn.coppea.rssreader.feature.rss.TranslatableBlockDto
 import cn.coppea.rssreader.feature.rss.UpdateAiSettingsInput
@@ -306,6 +307,10 @@ class RssClientIntegrationTest {
             actions = RuleActionsDto(
                 hide = true,
                 label = "推广",
+                rewrites = listOf(
+                    RuleRewriteDto(target = "html", pattern = "版权归原作者所有", replacement = "", isRegex = true),
+                    RuleRewriteDto(target = "title", pattern = "", replacement = "", isRegex = false),
+                ),
             ),
             replayAfter = true,
         )
@@ -322,6 +327,8 @@ class RssClientIntegrationTest {
         assertTrue(createBody.contains("\"field\":\"title\""))
         assertTrue(createBody.contains("\"op\":\"contains\""))
         assertTrue(createBody.contains("\"replayAfter\":true"))
+        assertTrue(createBody.contains("\"rewrites\":[{\"target\":\"html\",\"pattern\":\"版权归原作者所有\",\"replacement\":\"\",\"isRegex\":true}]"))
+        assertFalse(createBody.contains("\"pattern\":\"\",\"replacement\""))
         assertEquals(10, client.deleteRule(baseUrl, "tok", 2L, replay = true).getOrThrow().replay?.processed)
         assertEquals(8, client.replayRules(baseUrl, "tok").getOrThrow().collapsed)
 

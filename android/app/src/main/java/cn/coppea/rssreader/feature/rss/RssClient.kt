@@ -271,6 +271,24 @@ class RssClient(
                 if (cleanLabel.isNotEmpty()) {
                     put("label", cleanLabel)
                 }
+                val cleanRewrites = a.rewrites.filter { it.pattern.isNotEmpty() }
+                if (cleanRewrites.isNotEmpty()) {
+                    put(
+                        "rewrites",
+                        buildJsonArray {
+                            cleanRewrites.forEach { rw ->
+                                add(
+                                    buildJsonObject {
+                                        put("target", rw.target)
+                                        put("pattern", rw.pattern)
+                                        put("replacement", rw.replacement)
+                                        put("isRegex", rw.isRegex)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
             },
         )
         put("replayAfter", input.replayAfter)
