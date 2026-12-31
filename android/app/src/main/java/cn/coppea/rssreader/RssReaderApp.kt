@@ -14,9 +14,11 @@ import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.RssTheme
 import cn.coppea.rssreader.feature.rss.AiSettingsScreen
 import cn.coppea.rssreader.feature.rss.ArticleScreen
-import cn.coppea.rssreader.feature.rss.DataSettingsScreen
+import cn.coppea.rssreader.feature.rss.CacheSyncSettingsScreen
 import cn.coppea.rssreader.feature.rss.FeedsScreen
+import cn.coppea.rssreader.feature.rss.OpmlSettingsScreen
 import cn.coppea.rssreader.feature.rss.ReadingSettingsScreen
+import cn.coppea.rssreader.feature.rss.RetentionSettingsScreen
 import cn.coppea.rssreader.feature.rss.RuleEditorScreen
 import cn.coppea.rssreader.feature.rss.RulesScreen
 import cn.coppea.rssreader.feature.rss.ScopedTimelineScreen
@@ -61,9 +63,11 @@ fun RssReaderApp(container: AppContainer) {
                 }
                 is AppRoute.ScopedTimeline -> decoded.title
                 is AppRoute.Article -> "正文"
-                is AppRoute.ServerSettings -> "服务器与连接"
+                is AppRoute.ServerSettings -> "服务器连接"
                 is AppRoute.ReadingSettings -> "阅读与交互"
-                is AppRoute.DataSettings -> "数据与存储"
+                is AppRoute.CacheSyncSettings -> "离线缓存与同步"
+                is AppRoute.RetentionSettings -> "文章留存与清理"
+                is AppRoute.OpmlSettings -> "OPML 订阅迁移"
                 is AppRoute.UpdateSettings -> "版本与更新"
                 is AppRoute.AiSettings -> "AI 总结与翻译"
                 is AppRoute.Rules -> "内容规则"
@@ -181,7 +185,9 @@ fun RssReaderApp(container: AppContainer) {
                                 onOpenReadingSettings = { pushFromHome(AppRoute.ReadingSettings) },
                                 onOpenAiSettings = { pushFromHome(AppRoute.AiSettings) },
                                 onOpenRules = { pushFromHome(AppRoute.Rules) },
-                                onOpenDataSettings = { pushFromHome(AppRoute.DataSettings) },
+                                onOpenCacheSyncSettings = { pushFromHome(AppRoute.CacheSyncSettings) },
+                                onOpenRetentionSettings = { pushFromHome(AppRoute.RetentionSettings) },
+                                onOpenOpmlSettings = { pushFromHome(AppRoute.OpmlSettings) },
                                 onOpenUpdateSettings = { pushFromHome(AppRoute.UpdateSettings) },
                             )
                         }
@@ -243,8 +249,24 @@ fun RssReaderApp(container: AppContainer) {
                     )
                 }
 
-                entry<AppRoute.DataSettings> {
-                    DataSettingsScreen(
+                entry<AppRoute.CacheSyncSettings> {
+                    CacheSyncSettingsScreen(
+                        store = container.rssStore,
+                        toast = toast,
+                        backTitle = backTitle,
+                    )
+                }
+
+                entry<AppRoute.RetentionSettings> {
+                    RetentionSettingsScreen(
+                        store = container.rssStore,
+                        toast = toast,
+                        backTitle = backTitle,
+                    )
+                }
+
+                entry<AppRoute.OpmlSettings> {
+                    OpmlSettingsScreen(
                         store = container.rssStore,
                         toast = toast,
                         backTitle = backTitle,

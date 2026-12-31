@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
@@ -24,6 +25,33 @@ import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.list.MochiListStatusChip
 
 @Composable
+private fun SettingsNavRow(
+    title: String,
+    icon: String,
+    tone: Color,
+    onClick: () -> Unit,
+    value: String? = null,
+    subtitle: String? = null,
+    status: (@Composable () -> Unit)? = null,
+) {
+    MochiListRow(
+        title = title,
+        subtitle = subtitle,
+        value = value,
+        status = status,
+        leadingStyle = MochiListLeadingStyle.Tile,
+        leadingSize = 36.dp,
+        leading = {
+            MochiListIconTile(containerColor = tone, size = 36.dp) {
+                MochiLucideIcon(icon, size = 16.dp)
+            }
+        },
+        chevron = true,
+        onClick = onClick,
+    )
+}
+
+@Composable
 fun SettingsScreen(
     store: RssStore,
     updater: AppUpdater,
@@ -32,7 +60,9 @@ fun SettingsScreen(
     onOpenReadingSettings: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onOpenRules: () -> Unit,
-    onOpenDataSettings: () -> Unit,
+    onOpenCacheSyncSettings: () -> Unit,
+    onOpenRetentionSettings: () -> Unit,
+    onOpenOpmlSettings: () -> Unit,
     onOpenUpdateSettings: () -> Unit,
 ) {
     val state by store.state.collectAsState()
@@ -51,6 +81,7 @@ fun SettingsScreen(
     val purple = appTone(AppTone.Purple)
     val indigo = appTone(AppTone.Indigo)
     val teal = appTone(AppTone.Teal)
+    val pink = appTone(AppTone.Pink)
     val slate = appTone(AppTone.Slate)
 
     val aiSummaryValue = remember(state.aiSettingsSummary) {
@@ -68,20 +99,23 @@ fun SettingsScreen(
         }
     }
 
+    val syncValue = remember(state.prefs.bgSyncIntervalHours) {
+        when (state.prefs.bgSyncIntervalHours) {
+            0 -> "已关闭"
+            1 -> "每 1 小时"
+            2 -> "每 2 小时"
+            6 -> "每 6 小时"
+            else -> "每 ${state.prefs.bgSyncIntervalHours} 小时"
+        }
+    }
+
     FeatureSettingsScaffold(title = "设置") {
-        // 所有设置合并为一张连续列表：分组标题多余（行标题已自解释），中间也不留卡片间距
-        MochiListSection {
-            MochiListRow(
-                title = if (state.config.isReady) {
-                    RssFormatters.hostOf(state.config.normalizedBase).ifEmpty { "RSS 服务器" }
-                } else {
-                    "连接 RSS 服务"
-                },
-                subtitle = if (state.config.isReady) {
-                    "${state.feeds.size} 个订阅源，${state.unreadTotal} 篇未读"
-                } else {
-                    "配置服务器地址与 Token 开始阅读"
-                },
+        MochiListSection(header = "连接") {
+            SettingsNavRow(
+                title = "服务器连接",
+                icon = "server",
+                tone = green,
+                subtitle = if (state.config.isReady) null else "填写地址与 Token 后可开始阅读",
                 status = if (state.config.isReady) {
                     {
                         MochiListStatusChip(
@@ -91,19 +125,14 @@ fun SettingsScreen(
                         )
                     }
                 } else {
-                    null
-                },
-                leadingStyle = MochiListLeadingStyle.Tile,
-                leadingSize = 36.dp,
-                leading = {
-                    MochiListIconTile(
-                        containerColor = if (state.config.isReady) green else orange,
-                        size = 36.dp,
-                    ) {
-                        MochiLucideIcon("server", size = 20.dp)
+                    {
+                        MochiListStatusChip(
+                            text = "未连接",
+                            containerColor = softTint(orange),
+                            contentColor = orange,
+                        )
                     }
                 },
-                chevron = true,
                 onClick = onOpenServerSettings,
             )
 
@@ -113,8 +142,9 @@ fun SettingsScreen(
                     subtitle = state.settingsSummaryError,
                     loading = refreshingSummary,
                     leadingStyle = MochiListLeadingStyle.Tile,
+                    leadingSize = 36.dp,
                     leading = {
-                        MochiListIconTile(containerColor = orange) {
+                        MochiListIconTile(containerColor = orange, size = 36.dp) {
                             MochiLucideIcon("refresh-cw", size = 16.dp)
                         }
                     },
@@ -138,70 +168,64 @@ fun SettingsScreen(
                     },
                 )
             }
+        }
 
-            MochiListRow(
+        MochiListSection(header = "阅读与内容") {
+            SettingsNavRow(
                 title = "阅读与交互",
-                value = if (state.prefs.defaultFilter == EntryFilter.ALL) "默认全部" else "默认未读",
-                leadingStyle = MochiListLeadingStyle.Tile,
-                leading = {
-                    MochiListIconTile(containerColor = blue) {
-                        MochiLucideIcon("sliders-horizontal", size = 16.dp)
-                    }
-                },
-                chevron = true,
+                icon = "sliders-horizontal",
+                tone = blue,
                 onClick = onOpenReadingSettings,
             )
-
             if (state.config.isReady) {
-                MochiListRow(
+                SettingsNavRow(
                     title = "AI 总结与翻译",
+                    icon = "sparkles",
+                    tone = purple,
                     value = aiSummaryValue,
-                    leadingStyle = MochiListLeadingStyle.Tile,
-                    leading = {
-                        MochiListIconTile(containerColor = purple) {
-                            MochiLucideIcon("sparkles", size = 16.dp)
-                        }
-                    },
-                    chevron = true,
                     onClick = onOpenAiSettings,
                 )
-                MochiListRow(
+                SettingsNavRow(
                     title = "内容规则",
+                    icon = "filter",
+                    tone = indigo,
                     value = state.enabledRulesCount?.let { "$it 条启用" },
-                    leadingStyle = MochiListLeadingStyle.Tile,
-                    leading = {
-                        MochiListIconTile(containerColor = indigo) {
-                            MochiLucideIcon("filter", size = 16.dp)
-                        }
-                    },
-                    chevron = true,
                     onClick = onOpenRules,
                 )
-                MochiListRow(
-                    title = "数据与存储",
+            }
+        }
+
+        if (state.config.isReady) {
+            MochiListSection(header = "数据") {
+                SettingsNavRow(
+                    title = "离线缓存与同步",
+                    icon = "database",
+                    tone = teal,
+                    value = syncValue,
+                    onClick = onOpenCacheSyncSettings,
+                )
+                SettingsNavRow(
+                    title = "文章留存与清理",
+                    icon = "trash-2",
+                    tone = orange,
                     value = retentionValue,
-                    leadingStyle = MochiListLeadingStyle.Tile,
-                    leading = {
-                        MochiListIconTile(containerColor = teal) {
-                            MochiLucideIcon("database", size = 16.dp)
-                        }
-                    },
-                    chevron = true,
-                    onClick = onOpenDataSettings,
+                    onClick = onOpenRetentionSettings,
+                )
+                SettingsNavRow(
+                    title = "OPML 订阅迁移",
+                    icon = "folder",
+                    tone = pink,
+                    onClick = onOpenOpmlSettings,
                 )
             }
+        }
 
-            MochiListRow(
+        MochiListSection(header = "关于") {
+            SettingsNavRow(
                 title = "版本与更新",
-                subtitle = "线路：${AppUpdater.displayLabelFor(state.prefs.updateProxyPreset, state.prefs.updateProxyCustomUrl)}",
+                icon = "info",
+                tone = slate,
                 value = updater.localTag,
-                chevron = true,
-                leadingStyle = MochiListLeadingStyle.Tile,
-                leading = {
-                    MochiListIconTile(containerColor = slate) {
-                        MochiLucideIcon("info", size = 16.dp)
-                    }
-                },
                 onClick = onOpenUpdateSettings,
             )
         }

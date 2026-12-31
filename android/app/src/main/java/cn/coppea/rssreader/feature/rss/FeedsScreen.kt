@@ -73,6 +73,7 @@ fun FeedsScreen(
     var actionFeed by remember { mutableStateOf<FeedDto?>(null) }
     var actionGroup by remember { mutableStateOf<String?>(null) }
     var pendingDeleteFeed by remember { mutableStateOf<FeedDto?>(null) }
+    var seedingSample by remember { mutableStateOf(false) }
     // 默认全展开；只记录被用户手动收起的分组（新建分组也会自动展开）。
     var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
     val editorSheet = rememberSaveableMochiSheetState()
@@ -292,9 +293,37 @@ fun FeedsScreen(
                         message = if (trimmedQuery.isNotEmpty()) {
                             "换个名称、域名或分组关键词试试。"
                         } else {
-                            "点击右上角加号添加订阅，或在「设置」的「数据与存储」中导入 OPML 文件。"
+                            "点击右上角加号添加订阅，或在「设置」的「OPML 订阅迁移」里导入 OPML 文件。"
                         },
                         icon = { MochiLucideIcon("rss", size = 34.dp, tint = slate) },
+                        action = if (trimmedQuery.isEmpty()) {
+                            {
+                                MochiButton(
+                                    onClick = {
+                                        if (seedingSample) return@MochiButton
+                                        seedingSample = true
+                                        scope.launch {
+                                            try {
+                                                store.seedDefaultFeeds()
+                                                    .onSuccess { res ->
+                                                        toast.show(
+                                                            "示例源已导入",
+                                                            subtitle = "新增 ${res.added} 个，跳过 ${res.skipped} 个",
+                                                        )
+                                                    }
+                                                    .onFailure { toast.show("导入失败", subtitle = it.message) }
+                                            } finally {
+                                                seedingSample = false
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Text(if (seedingSample) "正在导入示例源…" else "导入示例订阅源")
+                                }
+                            }
+                        } else {
+                            null
+                        },
                         modifier = Modifier.padding(top = 36.dp),
                     )
                 }

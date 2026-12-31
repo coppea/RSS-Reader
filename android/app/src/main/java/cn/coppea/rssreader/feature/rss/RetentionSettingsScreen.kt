@@ -1,0 +1,123 @@
+package cn.coppea.rssreader.feature.rss
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.launch
+import ui.feice.mochi.basic.MochiDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
+import ui.feice.mochi.basic.MochiToastState
+import ui.feice.mochi.list.MochiListButton
+import ui.feice.mochi.list.MochiListPickerRow
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.navigation.MochiBackButton
+
+private val RETENTION_OPTIONS = listOf(30, 60, 90, 180, 365, 0)
+private val RETENTION_LABELS = persistentListOf("保留 30 天", "保留 60 天", "保留 90 天", "保留 180 天", "保留 365 天", "永久保留")
+
+@Composable
+fun RetentionSettingsScreen(
+    store: RssStore,
+    toast: MochiToastState,
+    backTitle: (String) -> String,
+) {
+    val state by store.state.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    var retention by remember(state.retentionSummary) { mutableStateOf(state.retentionSummary) }
+    var purging by remember { mutableStateOf(false) }
+    var confirmPurge by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.config.isReady) {
+        if (state.config.isReady) {
+            store.loadRetention().onSuccess { retention = it }
+        }
+    }
+
+    val ret = retention
+    val selectedRetIdx = ret?.let { r ->
+        RETENTION_OPTIONS.indexOf(r.retentionDays).takeIf { it >= 0 } ?: 2
+    } ?: 2
+
+    FeatureSettingsScaffold(
+        title = "文章留存与清理",
+        navigationIcon = { MochiBackButton(history = backTitle) },
+    ) {
+        MochiListSection(
+            header = "文章留存与清理",
+            footer = "自动清理仅删除超期且未加星标的旧文章，星标文章永久保留。",
+        ) {
+            MochiListRow(
+                title = "可清理旧文章",
+                subtitle = ret?.lastPurgeAt?.let { "上次清理：${RssFormatters.relativeTime(it)}" },
+                value = if (ret != null) "${ret.expirableEntries} 篇" else null,
+            )
+            MochiListPickerRow(
+                title = "文章保留天数",
+                options = RETENTION_LABELS,
+                selectedIndex = selectedRetIdx,
+                onSelect = { idx ->
+                    val days = RETENTION_OPTIONS.getOrElse(idx) { 90 }
+                    scope.launch {
+                        store.saveRetentionDays(days)
+                            .onSuccess {
+                                retention = it
+                                toast.show(if (days == 0) "已设为永久保留" else "已设为保留 $days 天")
+                            }
+                            .onFailure { toast.show("保存失败", subtitle = it.message) }
+                    }
+                },
+            )
+        }
+
+        MochiListSection {
+            MochiListButton(
+                text = if (purging) "正在清理…" else "立即清理过期未星标文章",
+                destructive = true,
+                centered = true,
+                onClick = {
+                    if (purging) return@MochiListButton
+                    if (ret == null || ret.retentionDays <= 0) {
+                        toast.show("请先选择大于 0 的保留天数")
+                        return@MochiListButton
+                    }
+                    confirmPurge = true
+                },
+            )
+        }
+    }
+
+    MochiDialog(
+        visible = confirmPurge,
+        onDismissRequest = { confirmPurge = false },
+        title = "清理过期文章？",
+        message = "将立即删除超过当前留存天数且未加星标的旧文章，星标文章不受影响。",
+        actions = persistentListOf(
+            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+                confirmPurge = false
+            },
+            MochiDialogAction("清理", MochiDialogActionRole.Destructive) {
+                confirmPurge = false
+                purging = true
+                scope.launch {
+                    store.purgeExpired()
+                        .onSuccess { res ->
+                            toast.show("已清理 ${res.deleted} 篇旧文章", subtitle = "剩余 ${res.remaining} 篇")
+                            retention = store.state.value.retentionSummary
+                        }
+                        .onFailure { toast.show("清理失败", subtitle = it.message) }
+                    purging = false
+                }
+            },
+        ),
+    )
+}

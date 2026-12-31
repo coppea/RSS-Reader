@@ -1,6 +1,5 @@
 package cn.coppea.rssreader.feature.rss
 
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -8,24 +7,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import cn.coppea.rssreader.feature.update.AppUpdater
 import cn.coppea.rssreader.feature.update.UpdateInstaller
 import cn.coppea.rssreader.feature.update.UpdatePhase
 import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.theme.MochiTheme
 import java.io.File
 
 @Composable
@@ -116,20 +112,18 @@ fun UpdateSettingsScreen(
                     UpdatePhase.Checking -> {
                         MochiListRow(
                             title = "正在检查更新…",
-                            subtitle = "同时尝试 GitHub API 与各加速线路",
+                            subtitle = "正在获取最新发布信息",
                         )
                     }
                     is UpdatePhase.Latest -> {
                         MochiListRow(
                             title = "已是最新版 ${p.tag}",
-                            subtitle = "检查线路：${p.line}",
                         )
                     }
                     is UpdatePhase.Dev -> {
                         MochiListRow(
                             title = "当前为测试版",
                             subtitle = "远端最新 ${p.remoteTag}",
-                            value = p.line,
                         )
                     }
                     is UpdatePhase.Downloading -> {
@@ -143,7 +137,6 @@ fun UpdateSettingsScreen(
                         }
                         MochiListRow(
                             title = "正在下载 ${p.tag}",
-                            subtitle = "线路：${p.line}",
                             value = if (percent != null) "$percent%" else null,
                         )
                         MochiListRow(
@@ -151,14 +144,13 @@ fun UpdateSettingsScreen(
                             subtitle = if (p.speedBytesPerSec > 0L) {
                                 "速度 ${AppUpdater.formatBytes(p.speedBytesPerSec)}/s"
                             } else {
-                                "正在连接线路…"
+                                "正在连接下载源…"
                             },
                         )
                     }
                     is UpdatePhase.Verifying -> {
                         MochiListRow(
                             title = "正在校验安装包…",
-                            subtitle = "线路：${p.line}",
                         )
                     }
                     is UpdatePhase.ReadyToInstall -> {
@@ -166,10 +158,6 @@ fun UpdateSettingsScreen(
                             title = "已下载 ${p.tag}",
                             subtitle = "已通过大小、SHA-256 与签名校验",
                             value = "待安装",
-                        )
-                        MochiListRow(
-                            title = "下载线路",
-                            subtitle = p.line,
                         )
                         MochiListButton(
                             text = "立即安装",
@@ -182,11 +170,9 @@ fun UpdateSettingsScreen(
                             subtitle = "可点击上方「重试」重新检查",
                         )
                         if (p.details.isNotEmpty()) {
-                            Text(
-                                text = p.details.joinToString("\n"),
-                                style = MochiTheme.textStyles.footnote,
-                                color = MochiTheme.colorScheme.error,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            MochiListRow(
+                                title = "失败详情",
+                                subtitle = p.details.joinToString("\n"),
                             )
                         }
                     }
@@ -255,11 +241,9 @@ fun UpdateSettingsScreen(
         }
 
         if (!proxyError.isNullOrBlank()) {
-            Text(
-                text = proxyError.orEmpty(),
-                style = MochiTheme.textStyles.footnote,
-                color = MochiTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 16.dp),
+            SettingsErrorRow(
+                title = "更新线路配置有误",
+                message = proxyError.orEmpty(),
             )
         }
     }

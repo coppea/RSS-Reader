@@ -31,8 +31,16 @@ sealed interface AppRoute {
     data object ReadingSettings : AppRoute
 
     @Serializable
-    @SerialName("data_settings")
-    data object DataSettings : AppRoute
+    @SerialName("cache_sync_settings")
+    data object CacheSyncSettings : AppRoute
+
+    @Serializable
+    @SerialName("retention_settings")
+    data object RetentionSettings : AppRoute
+
+    @Serializable
+    @SerialName("opml_settings")
+    data object OpmlSettings : AppRoute
 
     @Serializable
     @SerialName("update_settings")

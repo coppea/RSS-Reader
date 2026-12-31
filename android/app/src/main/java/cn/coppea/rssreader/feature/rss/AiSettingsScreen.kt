@@ -1,6 +1,5 @@
 package cn.coppea.rssreader.feature.rss
 
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,23 +8,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.theme.MochiTheme
 
 private val TRANSLATE_PROVIDERS = listOf("bilibili", "shared", "custom")
 private val TRANSLATE_PROVIDER_LABELS = persistentListOf("B站免费", "复用总结", "自定义")
@@ -54,7 +50,9 @@ fun AiSettingsScreen(
     var testingTranslate by remember { mutableStateOf(false) }
     var summaryTestResult by remember { mutableStateOf<AiTestResultDto?>(null) }
     var translateTestResult by remember { mutableStateOf<AiTestResultDto?>(null) }
-    var errorText by remember { mutableStateOf<String?>(null) }
+    var errorTitle by remember { mutableStateOf("操作失败") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     var summaryBaseUrl by remember { mutableStateOf("") }
     var summaryApiKey by remember { mutableStateOf("") }
@@ -91,18 +89,29 @@ fun AiSettingsScreen(
         defaultDisplay = s.defaultTranslateDisplay
     }
 
-    LaunchedEffect(Unit) {
+    suspend fun loadCurrent() {
         loading = true
+        errorMessage = null
+        errorRetry = null
         store.loadAiSettings()
             .onSuccess { applyLoaded(it) }
-            .onFailure { errorText = it.message ?: "读取 AI 配置失败" }
+            .onFailure { err ->
+                errorTitle = "读取 AI 配置失败"
+                errorMessage = err.message ?: "读取 AI 配置失败"
+                errorRetry = { scope.launch { loadCurrent() } }
+            }
         loading = false
+    }
+
+    LaunchedEffect(Unit) {
+        loadCurrent()
     }
 
     suspend fun saveCurrent(showToastAndPop: Boolean): Boolean {
         if (saving) return false
         saving = true
-        errorText = null
+        errorMessage = null
+        errorRetry = null
         val input = UpdateAiSettingsInput(
             summaryBaseUrl = summaryBaseUrl.trim(),
             summaryApiKey = summaryApiKey.trim().takeIf { it.isNotEmpty() },
@@ -130,7 +139,9 @@ fun AiSettingsScreen(
                 true
             },
             onFailure = { err ->
-                errorText = err.message ?: "保存失败"
+                errorTitle = "保存失败"
+                errorMessage = err.message ?: "保存失败"
+                errorRetry = { scope.launch { saveCurrent(showToastAndPop = false) } }
                 false
             },
         )
@@ -364,12 +375,11 @@ fun AiSettingsScreen(
             }
         }
 
-        if (!errorText.isNullOrBlank()) {
-            Text(
-                text = errorText.orEmpty(),
-                style = MochiTheme.textStyles.footnote,
-                color = MochiTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 16.dp),
+        if (!errorMessage.isNullOrBlank()) {
+            SettingsErrorRow(
+                title = errorTitle,
+                message = errorMessage.orEmpty(),
+                onRetry = errorRetry,
             )
         }
     }
