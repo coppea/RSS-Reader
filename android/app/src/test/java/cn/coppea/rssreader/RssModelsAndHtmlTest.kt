@@ -322,9 +322,10 @@ class RssModelsAndHtmlTest {
             isDark = false,
             showExtractWarn = true,
         )
-        assertTrue(fallbackHtml.contains("warn-note"))
+        // 注意：内嵌 CSS 里始终有 .warn-note / .warn-retry-btn 样式，这里断言的是横幅节点本身
+        assertTrue(fallbackHtml.contains("class=\"warn-note\""))
         assertTrue(fallbackHtml.contains("原文抓取失败"))
-        assertTrue(fallbackHtml.contains("warn-retry-btn"))
+        assertTrue(fallbackHtml.contains("id=\"warn-retry-btn\""))
 
         val extractedHtml = ArticleHtmlBuilder.buildDocument(
             entry = failed,
@@ -333,8 +334,8 @@ class RssModelsAndHtmlTest {
             isDark = false,
             showExtractWarn = false,
         )
-        assertFalse(extractedHtml.contains("warn-note"))
-        assertFalse(extractedHtml.contains("warn-retry-btn"))
+        assertFalse(extractedHtml.contains("class=\"warn-note\""))
+        assertFalse(extractedHtml.contains("id=\"warn-retry-btn\""))
     }
 
     @Test
