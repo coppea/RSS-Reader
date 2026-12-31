@@ -28,6 +28,7 @@ import {
 } from '../ai-settings.js';
 import type { AppConfig } from '../config.js';
 import type { RssDatabase } from '../db.js';
+import { applyRewrites, type StoredRuleActions } from '../rules.js';
 import type {
   AiSummaryPayload,
   AiTranslationPayload,
@@ -77,7 +78,7 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
     const force = Boolean(body.force);
 
     const row = db.prepare(`
-      SELECT e.id, e.title,
+      SELECT e.id, e.title, e.rule_actions_json,
              COALESCE(c.feed_html, '') AS feed_html,
              c.extracted_html,
              COALESCE(c.plain_text, '') AS plain_text
@@ -90,11 +91,22 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
 
     const settings = loadEffectiveAiSettings(db, config);
     const lang = (body.lang || settings.targetLang || 'zh-CN').trim();
-    const title = String(row.title || '');
+    let storedActions: StoredRuleActions = {};
+    try {
+      storedActions = JSON.parse(String(row.rule_actions_json || '{}')) as StoredRuleActions;
+    } catch {
+      storedActions = {};
+    }
+    const rewrites = storedActions.rewrites;
+    const title = applyRewrites(String(row.title || ''), rewrites, 'title');
+    const feedHtml = applyRewrites(String(row.feed_html || ''), rewrites, 'html');
+    const extractedHtml = row.extracted_html
+      ? applyRewrites(String(row.extracted_html), rewrites, 'html')
+      : null;
     const sourceText =
-      sourceMode === 'extracted' && row.extracted_html
-        ? stripHtmlToText(String(row.extracted_html)) || String(row.plain_text || '')
-        : stripHtmlToText(String(row.feed_html || '')) || String(row.plain_text || '');
+      sourceMode === 'extracted' && extractedHtml
+        ? stripHtmlToText(extractedHtml) || String(row.plain_text || '')
+        : stripHtmlToText(feedHtml) || String(row.plain_text || '');
 
     if (!sourceText.trim()) {
       return c.json({ error: '该文章暂无可供总结的正文内容，请先尝试「全文」抽取' }, 400);

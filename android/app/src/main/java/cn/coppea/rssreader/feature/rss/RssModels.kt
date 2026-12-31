@@ -232,6 +232,14 @@ data class RuleMatchDto(
 )
 
 @Serializable
+data class RuleRewriteDto(
+    val target: String = "title",
+    val pattern: String = "",
+    val replacement: String = "",
+    val isRegex: Boolean = false,
+)
+
+@Serializable
 data class RuleActionsDto(
     val hide: Boolean = false,
     val collapse: Boolean = false,
@@ -242,6 +250,7 @@ data class RuleActionsDto(
     @SerialName("skip_ai") val skipAi: Boolean = false,
     @SerialName("auto_summary") val autoSummary: Boolean = false,
     @SerialName("auto_translate") val autoTranslate: Boolean = false,
+    val rewrites: List<RuleRewriteDto> = emptyList(),
 )
 
 @Serializable

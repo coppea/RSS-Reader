@@ -56,6 +56,13 @@ export interface RuleMatch {
   conditions: RuleCondition[];
 }
 
+export interface RuleRewrite {
+  target: 'title' | 'html';
+  pattern: string;
+  replacement: string;
+  isRegex?: boolean;
+}
+
 export interface RuleActions {
   hide?: boolean;
   collapse?: boolean;
@@ -66,6 +73,7 @@ export interface RuleActions {
   skip_ai?: boolean;
   auto_summary?: boolean;
   auto_translate?: boolean;
+  rewrites?: RuleRewrite[];
 }
 
 export interface RuleHit {
