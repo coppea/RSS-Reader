@@ -56,7 +56,7 @@ export function registerSyncRoutes(app: Hono, db: RssDatabase, config: AppConfig
       }
     }
 
-    const entries = sliced.map((r) => mapEntrySummary(r, db, config.hmacSecret, config.imgProxyBaseUrl).summary);
+    const entries = sliced.map((r) => mapEntrySummary(r, db, config.hmacSecret).summary);
     const last = entries[entries.length - 1];
     const nextSinceTs = last ? last.updated_at : sinceTs;
     const nextSinceId = last ? last.id : sinceId;
@@ -96,7 +96,7 @@ export function registerSyncRoutes(app: Hono, db: RssDatabase, config: AppConfig
       return c.json({ error: `单次最多拉取 ${MAX_BATCH_CONTENTS} 篇文章正文` }, 400);
     }
 
-    const payload = loadEntryDetailsBatch(db, config.hmacSecret, uniqueIds, config.imgProxyBaseUrl);
+    const payload = loadEntryDetailsBatch(db, config.hmacSecret, uniqueIds);
     return c.json(payload);
   });
 }

@@ -80,8 +80,7 @@ export function parseJsonSafe<T>(raw: unknown, fallback: T): T {
 export function mapEntrySummary(
   row: Record<string, unknown>,
   db: RssDatabase,
-  hmacSecret: string,
-  imgProxyBaseUrl: string | null = null
+  hmacSecret: string
 ): { summary: EntrySummary; actions: StoredRuleActions } {
   const labels = parseJsonSafe<string[]>(row.rule_labels_json, []);
   const ruleHits = parseJsonSafe<RuleHit[]>(row.rule_hits_json, []);
@@ -91,8 +90,7 @@ export function mapEntrySummary(
     row.thumbnail_raw_url ? String(row.thumbnail_raw_url) : null,
     origin,
     db,
-    hmacSecret,
-    imgProxyBaseUrl
+    hmacSecret
   );
 
   return {
@@ -146,8 +144,7 @@ export function escapeLikePattern(q: string): string {
 function mapDetailRow(
   row: Record<string, unknown>,
   db: RssDatabase,
-  hmacSecret: string,
-  imgProxyBaseUrl: string | null
+  hmacSecret: string
 ): EntryDetail {
   const entryId = Number(row.id);
   if (Number(row.media_meta_synced) !== 1) {
@@ -162,14 +159,14 @@ function mapDetailRow(
     row.media_meta_synced = 1;
   }
 
-  const { summary } = mapEntrySummary(row, db, hmacSecret, imgProxyBaseUrl);
+  const { summary } = mapEntrySummary(row, db, hmacSecret);
   const origin = getOrigin(String(row.url)) || getOrigin(String(row.feed_site_url || ''));
 
   return {
     ...summary,
-    feed_html: rewriteHtmlImages(String(row.feed_html || ''), origin, db, hmacSecret, imgProxyBaseUrl),
+    feed_html: rewriteHtmlImages(String(row.feed_html || ''), origin, db, hmacSecret),
     extracted_html: row.extracted_html
-      ? rewriteHtmlImages(String(row.extracted_html), origin, db, hmacSecret, imgProxyBaseUrl)
+      ? rewriteHtmlImages(String(row.extracted_html), origin, db, hmacSecret)
       : null,
     plain_text: String(row.plain_text || ''),
     extraction_error: row.extraction_error ? String(row.extraction_error) : null
@@ -195,19 +192,17 @@ const ENTRY_DETAIL_SELECT = `
 export function loadEntryDetail(
   db: RssDatabase,
   hmacSecret: string,
-  id: number,
-  imgProxyBaseUrl: string | null = null
+  id: number
 ): EntryDetail | null {
   const row = db.prepare(`${ENTRY_DETAIL_SELECT} WHERE e.id = ?`).get(id) as Record<string, unknown> | undefined;
   if (!row) return null;
-  return mapDetailRow(row, db, hmacSecret, imgProxyBaseUrl);
+  return mapDetailRow(row, db, hmacSecret);
 }
 
 export function loadEntryDetailsBatch(
   db: RssDatabase,
   hmacSecret: string,
-  ids: number[],
-  imgProxyBaseUrl: string | null = null
+  ids: number[]
 ): BatchEntryContentsResponse {
   if (ids.length === 0) return { items: [], missingIds: [] };
   const placeholders = ids.map(() => '?').join(', ');
@@ -217,7 +212,7 @@ export function loadEntryDetailsBatch(
 
   const byId = new Map<number, EntryDetail>();
   for (const row of rows) {
-    const detail = mapDetailRow(row, db, hmacSecret, imgProxyBaseUrl);
+    const detail = mapDetailRow(row, db, hmacSecret);
     byId.set(detail.id, detail);
   }
 

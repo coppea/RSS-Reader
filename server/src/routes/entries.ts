@@ -92,7 +92,7 @@ export function registerEntryRoutes(app: Hono, db: RssDatabase, config: AppConfi
         r.media_meta_synced = 1;
       }
     }
-    const items = sliced.map((r) => mapEntrySummary(r, db, config.hmacSecret, config.imgProxyBaseUrl).summary);
+    const items = sliced.map((r) => mapEntrySummary(r, db, config.hmacSecret).summary);
     const last = items[items.length - 1];
     const nextCursor = hasMore && last ? `${last.published_at}:${last.id}` : null;
 
@@ -103,7 +103,7 @@ export function registerEntryRoutes(app: Hono, db: RssDatabase, config: AppConfi
   app.get('/api/entries/:id', async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
-    const detail = loadEntryDetail(db, config.hmacSecret, id, config.imgProxyBaseUrl);
+    const detail = loadEntryDetail(db, config.hmacSecret, id);
     if (!detail) return c.json({ error: 'Entry not found' }, 404);
     return c.json(detail);
   });
@@ -176,7 +176,7 @@ export function registerEntryRoutes(app: Hono, db: RssDatabase, config: AppConfi
       method: result.method,
       error: result.error ?? null,
       extracted_html: row.extracted_html
-        ? rewriteHtmlImages(String(row.extracted_html), origin, db, config.hmacSecret, config.imgProxyBaseUrl)
+        ? rewriteHtmlImages(String(row.extracted_html), origin, db, config.hmacSecret)
         : null,
       plain_text: String(row.plain_text || '')
     });

@@ -14,7 +14,7 @@ import { registerSyncRoutes } from './sync.js';
 const startedAt = Date.now();
 
 export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, scheduler: FeedScheduler): void {
-  // Public image proxy (HMAC-protected; kept as fallback when IMG_PROXY_BASE_URL is unset)
+  // Public image proxy (HMAC-protected)
   app.get('/img', (c) => handleImageProxy(c, db, config));
 
   // Public health check

@@ -14,26 +14,11 @@ const IMG_TIMEOUT_MS = 10_000;
 const BROWSER_UA =
   'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 
-function normalizeBasePrefix(baseUrl?: string | null): string {
-  const trimmed = (baseUrl ?? '').trim().replace(/\/+$/, '');
-  if (!trimmed) return '';
-  if (trimmed.endsWith('/img')) {
-    return trimmed.slice(0, -4).replace(/\/+$/, '');
-  }
-  return trimmed;
-}
-
-export function signImageUrl(
-  imgUrl: string,
-  entryOrigin: string,
-  secret: string,
-  baseUrl?: string | null
-): string {
+export function signImageUrl(imgUrl: string, entryOrigin: string, secret: string): string {
   const u = Buffer.from(imgUrl, 'utf-8').toString('base64url');
   const r = Buffer.from(entryOrigin, 'utf-8').toString('base64url');
   const s = crypto.createHmac('sha256', secret).update(`img:${u}:${r}`).digest('base64url');
-  const prefix = normalizeBasePrefix(baseUrl);
-  return `${prefix}/img?u=${u}&r=${r}&s=${s}`;
+  return `/img?u=${u}&r=${r}&s=${s}`;
 }
 
 export function verifyImageSignature(u: string, r: string, s: string, secret: string): boolean {
@@ -144,85 +129,42 @@ function saveRefererMode(db: RssDatabase, host: string, mode: string, customRefe
 }
 
 const IMG_SRC_ATTR_RE = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
-const IMG_SRCSET_ATTR_RE = /\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
-const IMG_SRCSET_REPLACE_RE = /\bsrcset\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i;
 const IMG_SRCSET_REMOVE_RE = /\s+\bsrcset\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i;
 const IMG_SIZES_REMOVE_RE = /\s+\bsizes\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i;
-
-function rewriteSrcsetForProxy(
-  srcset: string,
-  entryOrigin: string,
-  secret: string,
-  baseUrl?: string | null
-): string {
-  const rewritten: string[] = [];
-  for (const part of srcset.split(',')) {
-    const candidate = part.trim();
-    if (!candidate) continue;
-    const match = candidate.match(/^(\S+)(\s+.+)?$/);
-    if (!match) continue;
-    const rawUrl = match[1];
-    if (rawUrl.startsWith('data:')) {
-      rewritten.push(candidate);
-      continue;
-    }
-    let absolute: string;
-    try {
-      absolute = new URL(rawUrl, entryOrigin || undefined).toString();
-    } catch {
-      continue;
-    }
-    if (!getHostLower(absolute)) continue;
-    rewritten.push(`${signImageUrl(absolute, entryOrigin, secret, baseUrl)}${match[2] ?? ''}`);
-  }
-  return rewritten.join(', ');
-}
 
 export function rewriteHtmlImages(
   html: string,
   entryOrigin: string,
   db: RssDatabase,
-  secret: string,
-  baseUrl?: string | null
+  secret: string
 ): string {
   if (!html) return '';
-  const prefix = normalizeBasePrefix(baseUrl);
-  const externalPrefix = prefix ? `${prefix}/img?` : '';
   return html.replace(/<img\b([^>]*)>/gi, (full, attrs: string) => {
     const srcMatch = attrs.match(IMG_SRC_ATTR_RE);
     const rawSrc = srcMatch?.[1] ?? srcMatch?.[2] ?? srcMatch?.[3] ?? '';
-    if (!rawSrc || rawSrc.startsWith('data:') || rawSrc.startsWith('/img?') || (externalPrefix && rawSrc.startsWith(externalPrefix))) {
+    if (!rawSrc || rawSrc.startsWith('data:') || rawSrc.startsWith('/img?')) {
       return full;
     }
 
     const host = getHostLower(rawSrc);
     if (!host) return full;
 
-    const srcsetMatch = attrs.match(IMG_SRCSET_ATTR_RE);
-    const rawSrcset = srcsetMatch?.[1] ?? srcsetMatch?.[2] ?? srcsetMatch?.[3] ?? '';
-    const proxyUrl = signImageUrl(rawSrc, entryOrigin, secret, baseUrl);
+    const proxyUrl = signImageUrl(rawSrc, entryOrigin, secret);
+    // srcset would let the browser bypass src / the onerror proxy fallback entirely
+    // (and hotlink-protected hosts would then return 403), so keep the single src path.
+    const baseAttrs = attrs
+      .replace(IMG_SRCSET_REMOVE_RE, '')
+      .replace(IMG_SIZES_REMOVE_RE, '');
     if (shouldProxyHost(db, host)) {
-      let updatedAttrs = attrs.replace(
+      const updatedAttrs = baseAttrs.replace(
         /\bsrc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
         `src="${proxyUrl}" data-proxied="1" data-img-host="${host}"`
       );
-      if (rawSrcset) {
-        // Responsive candidates must go through the proxy too; otherwise the browser picks
-        // srcset and bypasses the proxy (hotlink-protected hosts then return 403).
-        const proxiedSrcset = rewriteSrcsetForProxy(rawSrcset, entryOrigin, secret, baseUrl);
-        updatedAttrs = proxiedSrcset
-          ? updatedAttrs.replace(IMG_SRCSET_REPLACE_RE, `srcset="${proxiedSrcset}"`)
-          : updatedAttrs.replace(IMG_SRCSET_REMOVE_RE, '');
-      }
       return `<img${updatedAttrs}>`;
     }
 
-    // Direct-first: srcset would let the browser bypass src/fallback entirely, so drop it
-    // and let the single direct src + onerror proxy fallback handle the image.
-    const directAttrs = attrs
-      .replace(IMG_SRCSET_REMOVE_RE, '')
-      .replace(IMG_SIZES_REMOVE_RE, '');
-    return `<img${directAttrs} data-proxy-src="${proxyUrl}" data-img-host="${host}">`;
+    // Direct-first for zero-bandwidth savings, with automatic onerror proxy fallback
+    return `<img${baseAttrs} data-proxy-src="${proxyUrl}" data-img-host="${host}">`;
   });
 }
 
@@ -230,13 +172,12 @@ export function resolveThumbnailUrl(
   rawUrl: string | null | undefined,
   entryOrigin: string,
   db: RssDatabase,
-  secret: string,
-  baseUrl?: string | null
+  secret: string
 ): { url: string | null; proxyUrl: string | null; host: string | null } {
   if (!rawUrl) return { url: null, proxyUrl: null, host: null };
   const host = getHostLower(rawUrl);
   if (!host) return { url: null, proxyUrl: null, host: null };
-  const proxyUrl = signImageUrl(rawUrl, entryOrigin, secret, baseUrl);
+  const proxyUrl = signImageUrl(rawUrl, entryOrigin, secret);
   if (shouldProxyHost(db, host)) {
     return { url: proxyUrl, proxyUrl: null, host };
   }
@@ -247,10 +188,9 @@ export function extractThumbnailFromHtml(
   html: string,
   entryOrigin: string,
   db: RssDatabase,
-  secret: string,
-  baseUrl?: string | null
+  secret: string
 ): { url: string | null; proxyUrl: string | null; host: string | null } {
-  return resolveThumbnailUrl(extractFirstThumbnailUrl(html), entryOrigin, db, secret, baseUrl);
+  return resolveThumbnailUrl(extractFirstThumbnailUrl(html), entryOrigin, db, secret);
 }
 
 const directAgent = new Agent({ connect: { timeout: 8000 } });

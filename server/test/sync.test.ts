@@ -5,12 +5,11 @@ import { openDatabase } from '../src/db.js';
 import { FeedScheduler } from '../src/scheduler.js';
 import type { BatchEntryContentsResponse, SyncResponse } from '../src/types.js';
 
-function createHarness(imgProxyBaseUrl: string | null = null) {
+function createHarness() {
   const config = loadConfig({
     dbPath: ':memory:',
     appToken: 'sync-token',
-    hmacSecret: 'sync-hmac-secret',
-    imgProxyBaseUrl
+    hmacSecret: 'sync-hmac-secret'
   });
   const db = openDatabase(':memory:');
   const scheduler = new FeedScheduler(db, config);
@@ -164,8 +163,8 @@ describe('incremental sync and batch entry contents', () => {
     }
   });
 
-  it('batches entry contents, reports missingIds, applies IMG_PROXY_BASE_URL, and enforces limits', async () => {
-    const { app, db, jsonHeaders } = createHarness('https://img.example.com');
+  it('batches entry contents, reports missingIds, signs image URLs, and enforces limits', async () => {
+    const { app, db, jsonHeaders } = createHarness();
     try {
       const { entryIds } = seedFeedAndEntries(db, 1_700_000_000_000, 3);
 
@@ -178,7 +177,7 @@ describe('incremental sync and batch entry contents', () => {
       const body = (await res.json()) as BatchEntryContentsResponse;
       expect(body.items.map((i) => i.id)).toEqual([entryIds[2], entryIds[0]]);
       expect(body.missingIds).toEqual([999999]);
-      expect(body.items[0].feed_html).toContain('https://img.example.com/img?u=');
+      expect(body.items[0].feed_html).toContain('/img?u=');
 
       // Validation errors
       expect(

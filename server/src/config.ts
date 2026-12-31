@@ -12,7 +12,6 @@ export interface AppConfig {
   dbPath: string;
   appToken: string;
   hmacSecret: string;
-  imgProxyBaseUrl: string | null;
   outboundProxy: string | null;
   relayUrl: string | null;
   relaySecret: string | null;
@@ -29,25 +28,6 @@ export interface AppConfig {
   aiTargetLang: string;
 }
 
-export function normalizeImgProxyBaseUrl(raw: string | null | undefined): string | null {
-  const trimmed = (raw ?? '').trim();
-  if (!trimmed) return null;
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error('IMG_PROXY_BASE_URL must be a valid http(s) origin URL');
-  }
-  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) {
-    throw new Error('IMG_PROXY_BASE_URL must be a valid http(s) origin URL');
-  }
-  let cleanPath = parsed.pathname.replace(/\/+$/, '');
-  if (cleanPath === '/img' || cleanPath.endsWith('/img')) {
-    cleanPath = cleanPath.slice(0, -4).replace(/\/+$/, '');
-  }
-  return `${parsed.origin}${cleanPath}`;
-}
-
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const isProduction = process.env.NODE_ENV === 'production';
   const rawToken = (overrides.appToken ?? process.env.APP_TOKEN ?? '').trim();
@@ -62,12 +42,6 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   }
 
   const rawSecret = (overrides.hmacSecret ?? process.env.HMAC_SECRET ?? '').trim();
-  const imgProxyBaseUrl = normalizeImgProxyBaseUrl(overrides.imgProxyBaseUrl ?? process.env.IMG_PROXY_BASE_URL ?? '');
-
-  if (imgProxyBaseUrl && !rawSecret) {
-    throw new Error('HMAC_SECRET is required when IMG_PROXY_BASE_URL is set');
-  }
-
   const hmacSecret = rawSecret || crypto.createHash('sha256').update(`rss-reader-hmac:${appToken}`).digest('hex');
 
   const dataDir = path.resolve(overrides.dataDir ?? process.env.DATA_DIR ?? path.join(projectRoot, 'data'));
@@ -87,7 +61,6 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     dbPath,
     appToken,
     hmacSecret,
-    imgProxyBaseUrl,
     outboundProxy,
     relayUrl,
     relaySecret,
