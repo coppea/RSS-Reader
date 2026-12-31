@@ -113,6 +113,7 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.shape.MochiCapsule
+import ui.feice.mochi.shape.mochiBorder
 import ui.feice.mochi.theme.LocalContentColor
 import ui.feice.mochi.theme.MochiTheme
 
@@ -785,7 +786,8 @@ fun ArticleScreen(
     val isStarred = detail?.starred ?: state.entries.firstOrNull { it.id == activeEntryId }?.starred ?: false
     val isRead = detail?.read ?: state.entries.firstOrNull { it.id == activeEntryId }?.read ?: true
     val floatingChipBg = cs.surfaceContainerHigh.copy(alpha = 0.84f)
-    val capsuleBg = cs.surfaceContainerHigh.copy(alpha = if (isDark) 0.68f else 0.74f)
+    val capsuleBg = if (isDark) cs.surfaceContainerHigh else cs.surfaceContainerLowest
+    val capsuleBorder = cs.outlineVariant.copy(alpha = if (isDark) 0.42f else 0.6f)
     val railIconColors = MochiButtonDefaults.colors(MochiButtonStyle.Text).copy(
         container = Color.Transparent,
         content = cs.onSurface,
@@ -1007,6 +1009,7 @@ fun ArticleScreen(
                 modifier = Modifier
                     .clip(MochiCapsule)
                     .background(capsuleBg)
+                    .mochiBorder(0.5.dp, capsuleBorder, MochiCapsule)
                     .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
