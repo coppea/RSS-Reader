@@ -69,6 +69,7 @@ fun SettingsScreen(
     }
 
     FeatureSettingsScaffold(title = "设置") {
+        // 所有设置合并为一张连续列表：分组标题多余（行标题已自解释），中间也不留卡片间距
         MochiListSection {
             MochiListRow(
                 title = if (state.config.isReady) {
@@ -105,10 +106,8 @@ fun SettingsScreen(
                 chevron = true,
                 onClick = onOpenServerSettings,
             )
-        }
 
-        if (state.config.isReady && !state.settingsSummaryError.isNullOrBlank()) {
-            MochiListSection {
+            if (state.config.isReady && !state.settingsSummaryError.isNullOrBlank()) {
                 MochiListRow(
                     title = "部分设置摘要读取失败，点此重试",
                     subtitle = state.settingsSummaryError,
@@ -139,9 +138,7 @@ fun SettingsScreen(
                     },
                 )
             }
-        }
 
-        MochiListSection(header = "阅读与内容") {
             MochiListRow(
                 title = "阅读与交互",
                 value = if (state.prefs.defaultFilter == EntryFilter.ALL) "默认全部" else "默认未读",
@@ -154,6 +151,7 @@ fun SettingsScreen(
                 chevron = true,
                 onClick = onOpenReadingSettings,
             )
+
             if (state.config.isReady) {
                 MochiListRow(
                     title = "AI 总结与翻译",
@@ -179,11 +177,6 @@ fun SettingsScreen(
                     chevron = true,
                     onClick = onOpenRules,
                 )
-            }
-        }
-
-        if (state.config.isReady) {
-            MochiListSection(header = "数据与订阅") {
                 MochiListRow(
                     title = "数据与存储",
                     value = retentionValue,
@@ -197,9 +190,7 @@ fun SettingsScreen(
                     onClick = onOpenDataSettings,
                 )
             }
-        }
 
-        MochiListSection(header = "关于") {
             MochiListRow(
                 title = "版本与更新",
                 subtitle = "线路：${AppUpdater.displayLabelFor(state.prefs.updateProxyPreset, state.prefs.updateProxyCustomUrl)}",
