@@ -10,8 +10,27 @@ import { computeEntryMediaMeta } from './media-meta.js';
 
 const FEED_TIMEOUT_MS = 12_000;
 const MAX_BACKOFF_SEC = 24 * 3600;
+const FIRST_RETRY_SEC = 300;
+const MAX_JITTER_SEC = 300;
+const MAX_AUTO_EXTRACT_PER_FETCH = 5;
+const EXTRACT_CONCURRENCY = 2;
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+export function computeBackoffSec(pollIntervalSec: number, failures: number): number {
+  const safeFailures = Math.max(1, Math.floor(failures));
+  if (safeFailures <= 1) return FIRST_RETRY_SEC;
+  const baseSec = Math.max(FIRST_RETRY_SEC, pollIntervalSec);
+  return Math.min(MAX_BACKOFF_SEC, baseSec * Math.pow(2, Math.min(safeFailures - 2, 6)));
+}
+
+export function computeNextFetchAt(nowMs: number, intervalSec: number, rand: () => number = Math.random): number {
+  const safeInterval = Math.max(1, intervalSec);
+  const maxJitterSec = Math.min(MAX_JITTER_SEC, safeInterval * 0.2);
+  const roll = Math.min(Math.max(rand(), 0), 1);
+  const jitterSec = Math.floor(roll * maxJitterSec);
+  return nowMs + (safeInterval + jitterSec) * 1000;
+}
 
 interface FeedRow {
   id: number;
@@ -44,7 +63,23 @@ export function isPlaceholderFeedTitle(title: string, feedUrl: string): boolean 
   return false;
 }
 
-export async function fetchFeedById(
+const inFlightFeedRefreshes = new Map<number, Promise<RefreshFeedResult>>();
+
+export function fetchFeedById(
+  db: RssDatabase,
+  config: AppConfig,
+  feedId: number
+): Promise<RefreshFeedResult> {
+  const existing = inFlightFeedRefreshes.get(feedId);
+  if (existing) return existing;
+  const task = doFetchFeedById(db, config, feedId).finally(() => {
+    inFlightFeedRefreshes.delete(feedId);
+  });
+  inFlightFeedRefreshes.set(feedId, task);
+  return task;
+}
+
+async function doFetchFeedById(
   db: RssDatabase,
   config: AppConfig,
   feedId: number
@@ -83,7 +118,7 @@ export async function fetchFeedById(
         UPDATE feeds
         SET last_fetched_at = ?, next_fetch_at = ?, consecutive_failures = 0, last_error = NULL
         WHERE id = ?
-      `).run(now, now + feed.poll_interval_sec * 1000, feed.id);
+      `).run(now, computeNextFetchAt(now, feed.poll_interval_sec), feed.id);
       return { feedId: feed.id, status: 'not_modified', added: 0, skipped: 0 };
     }
 
@@ -207,7 +242,7 @@ export async function fetchFeedById(
         etag,
         lastModified,
         now,
-        now + feed.poll_interval_sec * 1000,
+        computeNextFetchAt(now, feed.poll_interval_sec),
         feed.id
       );
 
@@ -218,25 +253,15 @@ export async function fetchFeedById(
     }
 
     if (autoExtractQueue.length > 0) {
-      const toExtract = autoExtractQueue.slice(0, 5);
-      let exIdx = 0;
-      const exWorkers = Array.from({ length: Math.min(2, toExtract.length) }, async () => {
-        while (exIdx < toExtract.length) {
-          const entryId = toExtract[exIdx++];
-          try {
-            await extractFullArticle(db, config, entryId);
-          } catch {
-            // Best-effort fulltext extraction on ingest
-          }
-        }
-      });
-      await Promise.all(exWorkers);
+      const toExtract = autoExtractQueue.slice(0, MAX_AUTO_EXTRACT_PER_FETCH);
+      void runBackgroundExtraction(db, config, toExtract);
     }
 
     return { feedId: feed.id, status: 'ok', added, skipped };
   } catch (err) {
     const failures = feed.consecutive_failures + 1;
-    const backoffSec = Math.min(MAX_BACKOFF_SEC, Math.max(feed.poll_interval_sec, 300) * Math.pow(2, Math.min(failures - 1, 6)));
+    const backoffSec = computeBackoffSec(feed.poll_interval_sec, failures);
+    const nextFetchAt = computeNextFetchAt(now, backoffSec);
     const message = formatFetchError(err);
     db.prepare(`
       UPDATE feeds
@@ -245,15 +270,35 @@ export async function fetchFeedById(
           consecutive_failures = ?,
           last_error = ?
       WHERE id = ?
-    `).run(now, now + backoffSec * 1000, failures, message.slice(0, 300), feed.id);
+    `).run(now, nextFetchAt, failures, message.slice(0, 300), feed.id);
     return { feedId: feed.id, status: 'error', added: 0, skipped: 0, error: message };
   }
+}
+
+async function runBackgroundExtraction(
+  db: RssDatabase,
+  config: AppConfig,
+  entryIds: number[]
+): Promise<void> {
+  let exIdx = 0;
+  const workers = Array.from({ length: Math.min(EXTRACT_CONCURRENCY, entryIds.length) }, async () => {
+    while (exIdx < entryIds.length) {
+      const entryId = entryIds[exIdx++];
+      try {
+        await extractFullArticle(db, config, entryId);
+      } catch {
+        // Best-effort fulltext extraction on ingest
+      }
+    }
+  });
+  await Promise.all(workers);
 }
 
 export class FeedScheduler {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   private lastAutoPurgeAt = 0;
+  private refreshAllPromise: Promise<RefreshFeedResult[]> | null = null;
 
   constructor(private db: RssDatabase, private config: AppConfig) {}
 
@@ -304,7 +349,16 @@ export class FeedScheduler {
     }
   }
 
-  async refreshAll(): Promise<RefreshFeedResult[]> {
+  refreshAll(): Promise<RefreshFeedResult[]> {
+    if (this.refreshAllPromise) return this.refreshAllPromise;
+    const task = this.runRefreshAll().finally(() => {
+      this.refreshAllPromise = null;
+    });
+    this.refreshAllPromise = task;
+    return task;
+  }
+
+  private async runRefreshAll(): Promise<RefreshFeedResult[]> {
     const rows = this.db.prepare('SELECT id FROM feeds WHERE enabled = 1 ORDER BY id ASC').all() as Array<{ id: number }>;
     return this.runWithConcurrency(
       rows.map((r) => r.id),
