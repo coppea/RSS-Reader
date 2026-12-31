@@ -49,10 +49,12 @@ describe('IMG_PROXY_BASE_URL server support', () => {
     expect(() => normalizeImgProxyBaseUrl('ftp://img.example.com')).toThrow(/IMG_PROXY_BASE_URL/);
     expect(() => normalizeImgProxyBaseUrl('https://user:pass@img.example.com')).toThrow(/IMG_PROXY_BASE_URL/);
 
-    expect(loadConfig({ dbPath: ':memory:', appToken: 'tok', imgProxyBaseUrl: 'https://img.example.com/img/' }).imgProxyBaseUrl)
+    expect(loadConfig({ dbPath: ':memory:', appToken: 'tok', hmacSecret: 'test-secret', imgProxyBaseUrl: 'https://img.example.com/img/' }).imgProxyBaseUrl)
       .toBe('https://img.example.com');
     expect(loadConfig({ dbPath: ':memory:', appToken: 'tok', imgProxyBaseUrl: '' }).imgProxyBaseUrl)
       .toBeNull();
+    expect(() => loadConfig({ dbPath: ':memory:', appToken: 'tok', hmacSecret: '', imgProxyBaseUrl: 'https://img.example.com' }))
+      .toThrow(/HMAC_SECRET/);
   });
 
   it('signs, rewrites HTML, and resolves thumbnails with optional external base URL without double-wrapping', () => {

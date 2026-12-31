@@ -9,7 +9,7 @@
   └─ 仅用本地 CPU 计算 HMAC-SHA256 签名，下发:
      https://img.example.com/img?u=...&r=...&s=...
 
-客户端 (PWA / Android WebView)
+Android 客户端 (WebView)
   └─ 直接请求 EdgeOne 边缘节点 (img.example.com/img)
        ├─ 校验 HMAC_SECRET 签名 + SSRF 防护
        ├─ 内置防盗链 Referer 策略（微信 / 知乎 / 微博 / 博海拾贝等）与失败自动回退
@@ -70,6 +70,6 @@ IMG_PROXY_BASE_URL=https://img.example.com
 ```
 
 > **提示**：
-> - 启用 `IMG_PROXY_BASE_URL` 时**不能**把 `HMAC_SECRET` 留空（留空时后端会自动由 `APP_TOKEN` 派生密钥，容易与 EdgeOne 侧不一致）。
-> - Web PWA 和 Android 客户端都原生兼容绝对图片代理地址，**无需重新打包或发版**，重启后端后新拉取的列表和正文会自动走 EdgeOne。
+> - 启用 `IMG_PROXY_BASE_URL` 时**必须**显式设置 `HMAC_SECRET`（与代码校验一致：留空时后端启动会直接报错，避免静默派生导致与 EdgeOne 侧签名不一致）。
+> - Android 客户端原生兼容绝对图片代理地址，**无需重新打包或发版**，重启后端后新拉取的列表和正文会自动走 EdgeOne。
 > - 源站自身的 `/img` 路由仍保留可用，随时删掉 `IMG_PROXY_BASE_URL` 并重启即可回退。
