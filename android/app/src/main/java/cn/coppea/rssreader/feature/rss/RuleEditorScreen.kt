@@ -17,6 +17,8 @@ import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MochiPill
+import cn.coppea.rssreader.core.ui.UnsavedChangesLeaveGuard
+import cn.coppea.rssreader.core.ui.blockSwipeBack
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
@@ -55,6 +57,29 @@ internal fun ruleFieldLabel(field: String): String =
 
 internal fun ruleOpLabel(op: String): String =
     RULE_OP_LABELS.getOrElse(RULE_OPS.indexOf(op)) { op }
+
+/** 规则编辑表单的可比较快照，用来判断有没有未保存的修改（与 buildInput 的 trim 口径一致）。 */
+private data class RuleEditorSnapshot(
+    val name: String,
+    val scope: String,
+    val group: String,
+    val feedId: Long?,
+    val priority: String,
+    val enabled: Boolean,
+    val matchMode: String,
+    val conditions: List<RuleConditionDto>,
+    val hide: Boolean,
+    val collapse: Boolean,
+    val markRead: Boolean,
+    val star: Boolean,
+    val autoExtract: Boolean,
+    val skipAi: Boolean,
+    val autoSummary: Boolean,
+    val autoTranslate: Boolean,
+    val label: String,
+    val rewrites: List<RuleRewriteDto>,
+    val replayAfter: Boolean,
+)
 
 @Composable
 fun RuleEditorScreen(
@@ -147,6 +172,35 @@ fun RuleEditorScreen(
         rewrites = a.rewrites
     }
 
+    fun currentSnapshot(): RuleEditorSnapshot = RuleEditorSnapshot(
+        name = name.trim(),
+        scope = ruleScope,
+        group = if (ruleScope == "group") selectedGroup.trim() else "",
+        feedId = if (ruleScope == "feed") selectedFeedId else null,
+        priority = priorityText.trim(),
+        enabled = enabled,
+        matchMode = matchMode,
+        conditions = conditions,
+        hide = actionHide,
+        collapse = actionCollapse,
+        markRead = actionMarkRead,
+        star = actionStar,
+        autoExtract = actionAutoExtract,
+        skipAi = actionSkipAi,
+        autoSummary = actionAutoSummary,
+        autoTranslate = actionAutoTranslate,
+        label = actionLabel.trim(),
+        rewrites = rewrites,
+        replayAfter = replayAfter,
+    )
+    // 打开页面时的初始快照；编辑已有规则但本地还没有数据时为 null，等 loadRules 成功后补上
+    var baseline by remember(ruleId) {
+        mutableStateOf(if (hydrated) currentSnapshot() else null)
+    }
+    var showLeaveConfirm by remember { mutableStateOf(false) }
+    val dirty = baseline != null && currentSnapshot() != baseline
+    val requestLeave: () -> Unit = { showLeaveConfirm = true }
+
     LaunchedEffect(ruleId) {
         if (state.feeds.isEmpty()) {
             store.reloadFeeds()
@@ -158,6 +212,7 @@ fun RuleEditorScreen(
                     val found = list.firstOrNull { it.id == ruleId }
                     if (found != null) {
                         applyRule(found)
+                        baseline = currentSnapshot()
                         hydrated = true
                     } else {
                         errorText = "未找到对应规则"
@@ -270,12 +325,18 @@ fun RuleEditorScreen(
 
     FeatureSettingsScaffold(
         title = if (isNew) "新建规则" else "编辑规则",
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        modifier = if (dirty) Modifier.blockSwipeBack() else Modifier,
+        navigationIcon = {
+            MochiBackButton(
+                history = if (dirty) null else backTitle,
+                onClick = if (dirty) requestLeave else null,
+            )
+        },
         actions = {
             MochiBarButton(
                 text = if (saving) "保存中" else "保存",
                 onClick = ::save,
-                enabled = !saving && !loadingInitial,
+                enabled = !saving && !loadingInitial && dirty,
                 navId = "rule.editor.save",
             )
         },
@@ -641,5 +702,12 @@ fun RuleEditorScreen(
                 }
             },
         ),
+    )
+
+    UnsavedChangesLeaveGuard(
+        dirty = dirty,
+        confirmVisible = showLeaveConfirm,
+        onConfirmVisibleChange = { showLeaveConfirm = it },
+        onDiscard = onDone,
     )
 }

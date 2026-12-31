@@ -8,9 +8,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.SettingsErrorRow
+import cn.coppea.rssreader.core.ui.UnsavedChangesLeaveGuard
+import cn.coppea.rssreader.core.ui.blockSwipeBack
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
@@ -39,7 +42,14 @@ fun ServerSettingsScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var errorRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
     var testing by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    var showLeaveConfirm by remember { mutableStateOf(false) }
+
+    // 脏状态：输入与已保存配置（按 trim 口径）不一致时，保存按钮才可点、离开需确认。
+    val dirty = baseInput.trim() != state.config.base.trim() ||
+        tokenInput.trim() != state.config.apiToken.trim()
+    val requestLeave: () -> Unit = { showLeaveConfirm = true }
 
     fun clearError() {
         errorMessage = null
@@ -47,13 +57,17 @@ fun ServerSettingsScreen(
     }
 
     fun submitSave() {
+        if (saving) return
+        saving = true
         store.saveConfig(baseInput, tokenInput)
             .onSuccess {
+                saving = false
                 clearError()
                 toast.show("已保存服务配置")
                 onSaved()
             }
             .onFailure { err ->
+                saving = false
                 errorTitle = "保存失败"
                 errorMessage = err.message ?: "保存失败"
                 errorRetry = { submitSave() }
@@ -94,11 +108,18 @@ fun ServerSettingsScreen(
 
     FeatureSettingsScaffold(
         title = "服务器连接",
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        modifier = if (dirty) Modifier.blockSwipeBack() else Modifier,
+        navigationIcon = {
+            MochiBackButton(
+                history = if (dirty) null else backTitle,
+                onClick = if (dirty) requestLeave else null,
+            )
+        },
         actions = {
             MochiBarButton(
-                text = "保存",
+                text = if (saving) "保存中" else "保存",
                 onClick = { submitSave() },
+                enabled = dirty && !saving,
                 navId = "server.settings.save",
             )
         },
@@ -178,5 +199,12 @@ fun ServerSettingsScreen(
                     }
             },
         ),
+    )
+
+    UnsavedChangesLeaveGuard(
+        dirty = dirty,
+        confirmVisible = showLeaveConfirm,
+        onConfirmVisibleChange = { showLeaveConfirm = it },
+        onDiscard = onSaved,
     )
 }

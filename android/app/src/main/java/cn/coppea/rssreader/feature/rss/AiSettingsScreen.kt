@@ -8,9 +8,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.SettingsErrorRow
+import cn.coppea.rssreader.core.ui.UnsavedChangesLeaveGuard
+import cn.coppea.rssreader.core.ui.blockSwipeBack
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
@@ -71,6 +74,26 @@ fun AiSettingsScreen(
     var targetLang by remember { mutableStateOf("zh-CN") }
     var defaultDisplay by remember { mutableStateOf("bilingual") }
 
+    // 已加载/已保存的表单快照，用来判断是否有未保存的修改
+    var baseline by remember { mutableStateOf<UpdateAiSettingsInput?>(null) }
+    var showLeaveConfirm by remember { mutableStateOf(false) }
+
+    fun currentInput(): UpdateAiSettingsInput = UpdateAiSettingsInput(
+        summaryBaseUrl = summaryBaseUrl.trim(),
+        summaryApiKey = summaryApiKey.trim().takeIf { it.isNotEmpty() },
+        clearSummaryApiKey = clearSummaryKey,
+        summaryModels = summaryModels.trim(),
+        summaryPromptExtra = summaryPromptExtra.trim(),
+        summaryBackground = summaryBackground,
+        translateProvider = translateProvider,
+        translateBaseUrl = translateBaseUrl.trim(),
+        translateApiKey = translateApiKey.trim().takeIf { it.isNotEmpty() },
+        clearTranslateApiKey = clearTranslateKey,
+        translateModel = translateModel.trim(),
+        targetLang = targetLang,
+        defaultTranslateDisplay = defaultDisplay,
+    )
+
     fun applyLoaded(s: AiSettingsPublicDto) {
         summaryBaseUrl = s.summaryBaseUrl
         summaryKeyPreview = if (s.summaryHasApiKey) s.summaryApiKeyPreview.ifBlank { "已配置" } else ""
@@ -100,6 +123,7 @@ fun AiSettingsScreen(
                 errorMessage = err.message ?: "读取 AI 配置失败"
                 errorRetry = { scope.launch { loadCurrent() } }
             }
+        baseline = currentInput()
         loading = false
     }
 
@@ -112,26 +136,13 @@ fun AiSettingsScreen(
         saving = true
         errorMessage = null
         errorRetry = null
-        val input = UpdateAiSettingsInput(
-            summaryBaseUrl = summaryBaseUrl.trim(),
-            summaryApiKey = summaryApiKey.trim().takeIf { it.isNotEmpty() },
-            clearSummaryApiKey = clearSummaryKey,
-            summaryModels = summaryModels.trim(),
-            summaryPromptExtra = summaryPromptExtra.trim(),
-            summaryBackground = summaryBackground,
-            translateProvider = translateProvider,
-            translateBaseUrl = translateBaseUrl.trim(),
-            translateApiKey = translateApiKey.trim().takeIf { it.isNotEmpty() },
-            clearTranslateApiKey = clearTranslateKey,
-            translateModel = translateModel.trim(),
-            targetLang = targetLang,
-            defaultTranslateDisplay = defaultDisplay,
-        )
+        val input = currentInput()
         val result = store.saveAiSettings(input)
         saving = false
         return result.fold(
             onSuccess = {
                 applyLoaded(it)
+                baseline = currentInput()
                 if (showToastAndPop) {
                     toast.show("已保存 AI 配置")
                     onSaved()
@@ -147,14 +158,23 @@ fun AiSettingsScreen(
         )
     }
 
+    val dirty = !loading && baseline != null && currentInput() != baseline
+    val requestLeave: () -> Unit = { showLeaveConfirm = true }
+
     FeatureSettingsScaffold(
         title = "AI 总结与翻译",
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        modifier = if (dirty) Modifier.blockSwipeBack() else Modifier,
+        navigationIcon = {
+            MochiBackButton(
+                history = if (dirty) null else backTitle,
+                onClick = if (dirty) requestLeave else null,
+            )
+        },
         actions = {
             MochiBarButton(
                 text = if (saving) "保存中" else "保存",
                 onClick = { scope.launch { saveCurrent(showToastAndPop = true) } },
-                enabled = !saving && !loading,
+                enabled = !saving && !loading && dirty,
                 navId = "ai.settings.save",
             )
         },
@@ -383,4 +403,11 @@ fun AiSettingsScreen(
             )
         }
     }
+
+    UnsavedChangesLeaveGuard(
+        dirty = dirty,
+        confirmVisible = showLeaveConfirm,
+        onConfirmVisibleChange = { showLeaveConfirm = it },
+        onDiscard = onSaved,
+    )
 }

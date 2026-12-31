@@ -3,6 +3,7 @@ package cn.coppea.rssreader.core.ui
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
@@ -18,10 +19,12 @@ fun FeatureSettingsScaffold(
     title: String,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     MochiCompactTitleScaffold(
         title = title,
+        modifier = modifier,
         navigationIcon = navigationIcon,
         actions = actions,
         content = content,
