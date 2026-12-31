@@ -1342,19 +1342,6 @@ fun ArticleScreen(
                             )
                         },
                     )
-                    if (!detail?.url.isNullOrBlank()) {
-                        MochiListRow(
-                            title = "重新抽取全文",
-                            subtitle = if (extracting) "正在抽取…" else "从原文重新抓取正文",
-                            leading = { MochiLucideIcon("refresh-cw", size = 18.dp) },
-                            loading = extracting,
-                            enabled = !extracting,
-                            onClick = {
-                                readerHubSheet.hide()
-                                onRetryExtractState.value()
-                            },
-                        )
-                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()

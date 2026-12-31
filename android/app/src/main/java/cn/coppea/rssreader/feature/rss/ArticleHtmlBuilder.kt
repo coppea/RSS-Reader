@@ -129,6 +129,24 @@ object ArticleHtmlBuilder {
             ""
         }
 
+        val pullRefreshTopHtml = if (entry.url.isNotBlank()) {
+            """<div class="pull-refresh-top" id="pull-refresh-top" aria-hidden="true">
+  <span class="pull-open-ring-wrap" aria-hidden="true">
+    <svg class="pull-open-svg" viewBox="0 0 24 24" width="22" height="22">
+      <circle class="pull-open-ring-bg" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" />
+      <circle class="pull-open-ring-fg" id="pull-refresh-ring" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" stroke-linecap="round" stroke-dasharray="59.69" stroke-dashoffset="59.69" />
+    </svg>
+    <svg class="pull-open-icon" id="pull-refresh-icon" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 4v8" />
+      <path d="M4.5 8.5L8 12l3.5-3.5" />
+    </svg>
+  </span>
+  <span class="pull-open-label" id="pull-refresh-label">下拉重新抽取全文</span>
+</div>"""
+        } else {
+            ""
+        }
+
         val pullOpenFooterHtml = if (entry.url.isNotBlank()) {
             """<div class="pull-open-footer" id="pull-open-footer" role="button" tabindex="0">
   <span class="pull-open-ring-wrap" aria-hidden="true">
@@ -727,10 +745,50 @@ body[data-tr-mode="translated"] .tr-text {
 .pull-open-footer.is-armed .pull-open-label {
   color: var(--accent);
 }
+.pull-refresh-top {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--top-inset) + 6px);
+  z-index: 40;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  width: auto;
+  max-width: calc(100vw - 48px);
+  white-space: nowrap;
+  margin: 0;
+  padding: 6px 13px 6px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--pull-bg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, -10px) scale(0.94);
+  transition: opacity 0.16s ease, transform 0.16s ease-out, visibility 0.16s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.pull-refresh-top.is-pulling {
+  visibility: visible;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.pull-refresh-top.is-armed {
+  border-color: var(--accent);
+  background: var(--pull-armed-bg);
+}
+.pull-refresh-top.is-armed .pull-open-icon {
+  color: var(--accent);
+  transform: scale(1.1);
+}
+.pull-refresh-top.is-armed .pull-open-label {
+  color: var(--accent);
+}
 </style>
 </head>
 <body data-tr-mode="original">
 <div class="status-bar-fade" aria-hidden="true"></div>
+$pullRefreshTopHtml
 <div class="article-meta">$metaHtml</div>
 <h1 class="article-title" id="article-title">$safeTitle</h1>
 <div class="article-title-tr" id="title-tr"></div>
@@ -1339,6 +1397,95 @@ $pullOpenFooterHtml
     }
     document.addEventListener('touchend', finishPull, { passive: true });
     document.addEventListener('touchcancel', cancelPull, { passive: true });
+  }
+
+  // Pull-down at the top of the article to re-extract full text (mirror of the bottom pull gesture)
+  var pullTop = document.getElementById('pull-refresh-top');
+  var pullTopLabel = document.getElementById('pull-refresh-label');
+  var pullTopRing = document.getElementById('pull-refresh-ring');
+  var PULL_TOP_RING_C = 59.69;
+  var pullTopStartY = 0;
+  var pullTopStartX = 0;
+  var pullTopEligible = false;
+  var pullTopArmed = false;
+  function isNearTop(slackPx) {
+    var y = window.scrollY || document.documentElement.scrollTop || 0;
+    return y <= slackPx;
+  }
+  function resetPullTop() {
+    pullTopArmed = false;
+    if (pullTop) {
+      pullTop.classList.remove('is-pulling');
+      pullTop.classList.remove('is-armed');
+      pullTop.style.opacity = '';
+      pullTop.style.transform = '';
+    }
+    if (pullTopRing) pullTopRing.style.strokeDashoffset = String(PULL_TOP_RING_C);
+    if (pullTopLabel) pullTopLabel.textContent = '下拉重新抽取全文';
+  }
+  if (pullTop) {
+    document.addEventListener('touchstart', function(ev) {
+      if (!ev.touches || ev.touches.length !== 1) {
+        pullTopEligible = false;
+        resetPullTop();
+        return;
+      }
+      pullTopStartY = ev.touches[0].clientY;
+      pullTopStartX = ev.touches[0].clientX;
+      pullTopEligible = isNearTop(4);
+    }, { passive: true });
+    document.addEventListener('touchmove', function(ev) {
+      if (!pullTopEligible) return;
+      if (!ev.touches || ev.touches.length !== 1) {
+        resetPullTop();
+        return;
+      }
+      var t = ev.touches[0];
+      var dy = t.clientY - pullTopStartY;
+      var dx = Math.abs(t.clientX - pullTopStartX);
+      if (dx > 20 && dx > Math.abs(dy)) {
+        pullTopEligible = false;
+        resetPullTop();
+        return;
+      }
+      if (dy > 8 && isNearTop(8)) {
+        var p = Math.min(1, (dy - 8) / 80);
+        pullTop.classList.add('is-pulling');
+        pullTop.style.opacity = String(Math.min(1, 0.25 + p * 0.75));
+        var ty = Math.round((p - 1) * 10);
+        var sc = (0.94 + p * 0.06).toFixed(3);
+        pullTop.style.transform = 'translate(-50%, ' + ty + 'px) scale(' + sc + ')';
+        if (pullTopRing) pullTopRing.style.strokeDashoffset = (PULL_TOP_RING_C * (1 - p)).toFixed(2);
+        if (p >= 1 && !pullTopArmed) {
+          pullTopArmed = true;
+          pullTop.classList.add('is-armed');
+          if (pullTopLabel) pullTopLabel.textContent = '松开重新抽取全文';
+          if (bridge && typeof bridge.onPullOpenHaptic === 'function') {
+            try { bridge.onPullOpenHaptic(); } catch (e) {}
+          }
+        } else if (p < 1 && pullTopArmed) {
+          pullTopArmed = false;
+          pullTop.classList.remove('is-armed');
+          if (pullTopLabel) pullTopLabel.textContent = '下拉重新抽取全文';
+        }
+      } else if (dy <= 8) {
+        resetPullTop();
+      }
+    }, { passive: true });
+    function finishPullTop() {
+      var wasArmed = pullTopArmed;
+      pullTopEligible = false;
+      resetPullTop();
+      if (wasArmed && bridge && typeof bridge.onRetryExtract === 'function') {
+        try { bridge.onRetryExtract(); } catch (e) {}
+      }
+    }
+    function cancelPullTop() {
+      pullTopEligible = false;
+      resetPullTop();
+    }
+    document.addEventListener('touchend', finishPullTop, { passive: true });
+    document.addEventListener('touchcancel', cancelPullTop, { passive: true });
   }
 
   // Inline Folo-style AI summary card. Native owns streaming state; this only renders the DOM.
