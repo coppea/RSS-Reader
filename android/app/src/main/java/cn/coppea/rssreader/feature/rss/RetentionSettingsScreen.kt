@@ -58,8 +58,12 @@ fun RetentionSettingsScreen(
         ) {
             MochiListRow(
                 title = "可清理旧文章",
-                subtitle = ret?.lastPurgeAt?.let { "上次清理：${RssFormatters.relativeTime(it)}" },
                 value = if (ret != null) "${ret.expirableEntries} 篇" else null,
+            )
+            MochiListRow(
+                title = "上次清理",
+                value = ret?.lastPurgeAt?.let { RssFormatters.relativeTime(it) }
+                    ?: if (ret == null) "读取中…" else "尚未清理",
             )
             MochiListPickerRow(
                 title = "文章保留天数",

@@ -350,9 +350,8 @@ fun ScopedTimelineScreen(
                 mochiListSection(key = "error-banner") {
                     row(key = "error-banner-row") {
                         MochiListRow(
-                            title = "加载失败",
+                            title = "加载失败，点此重试",
                             subtitle = errorText,
-                            value = "重试",
                             onClick = {
                                 scope.launch { loadPage(reset = true) }
                             },

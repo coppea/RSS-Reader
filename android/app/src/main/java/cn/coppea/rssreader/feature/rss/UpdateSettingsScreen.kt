@@ -67,10 +67,12 @@ fun UpdateSettingsScreen(
         title = "版本与更新",
         navigationIcon = { MochiBackButton(history = backTitle) },
     ) {
-        MochiListSection(header = "版本信息") {
+        MochiListSection(
+            header = "版本信息",
+            footer = "仓库 coppea/RSS-Reader",
+        ) {
             MochiListRow(
                 title = "当前版本",
-                subtitle = "仓库 coppea/RSS-Reader",
                 value = updater.localTag,
             )
             MochiListButton(
@@ -106,7 +108,14 @@ fun UpdateSettingsScreen(
         }
 
         if (phase !is UpdatePhase.Idle) {
-            MochiListSection(header = "更新状态") {
+            MochiListSection(
+                header = "更新状态",
+                footer = if (phase is UpdatePhase.ReadyToInstall) {
+                    "已通过大小、SHA-256 与签名校验"
+                } else {
+                    null
+                },
+            ) {
                 when (val p = phase) {
                     UpdatePhase.Idle -> Unit
                     UpdatePhase.Checking -> {
@@ -156,7 +165,6 @@ fun UpdateSettingsScreen(
                     is UpdatePhase.ReadyToInstall -> {
                         MochiListRow(
                             title = "已下载 ${p.tag}",
-                            subtitle = "已通过大小、SHA-256 与签名校验",
                             value = "待安装",
                         )
                         MochiListButton(

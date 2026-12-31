@@ -25,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
-import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarIconButton
@@ -45,7 +44,6 @@ import ui.feice.mochi.list.MochiListIconTile
 import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.list.MochiListStatusChip
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
@@ -265,13 +263,6 @@ fun FeedsScreen(
                                     MochiListRow(
                                         title = feedTitle,
                                         subtitle = "错误：${feed.lastError.orEmpty()}",
-                                        status = {
-                                            MochiListStatusChip(
-                                                text = "异常",
-                                                containerColor = softTint(red),
-                                                contentColor = red,
-                                            )
-                                        },
                                         chevron = true,
                                         onClick = {
                                             onOpenScopedTimeline(
@@ -352,8 +343,11 @@ fun FeedsScreen(
                             ) {
                                 MochiListRow(
                                     title = groupName,
-                                    subtitle = "${feeds.size} 个订阅源",
-                                    value = if (groupUnread > 0) "$groupUnread" else null,
+                                    subtitle = if (groupUnread > 0) {
+                                        "${feeds.size} 个订阅源，$groupUnread 篇未读"
+                                    } else {
+                                        "${feeds.size} 个订阅源"
+                                    },
                                     leadingStyle = MochiListLeadingStyle.Tile,
                                     leading = {
                                         MochiListIconTile(containerColor = blue) {
@@ -403,11 +397,16 @@ fun FeedsScreen(
 
                             rows(feeds, key = { it.id }) { feed ->
                                 val feedTitle = RssFormatters.displayFeedName(feed.title, feed.siteUrl)
-                                val subtitleText = when {
+                                val baseSubtitle = when {
                                     !feed.lastError.isNullOrBlank() -> "错误：${feed.lastError}"
                                     !feed.enabled -> "已暂停定时更新"
                                     feed.lastFetchedAt != null -> "更新于 ${RssFormatters.relativeTime(feed.lastFetchedAt)}"
                                     else -> feed.url
+                                }
+                                val subtitleText = if (feed.unreadCount > 0) {
+                                    "$baseSubtitle，${feed.unreadCount} 篇未读"
+                                } else {
+                                    baseSubtitle
                                 }
 
                                 MochiSwipeRow(
@@ -422,27 +421,6 @@ fun FeedsScreen(
                                         MochiListRow(
                                             title = feedTitle,
                                             subtitle = subtitleText,
-                                            status = when {
-                                                !feed.lastError.isNullOrBlank() -> {
-                                                    {
-                                                        MochiListStatusChip(
-                                                            text = "异常",
-                                                            containerColor = softTint(red),
-                                                            contentColor = red,
-                                                        )
-                                                    }
-                                                }
-                                                feed.unreadCount > 0 -> {
-                                                    {
-                                                        MochiListStatusChip(
-                                                            text = "${feed.unreadCount}",
-                                                            containerColor = softTint(orange),
-                                                            contentColor = orange,
-                                                        )
-                                                    }
-                                                }
-                                                else -> null
-                                            },
                                             chevron = true,
                                             onClick = {
                                                 onOpenScopedTimeline(
