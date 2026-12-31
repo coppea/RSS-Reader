@@ -57,6 +57,7 @@ import ui.feice.mochi.theme.MochiDefaults
 /**
  * 首页三标签容器：用公开的 MochiTabBar + 自己的显隐控制替代 MochiTabScaffold 的底栏，
  * 这样滚动时是整条向下滑出（不再缩成小胶囊），向上滚再整条滑回。
+ * 标签只支持点击切换（Pager 关闭了手势滑动），避免和列表行的左右滑快捷操作冲突。
  */
 @Composable
 fun MochiHomeTabHost(
@@ -64,6 +65,7 @@ fun MochiHomeTabHost(
     state: MochiTabScaffoldState,
     onReselect: (Int) -> Unit = {},
     revealTick: Int = 0,
+    accessory: (@Composable (Boolean) -> Unit)? = null,
     content: @Composable (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -143,6 +145,7 @@ fun MochiHomeTabHost(
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = tabs.size,
+                userScrollEnabled = false,
                 modifier = Modifier
                     .fillMaxSize()
                     .mochiBackdropSource(backdrop)
@@ -175,6 +178,7 @@ fun MochiHomeTabHost(
                     },
                     items = tabs,
                     behavior = behavior,
+                    accessory = accessory,
                     onReselect = { index -> onReselect(index) },
                     modifier = Modifier
                         .onSizeChanged { barPx = it.height }

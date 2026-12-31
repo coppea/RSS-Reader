@@ -1,8 +1,12 @@
 package cn.coppea.rssreader.feature.rss
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -16,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -29,10 +34,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiDropdown
 import ui.feice.mochi.basic.MochiEmptyState
+import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiSearchBar
-import ui.feice.mochi.basic.MochiSegmentedControl
-import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
@@ -44,6 +49,7 @@ import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
+import ui.feice.mochi.theme.LocalContentColor
 import ui.feice.mochi.theme.MochiTheme
 
 private val PRIMARY_FILTERS = listOf(EntryFilter.UNREAD, EntryFilter.ALL, EntryFilter.STARRED)
@@ -101,8 +107,6 @@ fun TimelineScreen(
     val amber = appTone(AppTone.Amber)
     val slate = appTone(AppTone.Slate)
     val purple = appTone(AppTone.Purple)
-
-    val selectedFilterIdx = PRIMARY_FILTERS.indexOf(state.filter).coerceAtLeast(0)
 
     MochiLazyCompactTitleScaffold(
         title = "阅读",
@@ -169,19 +173,6 @@ fun TimelineScreen(
                         )
                     }
                 }
-            }
-
-            item(key = "filter-segment") {
-                MochiSegmentedControl(
-                    selectedIndex = selectedFilterIdx,
-                    onSelect = { idx ->
-                        val target = PRIMARY_FILTERS.getOrElse(idx) { EntryFilter.UNREAD }
-                        scope.launch { store.selectFilter(target) }
-                    },
-                    items = PRIMARY_FILTER_LABELS,
-                    behavior = MochiSegmentedDefaults.behavior(height = 34.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
 
             if (!state.selectedLabel.isNullOrBlank()) {
@@ -371,4 +362,52 @@ fun TimelineScreen(
             }
         },
     )
+}
+
+/**
+ * 阅读页底部筛选胶囊（挂在底栏附件槽里）：显示当前筛选，点开菜单选择未读/全部/星标。
+ */
+@Composable
+fun TimelineFilterAccessory(store: RssStore) {
+    val state by store.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val selectedIndex = PRIMARY_FILTERS.indexOf(state.filter).coerceAtLeast(0)
+    val filterItems = remember {
+        persistentListOf(
+            MochiItem(label = PRIMARY_FILTER_LABELS.getOrElse(0) { "未读" }),
+            MochiItem(label = PRIMARY_FILTER_LABELS.getOrElse(1) { "全部" }),
+            MochiItem(label = PRIMARY_FILTER_LABELS.getOrElse(2) { "星标" }),
+        )
+    }
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        MochiDropdown(
+            expanded = expanded,
+            onExpandedChange = { expanded = it },
+            items = filterItems,
+            onItemClick = { idx ->
+                expanded = false
+                val target = PRIMARY_FILTERS.getOrElse(idx) { EntryFilter.UNREAD }
+                scope.launch { store.selectFilter(target) }
+            },
+            selectedIndex = selectedIndex,
+            buttonMinHeight = 40.dp,
+            buttonPadding = PaddingValues(horizontal = 16.dp),
+            buttonContent = {
+                Text(
+                    text = PRIMARY_FILTER_LABELS.getOrElse(selectedIndex) { "未读" },
+                    style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.Medium),
+                )
+                Spacer(Modifier.width(4.dp))
+                MochiLucideIcon(
+                    name = "chevron-down",
+                    size = 16.dp,
+                    tint = LocalContentColor.current,
+                )
+            },
+        )
+    }
 }
