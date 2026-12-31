@@ -143,6 +143,41 @@ function saveRefererMode(db: RssDatabase, host: string, mode: string, customRefe
   });
 }
 
+const IMG_SRC_ATTR_RE = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const IMG_SRCSET_ATTR_RE = /\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const IMG_SRCSET_REPLACE_RE = /\bsrcset\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i;
+const IMG_SRCSET_REMOVE_RE = /\s+\bsrcset\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i;
+const IMG_SIZES_REMOVE_RE = /\s+\bsizes\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i;
+
+function rewriteSrcsetForProxy(
+  srcset: string,
+  entryOrigin: string,
+  secret: string,
+  baseUrl?: string | null
+): string {
+  const rewritten: string[] = [];
+  for (const part of srcset.split(',')) {
+    const candidate = part.trim();
+    if (!candidate) continue;
+    const match = candidate.match(/^(\S+)(\s+.+)?$/);
+    if (!match) continue;
+    const rawUrl = match[1];
+    if (rawUrl.startsWith('data:')) {
+      rewritten.push(candidate);
+      continue;
+    }
+    let absolute: string;
+    try {
+      absolute = new URL(rawUrl, entryOrigin || undefined).toString();
+    } catch {
+      continue;
+    }
+    if (!getHostLower(absolute)) continue;
+    rewritten.push(`${signImageUrl(absolute, entryOrigin, secret, baseUrl)}${match[2] ?? ''}`);
+  }
+  return rewritten.join(', ');
+}
+
 export function rewriteHtmlImages(
   html: string,
   entryOrigin: string,
@@ -154,7 +189,7 @@ export function rewriteHtmlImages(
   const prefix = normalizeBasePrefix(baseUrl);
   const externalPrefix = prefix ? `${prefix}/img?` : '';
   return html.replace(/<img\b([^>]*)>/gi, (full, attrs: string) => {
-    const srcMatch = attrs.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const srcMatch = attrs.match(IMG_SRC_ATTR_RE);
     const rawSrc = srcMatch?.[1] ?? srcMatch?.[2] ?? srcMatch?.[3] ?? '';
     if (!rawSrc || rawSrc.startsWith('data:') || rawSrc.startsWith('/img?') || (externalPrefix && rawSrc.startsWith(externalPrefix))) {
       return full;
@@ -163,17 +198,31 @@ export function rewriteHtmlImages(
     const host = getHostLower(rawSrc);
     if (!host) return full;
 
+    const srcsetMatch = attrs.match(IMG_SRCSET_ATTR_RE);
+    const rawSrcset = srcsetMatch?.[1] ?? srcsetMatch?.[2] ?? srcsetMatch?.[3] ?? '';
     const proxyUrl = signImageUrl(rawSrc, entryOrigin, secret, baseUrl);
     if (shouldProxyHost(db, host)) {
-      const updatedAttrs = attrs.replace(
+      let updatedAttrs = attrs.replace(
         /\bsrc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
         `src="${proxyUrl}" data-proxied="1" data-img-host="${host}"`
       );
+      if (rawSrcset) {
+        // Responsive candidates must go through the proxy too; otherwise the browser picks
+        // srcset and bypasses the proxy (hotlink-protected hosts then return 403).
+        const proxiedSrcset = rewriteSrcsetForProxy(rawSrcset, entryOrigin, secret, baseUrl);
+        updatedAttrs = proxiedSrcset
+          ? updatedAttrs.replace(IMG_SRCSET_REPLACE_RE, `srcset="${proxiedSrcset}"`)
+          : updatedAttrs.replace(IMG_SRCSET_REMOVE_RE, '');
+      }
       return `<img${updatedAttrs}>`;
     }
 
-    // Direct-first for zero-bandwidth savings, with automatic onerror proxy fallback
-    return `<img${attrs} data-proxy-src="${proxyUrl}" data-img-host="${host}">`;
+    // Direct-first: srcset would let the browser bypass src/fallback entirely, so drop it
+    // and let the single direct src + onerror proxy fallback handle the image.
+    const directAttrs = attrs
+      .replace(IMG_SRCSET_REMOVE_RE, '')
+      .replace(IMG_SIZES_REMOVE_RE, '');
+    return `<img${directAttrs} data-proxy-src="${proxyUrl}" data-img-host="${host}">`;
   });
 }
 

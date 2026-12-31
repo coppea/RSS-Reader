@@ -120,6 +120,8 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("data-proxy-src=\"https://rss.example.com/img?u=1\""))
         assertTrue(html.contains("getAttribute('data-proxy-src')"))
         assertTrue(html.contains("getAttribute('data-img-host')"))
+        assertTrue(html.contains("img.removeAttribute('srcset')"))
+        assertTrue(html.contains("img.removeAttribute('sizes')"))
         assertTrue(html.contains("--fs: 18px;"))
         assertTrue(html.contains("window.__applyTranslation"))
         assertTrue(html.contains("window.__applyTranslationTitle"))

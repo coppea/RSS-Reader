@@ -57,6 +57,45 @@ describe('IMG_PROXY_BASE_URL server support', () => {
       .toThrow(/HMAC_SECRET/);
   });
 
+  it('rewrites srcset candidates through the proxy for hotlink hosts and drops srcset for direct-first hosts', () => {
+    const db = openDatabase(':memory:');
+    try {
+      const secret = 'shared-hmac-secret';
+      const base = 'https://img.example.com';
+      const html = [
+        '<p><img alt="1" src="https://assets.bohaishibei.com/a/1.webp" srcset="https://assets.bohaishibei.com/a/1-480w.webp 480w, https://assets.bohaishibei.com/a/1-800w.webp 800w" sizes="100vw"></p>',
+        '<p><img alt="2" src="https://cdn.example.com/2.jpg" srcset="https://cdn.example.com/2-480w.jpg 480w, https://cdn.example.com/2-800w.jpg 800w" sizes="100vw"></p>'
+      ].join('');
+      const rewritten = rewriteHtmlImages(html, 'https://www.bohaishibei.com/', db, secret, base);
+
+      // Hotlink host: src and every srcset candidate point at the external proxy.
+      expect(rewritten).not.toContain('srcset="https://assets.bohaishibei.com');
+      const hotTag = rewritten.match(/<img[^>]*alt="1"[^>]*>/)?.[0] ?? '';
+      expect(hotTag).toContain('src="https://img.example.com/img?u=');
+      const hotSrcset = hotTag.match(/srcset="([^"]+)"/)?.[1] ?? '';
+      expect(hotSrcset).toContain('https://img.example.com/img?u=');
+      expect(hotSrcset).toContain(' 480w');
+      expect(hotSrcset).toContain(' 800w');
+      expect(hotSrcset).not.toContain('https://assets.bohaishibei.com');
+      // Each candidate carries its own signature that verifies.
+      const candidates = hotSrcset.split(',').map((part) => part.trim().split(/\s+/)[0]);
+      expect(candidates).toHaveLength(2);
+      for (const candidate of candidates) {
+        const url = new URL(candidate);
+        expect(verifyImageSignature(url.searchParams.get('u')!, url.searchParams.get('r')!, url.searchParams.get('s')!, secret)).toBe(true);
+      }
+
+      // Direct-first host: no srcset left behind, direct src kept, proxy kept as onerror fallback.
+      const directTag = rewritten.match(/<img[^>]*alt="2"[^>]*>/)?.[0] ?? '';
+      expect(directTag).toContain('src="https://cdn.example.com/2.jpg"');
+      expect(directTag).not.toContain('srcset=');
+      expect(directTag).not.toContain('sizes=');
+      expect(directTag).toContain('data-proxy-src="https://img.example.com/img?u=');
+    } finally {
+      db.close();
+    }
+  });
+
   it('signs, rewrites HTML, and resolves thumbnails with optional external base URL without double-wrapping', () => {
     const db = openDatabase(':memory:');
     try {

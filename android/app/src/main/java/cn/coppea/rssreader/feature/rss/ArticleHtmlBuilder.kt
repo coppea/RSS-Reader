@@ -1042,11 +1042,18 @@ $pullOpenFooterHtml
   imgs.forEach(function(img, idx) {
     img.setAttribute('decoding', 'async');
     if (idx >= 2) img.setAttribute('loading', 'lazy');
+    var directSrc = img.getAttribute('src') || '';
+    if (directSrc && directSrc.indexOf('data:') !== 0) {
+      img.removeAttribute('srcset');
+      img.removeAttribute('sizes');
+    }
     var proxyUrl = img.getAttribute('data-proxy-src') || img.getAttribute('data-proxy') || img.getAttribute('data-fallback');
     var host = img.getAttribute('data-img-host') || img.getAttribute('data-host') || '';
     img.addEventListener('error', function() {
       if (proxyUrl && img.getAttribute('data-retried') !== '1') {
         img.setAttribute('data-retried', '1');
+        img.removeAttribute('srcset');
+        img.removeAttribute('sizes');
         img.src = proxyUrl;
         if (bridge && host) {
           try { bridge.onImageFallback(host); } catch (e) {}
