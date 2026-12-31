@@ -1517,9 +1517,9 @@ private val CapsuleExpandSpec: FiniteAnimationSpec<IntSize> =
         spring<IntSize>(
             dampingRatio = settle.dampingRatio,
             stiffness = settle.stiffness,
-            visibilityThreshold = IntSize.VisibilityThreshold,
+            visibilityThreshold = IntSize(1, 1),
         )
-    } ?: spring<IntSize>(visibilityThreshold = IntSize.VisibilityThreshold)
+    } ?: spring<IntSize>(visibilityThreshold = IntSize(1, 1))
 
 @Composable
 private fun SafeLucideIcon(
