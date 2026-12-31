@@ -1067,6 +1067,16 @@ fun ArticleScreen(
                     MochiLucideIcon(name = "globe", size = 19.dp, tint = cs.onSurface)
                 }
                 MochiIconButton(
+                    onClick = {
+                        hideChrome = false
+                        findBarOpen = true
+                    },
+                    colors = railIconColors,
+                    modifier = Modifier.semantics { contentDescription = "页内查找" },
+                ) {
+                    MochiLucideIcon(name = "search", size = 19.dp, tint = cs.onSurface)
+                }
+                MochiIconButton(
                     onClick = { readerHubSheet.show() },
                     colors = railIconColors,
                     modifier = Modifier.semantics { contentDescription = "更多操作" },
@@ -1337,30 +1347,6 @@ fun ArticleScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
-
-                // 页内查找
-                MochiListSection {
-                    MochiListRow(
-                        title = "页内查找",
-                        leadingStyle = MochiListLeadingStyle.Tile,
-                        leading = {
-                            MochiListIconTile(containerColor = blue) {
-                                SafeLucideIcon(
-                                    iconName = "search",
-                                    fallbackIconName = "info",
-                                    size = 16.dp,
-                                    tint = LocalContentColor.current,
-                                )
-                            }
-                        },
-                        chevron = true,
-                        onClick = {
-                            readerHubSheet.hide()
-                            hideChrome = false
-                            findBarOpen = true
-                        },
                     )
                 }
 
