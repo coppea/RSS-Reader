@@ -145,46 +145,18 @@ class RssStore(
     }
 
     private val reportedHosts = HashSet<String>()
-    private val feedViewModes: LinkedHashMap<Long, Int> = loadIntMapPref(KEY_FEED_VIEW_MODES)
 
     @Volatile
     private var initialLoadedKey: String? = null
-
-    private fun loadIntMapPref(key: String): LinkedHashMap<Long, Int> {
-        val out = LinkedHashMap<Long, Int>()
-        val raw = prefsStore.getString(key, null).orEmpty()
-        if (raw.isBlank()) return out
-        val parsed = runCatching { json.decodeFromString<Map<String, Int>>(raw) }.getOrNull() ?: return out
-        parsed.forEach { (k, v) ->
-            val id = k.toLongOrNull()
-            if (id != null && v in 0..1) out[id] = v
-        }
-        return out
-    }
-
-    fun getFeedViewMode(feedId: Long): Int? = synchronized(feedViewModes) {
-        feedViewModes[feedId]
-    }
-
-    fun setFeedViewMode(feedId: Long, mode: Int?) {
-        if (mode != null && mode !in 0..1) return
-        val snapshot = synchronized(feedViewModes) {
-            if (mode == null) {
-                feedViewModes.remove(feedId)
-            } else {
-                feedViewModes[feedId] = mode
-            }
-            feedViewModes.entries.associate { (k, v) -> k.toString() to v }
-        }
-        prefsStore.edit {
-            putString(KEY_FEED_VIEW_MODES, json.encodeToString(snapshot))
-        }
-    }
 
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<RssUiState> = _state.asStateFlow()
 
     init {
+        // 阅读器已收敛为单一正文视图，清掉旧版“记住此订阅源默认视图”遗留的本地偏好。
+        if (prefsStore.getString(LEGACY_KEY_FEED_VIEW_MODES, null) != null) {
+            runCatching { prefsStore.edit { remove(LEGACY_KEY_FEED_VIEW_MODES) } }
+        }
         val initState = _state.value
         if (initState.config.isReady) {
             hydrateCacheAsync(initState.prefs.defaultFilter)
@@ -303,10 +275,6 @@ class RssStore(
         secrets.clear()
         runCatching { legacyCacheFile?.delete() }
         runCatching { storage.clearAll() }
-        synchronized(feedViewModes) { feedViewModes.clear() }
-        prefsStore.edit {
-            remove(KEY_FEED_VIEW_MODES)
-        }
         _state.update {
             it.copy(
                 config = RssServerConfig(),
@@ -1677,7 +1645,7 @@ class RssStore(
         const val KEY_UPDATE_PROXY_PRESET = "update_proxy_preset"
         const val KEY_UPDATE_PROXY_CUSTOM_URL = "update_proxy_custom_url"
         const val KEY_UPDATE_LAST_GOOD_PROXY = "update_last_good_proxy"
-        const val KEY_FEED_VIEW_MODES = "feed_view_modes_json"
+        const val LEGACY_KEY_FEED_VIEW_MODES = "feed_view_modes_json"
         const val MAX_OVERRIDES = 200
         const val LEGACY_CACHE_FILE_NAME = "rss_cache_v1.json"
         const val MAX_ENTRY_CACHE = 24

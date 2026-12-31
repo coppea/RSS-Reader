@@ -85,7 +85,6 @@ import cn.coppea.rssreader.core.ui.CustomTabsHelper
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -111,7 +110,6 @@ import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetHeader
-import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.rememberMochiLightboxState
 import ui.feice.mochi.basic.Text
@@ -220,38 +218,22 @@ fun ArticleScreen(
     var extracting by remember(activeEntryId) { mutableStateOf(false) }
     var loadError by remember(activeEntryId) { mutableStateOf<String?>(null) }
     var reloadNonce by remember(activeEntryId) { mutableIntStateOf(0) }
-    var modeUserChanged by remember(activeEntryId) { mutableStateOf(false) }
 
-    // 0 = Feed, 1 = 全文
-    val feedFetchFulltext: (Long) -> Boolean = { feedId ->
-        state.feeds.firstOrNull { it.id == feedId }?.fetchFulltextOnIngest == true
-    }
-    var mode by remember(activeEntryId) {
-        val initial = detail?.let { d ->
-            resolveInitialArticleMode(
-                entry = d,
-                feedFetchFulltext = feedFetchFulltext(d.feedId),
-                feedDefaultMode = store.getFeedViewMode(d.feedId),
-            )
-        } ?: 0
-        mutableIntStateOf(initial)
-    }
-    var hideChrome by remember(activeEntryId, mode) { mutableStateOf(false) }
-    var railExpanded by remember(activeEntryId, mode) { mutableStateOf(false) }
-    var scrollAccumDyDp by remember(activeEntryId, mode) { mutableFloatStateOf(0f) }
-    var atBottom by remember(activeEntryId, mode) { mutableStateOf(false) }
-    var rememberFeedDefault by remember(activeEntryId, detail?.feedId) {
-        mutableStateOf(detail?.feedId?.let { store.getFeedViewMode(it) != null } ?: false)
-    }
+    // 单一正文视图：有抽取正文就看抽取正文，否则看订阅源内容；正文源变化时联动重置下方状态
+    val sourceMode = resolveArticleBodySource(detail)
+    var hideChrome by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
+    var railExpanded by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
+    var scrollAccumDyDp by remember(activeEntryId, sourceMode) { mutableFloatStateOf(0f) }
+    var atBottom by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
     var lastLoadedKey by remember { mutableStateOf("") }
 
     // AI Summary & Bilingual Translation state
-    var summaryText by remember(activeEntryId, mode) { mutableStateOf("") }
-    var summaryModel by remember(activeEntryId, mode) { mutableStateOf("") }
-    var summaryLoading by remember(activeEntryId, mode) { mutableStateOf(false) }
-    var summaryError by remember(activeEntryId, mode) { mutableStateOf<String?>(null) }
-    var summaryExpanded by remember(activeEntryId, mode) { mutableStateOf(false) }
-    var displaySummaryText by remember(activeEntryId, mode) { mutableStateOf("") }
+    var summaryText by remember(activeEntryId, sourceMode) { mutableStateOf("") }
+    var summaryModel by remember(activeEntryId, sourceMode) { mutableStateOf("") }
+    var summaryLoading by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
+    var summaryError by remember(activeEntryId, sourceMode) { mutableStateOf<String?>(null) }
+    var summaryExpanded by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
+    var displaySummaryText by remember(activeEntryId, sourceMode) { mutableStateOf("") }
     var summaryJob by remember { mutableStateOf<Job?>(null) }
     var summaryRunToken by remember { mutableIntStateOf(0) }
 
@@ -269,16 +251,16 @@ fun ArticleScreen(
         }
     }
 
-    var translateMode by remember(activeEntryId, mode) { mutableStateOf(AiTranslateMode.ORIGINAL) }
-    var translatedTitle by remember(activeEntryId, mode) { mutableStateOf<String?>(null) }
-    val translatedBlocks = remember(activeEntryId, mode) { mutableStateMapOf<String, String>() }
-    var translatableBlocks by remember(activeEntryId, mode) { mutableStateOf<List<TranslatableBlockDto>>(emptyList()) }
-    var translating by remember(activeEntryId, mode) { mutableStateOf(false) }
-    var translateDone by remember(activeEntryId, mode) { mutableIntStateOf(0) }
-    var translateTotal by remember(activeEntryId, mode) { mutableIntStateOf(0) }
-    var translateError by remember(activeEntryId, mode) { mutableStateOf<String?>(null) }
+    var translateMode by remember(activeEntryId, sourceMode) { mutableStateOf(AiTranslateMode.ORIGINAL) }
+    var translatedTitle by remember(activeEntryId, sourceMode) { mutableStateOf<String?>(null) }
+    val translatedBlocks = remember(activeEntryId, sourceMode) { mutableStateMapOf<String, String>() }
+    var translatableBlocks by remember(activeEntryId, sourceMode) { mutableStateOf<List<TranslatableBlockDto>>(emptyList()) }
+    var translating by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
+    var translateDone by remember(activeEntryId, sourceMode) { mutableIntStateOf(0) }
+    var translateTotal by remember(activeEntryId, sourceMode) { mutableIntStateOf(0) }
+    var translateError by remember(activeEntryId, sourceMode) { mutableStateOf<String?>(null) }
     var translateJob by remember { mutableStateOf<Job?>(null) }
-    var autoTrTriggered by remember(activeEntryId, mode) { mutableStateOf(false) }
+    var autoTrTriggered by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
 
     val lightboxState = rememberMochiLightboxState()
     var lightboxUrls by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -290,16 +272,14 @@ fun ArticleScreen(
     var editingFeedTarget by remember { mutableStateOf<FeedDto?>(null) }
 
     // Find in page state
-    var findBarOpen by remember(activeEntryId, mode) { mutableStateOf(false) }
-    var findQuery by remember(activeEntryId, mode) { mutableStateOf("") }
-    var findActiveOrdinal by remember(activeEntryId, mode) { mutableIntStateOf(0) }
-    var findTotalMatches by remember(activeEntryId, mode) { mutableIntStateOf(0) }
+    var findBarOpen by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
+    var findQuery by remember(activeEntryId, sourceMode) { mutableStateOf("") }
+    var findActiveOrdinal by remember(activeEntryId, sourceMode) { mutableIntStateOf(0) }
+    var findTotalMatches by remember(activeEntryId, sourceMode) { mutableIntStateOf(0) }
     val onFindResultState = rememberUpdatedState<(Int, Int) -> Unit> { ordinal, total ->
         findActiveOrdinal = ordinal
         findTotalMatches = total
     }
-
-    val sourceMode = if (mode == 1) "extracted" else "feed"
 
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
 
@@ -505,14 +485,8 @@ fun ArticleScreen(
         if (cached != null) detail = cached
     }
 
-    LaunchedEffect(detail?.feedId) {
-        detail?.feedId?.let { fid ->
-            rememberFeedDefault = store.getFeedViewMode(fid) != null
-        }
-    }
-
-    // Cancel running streams when switching article or mode
-    LaunchedEffect(activeEntryId, mode) {
+    // Cancel running streams when switching article or body source
+    LaunchedEffect(activeEntryId, sourceMode) {
         summaryRunToken += 1
         summaryJob?.cancel()
         summaryJob = null
@@ -560,15 +534,6 @@ fun ArticleScreen(
             .onSuccess { d ->
                 detail = d
                 loadingEntry = false
-                mode = resolveArticleModeOnLoaded(
-                    currentMode = mode,
-                    userChanged = modeUserChanged,
-                    resolvedMode = resolveInitialArticleMode(
-                        entry = d,
-                        feedFetchFulltext = feedFetchFulltext(d.feedId),
-                        feedDefaultMode = store.getFeedViewMode(d.feedId),
-                    ),
-                )
                 if (!d.read) {
                     store.setEntryState(d.id, read = true)
                 }
@@ -579,8 +544,8 @@ fun ArticleScreen(
             }
     }
 
-    // Hydrate AI cache for current article + mode, honoring lazy rule auto-triggers
-    LaunchedEffect(detail?.id, mode) {
+    // Hydrate AI cache for current article + body source, honoring lazy rule auto-triggers
+    LaunchedEffect(detail?.id, sourceMode) {
         val d = detail ?: return@LaunchedEffect
         store.getEntryAiCache(d.id, sourceMode)
             .onSuccess { cache ->
@@ -601,7 +566,7 @@ fun ArticleScreen(
     }
 
     // Auto-translate once blocks are ready if rule requested it
-    LaunchedEffect(translatableBlocks.size, detail?.id, mode) {
+    LaunchedEffect(translatableBlocks.size, detail?.id, sourceMode) {
         val d = detail ?: return@LaunchedEffect
         if (autoTrTriggered || translatableBlocks.isEmpty()) return@LaunchedEffect
         if (!d.skipAi && d.autoTranslate && translatedBlocks.isEmpty() && !translating) {
@@ -705,17 +670,14 @@ fun ArticleScreen(
             store.extractEntry(d.id)
                 .onSuccess { res ->
                     if (res.status == "ok") {
+                        // 正文源变为抽取正文后由渲染 effect 原地重载；这里不保存任何偏好。
                         lastLoadedKey = ""
-                        mode = 1
-                        if (rememberFeedDefault) {
-                            store.setFeedViewMode(d.feedId, 1)
-                        }
-                        toast.show("已更新全文")
+                        toast.show("已抓取原文")
                     } else {
-                        toast.show("抽取失败", subtitle = res.error)
+                        toast.show("抓取失败", subtitle = res.error)
                     }
                 }
-                .onFailure { toast.show("抽取失败", subtitle = it.message) }
+                .onFailure { toast.show("抓取失败", subtitle = it.message) }
             extracting = false
         }
     }
@@ -761,31 +723,12 @@ fun ArticleScreen(
         )
     }
 
-    LaunchedEffect(detail?.id, detail?.extractedHtml, mode, state.config.normalizedBase, webViewRef.value) {
+    LaunchedEffect(detail?.id, detail?.extractedHtml, detail?.feedHtml, sourceMode, state.config.normalizedBase, webViewRef.value) {
         val d = detail ?: return@LaunchedEffect
         val wv = webViewRef.value ?: return@LaunchedEffect
-        if (mode == 1 && d.extractedHtml.isNullOrBlank() && !extracting) {
-            extracting = true
-            store.extractEntry(d.id)
-                .onSuccess { res ->
-                    if (res.status != "ok" || res.extractedHtml.isNullOrBlank()) {
-                        toast.show("正文抽取失败", subtitle = res.error ?: "可上拉底部打开原文")
-                        mode = 0
-                    }
-                }
-                .onFailure { err ->
-                    toast.show("正文抽取失败", subtitle = err.message)
-                    mode = 0
-                }
-            extracting = false
-            return@LaunchedEffect
-        }
 
-        val renderKey = if (mode == 1) {
-            "ext:${d.id}:${d.extractedHtml.hashCode()}"
-        } else {
-            "feed:${d.id}:${d.feedHtml.hashCode()}"
-        }
+        val htmlBody = resolveArticleBody(d)
+        val renderKey = "$sourceMode:${d.id}:${htmlBody.hashCode()}"
         if (renderKey == lastLoadedKey) return@LaunchedEffect
         lastLoadedKey = renderKey
         hideChrome = false
@@ -793,13 +736,15 @@ fun ArticleScreen(
         atBottom = false
         wv.scrollTo(0, 0)
 
-        val htmlBody = if (mode == 1) d.extractedHtml.orEmpty() else d.feedHtml
         val doc = withContext(Dispatchers.Default) {
             ArticleHtmlBuilder.buildDocument(
                 entry = d,
                 bodyHtml = htmlBody,
                 serverBase = state.config.normalizedBase,
                 isDark = isDark,
+                showExtractWarn = sourceMode == "feed" &&
+                    d.extractionStatus == "failed" &&
+                    !d.extractionError.isNullOrBlank(),
                 topInsetDp = topContentInsetDp,
                 bottomInsetDp = bottomContentInsetDp,
                 statusFadeDp = statusFadeDp,
@@ -948,7 +893,7 @@ fun ArticleScreen(
                 ) {
                     MochiActivityIndicator(size = 24.dp, color = orange)
                     Text(
-                        text = if (extracting) "正在抽取全文…" else "加载中…",
+                        text = if (extracting) "正在抓取原文…" else "加载中…",
                         style = MochiTheme.textStyles.footnote,
                         color = cs.onSurfaceVariant,
                     )
@@ -1317,50 +1262,6 @@ fun ArticleScreen(
                             }
                         },
                     )
-                }
-
-                MochiListSection(header = "阅读模式") {
-                    MochiListRow(
-                        title = "记住此订阅源默认视图",
-                        subtitle = if (rememberFeedDefault) {
-                            "已记住，切换视图时自动保存"
-                        } else {
-                            "开启后，本订阅源下次按当前视图打开"
-                        },
-                        trailing = {
-                            MochiSwitch(
-                                checked = rememberFeedDefault,
-                                onCheckedChange = { next ->
-                                    rememberFeedDefault = next
-                                    detail?.let { d ->
-                                        store.setFeedViewMode(d.feedId, if (next) mode else null)
-                                    }
-                                    toast.show(
-                                        if (next) "已设为该订阅源默认视图" else "已取消该订阅源默认视图",
-                                    )
-                                },
-                            )
-                        },
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        MochiSegmentedControl(
-                            selectedIndex = mode.coerceIn(0, 1),
-                            onSelect = { idx ->
-                                modeUserChanged = true
-                                mode = idx
-                                if (rememberFeedDefault) {
-                                    detail?.let { store.setFeedViewMode(it.feedId, idx) }
-                                }
-                            },
-                            items = persistentListOf("Feed", "全文"),
-                            behavior = MochiSegmentedDefaults.behavior(height = 32.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
                 }
 
                 MochiListSection(header = "双语阅读") {

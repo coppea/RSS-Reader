@@ -15,10 +15,11 @@ import cn.coppea.rssreader.feature.rss.RuleDto
 import cn.coppea.rssreader.feature.rss.RuleRewriteDto
 import cn.coppea.rssreader.feature.rss.RuleHitDto
 import cn.coppea.rssreader.feature.rss.TimelineResponseDto
+import cn.coppea.rssreader.feature.rss.articleHasExtractedBody
 import cn.coppea.rssreader.feature.rss.canEditArticleFeed
 import cn.coppea.rssreader.feature.rss.formatFindMatchCounter
-import cn.coppea.rssreader.feature.rss.resolveInitialArticleMode
-import cn.coppea.rssreader.feature.rss.resolveArticleModeOnLoaded
+import cn.coppea.rssreader.feature.rss.resolveArticleBody
+import cn.coppea.rssreader.feature.rss.resolveArticleBodySource
 import cn.coppea.rssreader.feature.rss.resolveLoadMoreState
 import cn.coppea.rssreader.feature.rss.shouldRefreshCachedDetail
 import ui.feice.mochi.list.MochiLoadMoreState
@@ -200,8 +201,8 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("松开打开原文"))
         assertTrue(html.contains("pull-refresh-top"))
         assertTrue(html.contains("pull-refresh-ring"))
-        assertTrue(html.contains("下拉重新抽取全文"))
-        assertTrue(html.contains("松开重新抽取全文"))
+        assertTrue(html.contains("下拉抓取原文"))
+        assertTrue(html.contains("松开抓取原文"))
         assertTrue(html.contains("isNearTop"))
         assertTrue(!html.contains("内置浏览器"))
         assertTrue(html.contains("opacity: 0;"))
@@ -267,24 +268,73 @@ class RssModelsAndHtmlTest {
     }
 
     @Test
-    fun resolvesInitialArticleModeWithFeedDefaultPriority() {
+    fun resolvesSingleViewArticleBodyWithoutDefaultViewPreference() {
+        val feedHtml = "<p>摘要</p>"
         val extracted = EntryDetailDto(
             id = 787,
             feedId = 3,
             url = "https://www.bohaishibei.com/post/116007/",
-            extractedHtml = "<p>全文</p>",
+            feedHtml = feedHtml,
+            extractedHtml = "<p>正文</p>",
             extractionStatus = "ok",
         )
-        // Extracted entry on a normal feed defaults to Feed (0), NOT extracted (1)
-        assertEquals(0, resolveInitialArticleMode(extracted, feedFetchFulltext = false))
-        // When feed enables fetch_fulltext_on_ingest, default to extracted (1)
-        assertEquals(1, resolveInitialArticleMode(extracted, feedFetchFulltext = true))
-        // Per-feed default mode overrides feedFetchFulltext
-        assertEquals(1, resolveInitialArticleMode(extracted, feedFetchFulltext = false, feedDefaultMode = 1))
-        assertEquals(0, resolveInitialArticleMode(extracted, feedFetchFulltext = true, feedDefaultMode = 0))
-        // Legacy iframe default (2) is ignored and falls back to normal resolution
-        assertEquals(0, resolveInitialArticleMode(extracted, feedFetchFulltext = false, feedDefaultMode = 2))
-        assertEquals(1, resolveInitialArticleMode(extracted, feedFetchFulltext = true, feedDefaultMode = 2))
+        // 有抽取正文就用抽取正文
+        assertEquals("extracted", resolveArticleBodySource(extracted))
+        assertTrue(articleHasExtractedBody(extracted))
+        assertEquals("<p>正文</p>", resolveArticleBody(extracted))
+
+        // 没抽取过：显示 Feed 内容
+        val notExtracted = extracted.copy(extractedHtml = null, extractionStatus = "none")
+        assertEquals("feed", resolveArticleBodySource(notExtracted))
+        assertFalse(articleHasExtractedBody(notExtracted))
+        assertEquals(feedHtml, resolveArticleBody(notExtracted))
+
+        // 抽取失败且没有正文：显示 Feed 内容
+        val failed = extracted.copy(extractedHtml = "", extractionStatus = "failed")
+        assertEquals("feed", resolveArticleBodySource(failed))
+        assertEquals(feedHtml, resolveArticleBody(failed))
+
+        // 重抽失败但保留了旧正文：继续显示旧抽取正文，不因 status=failed 退回 Feed
+        val failedWithOldBody = extracted.copy(extractionStatus = "failed", extractionError = "HTTP 403")
+        assertEquals("extracted", resolveArticleBodySource(failedWithOldBody))
+        assertEquals("<p>正文</p>", resolveArticleBody(failedWithOldBody))
+
+        assertEquals("feed", resolveArticleBodySource(null))
+        assertEquals("", resolveArticleBody(null))
+    }
+
+    @Test
+    fun hidesExtractWarningWhenExtractedBodyIsShown() {
+        val failed = EntryDetailDto(
+            id = 9,
+            feedId = 2,
+            title = "重抽失败但保留旧正文",
+            feedHtml = "<p>摘要</p>",
+            extractedHtml = "<p>旧正文</p>",
+            extractionStatus = "failed",
+            extractionError = "HTTP 403",
+        )
+        // 只有回退显示 Feed 内容时才出现失败横幅
+        val fallbackHtml = ArticleHtmlBuilder.buildDocument(
+            entry = failed,
+            bodyHtml = failed.feedHtml,
+            serverBase = "https://rss.example.com",
+            isDark = false,
+            showExtractWarn = true,
+        )
+        assertTrue(fallbackHtml.contains("warn-note"))
+        assertTrue(fallbackHtml.contains("原文抓取失败"))
+        assertTrue(fallbackHtml.contains("warn-retry-btn"))
+
+        val extractedHtml = ArticleHtmlBuilder.buildDocument(
+            entry = failed,
+            bodyHtml = failed.extractedHtml.orEmpty(),
+            serverBase = "https://rss.example.com",
+            isDark = false,
+            showExtractWarn = false,
+        )
+        assertFalse(extractedHtml.contains("warn-note"))
+        assertFalse(extractedHtml.contains("warn-retry-btn"))
     }
 
     @Test
@@ -303,13 +353,6 @@ class RssModelsAndHtmlTest {
         assertEquals("3/5", formatFindMatchCounter(2, 5))
         assertEquals("1/5", formatFindMatchCounter(-2, 5))
         assertEquals("5/5", formatFindMatchCounter(9, 5))
-    }
-
-    @Test
-    fun resolveArticleModeOnLoadedKeepsManualChoice() {
-        assertEquals(1, resolveArticleModeOnLoaded(currentMode = 0, userChanged = false, resolvedMode = 1))
-        assertEquals(0, resolveArticleModeOnLoaded(currentMode = 0, userChanged = true, resolvedMode = 1))
-        assertEquals(1, resolveArticleModeOnLoaded(currentMode = 1, userChanged = true, resolvedMode = 0))
     }
 
     @Test

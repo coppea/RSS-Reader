@@ -563,22 +563,17 @@ object RssFormatters {
 }
 
 /**
- * Resolves the initial reader view mode (0 = Feed, 1 = Extracted fulltext):
- * 1. Per-feed default mode saved by the user (0 or 1)
- * 2. Feed configured with `fetch_fulltext_on_ingest` and extraction succeeded
- * 3. Default to Feed (0)
+ * Single-view reader: the extracted body wins whenever it exists (kept even if a later
+ * re-extract failed), otherwise the feed-provided content is shown.
  */
-fun resolveInitialArticleMode(
-    entry: EntryDetailDto,
-    feedFetchFulltext: Boolean,
-    feedDefaultMode: Int? = null,
-): Int {
-    if (feedDefaultMode != null && feedDefaultMode in 0..1) {
-        return feedDefaultMode
-    }
-    if (feedFetchFulltext && entry.extractionStatus == "ok" && !entry.extractedHtml.isNullOrBlank()) return 1
-    return 0
-}
+fun articleHasExtractedBody(entry: EntryDetailDto?): Boolean =
+    !entry?.extractedHtml.isNullOrBlank()
+
+fun resolveArticleBodySource(entry: EntryDetailDto?): String =
+    if (articleHasExtractedBody(entry)) "extracted" else "feed"
+
+fun resolveArticleBody(entry: EntryDetailDto?): String =
+    if (articleHasExtractedBody(entry)) entry?.extractedHtml.orEmpty() else entry?.feedHtml.orEmpty()
 
 fun canEditArticleFeed(feed: FeedDto?): Boolean = feed != null
 
@@ -588,13 +583,6 @@ fun formatFindMatchCounter(activeMatchOrdinal: Int, totalMatches: Int): String =
     } else {
         "${(activeMatchOrdinal + 1).coerceIn(1, totalMatches)}/$totalMatches"
     }
-
-/** Keeps a mode the user picked manually while the entry request was in flight. */
-fun resolveArticleModeOnLoaded(
-    currentMode: Int,
-    userChanged: Boolean,
-    resolvedMode: Int,
-): Int = if (userChanged) currentMode else resolvedMode
 
 /** Maps timeline/list loading flags to the shared MochiLoadMore state. */
 fun resolveLoadMoreState(

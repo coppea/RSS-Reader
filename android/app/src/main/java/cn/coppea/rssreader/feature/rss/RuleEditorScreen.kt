@@ -522,7 +522,8 @@ fun RuleEditorScreen(
                 trailing = { MochiSwitch(checked = actionStar, onCheckedChange = { actionStar = it }) },
             )
             MochiListRow(
-                title = "入库自动抓全文",
+                title = "自动抓取原文",
+                subtitle = "入库时自动抓取正文",
                 trailing = { MochiSwitch(checked = actionAutoExtract, onCheckedChange = { actionAutoExtract = it }) },
             )
             MochiListRow(

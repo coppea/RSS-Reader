@@ -206,7 +206,7 @@ fun FeedEditorSheet(
                 MochiListSection {
                     MochiListDisclosure(
                         title = "高级选项",
-                        subtitle = if (isNew) "代理、自动抓全文、文末清理" else "代理、自动抓全文、文末清理、定时更新",
+                        subtitle = if (isNew) "代理、抓取原文、文末清理" else "代理、抓取原文、文末清理、定时更新",
                         expanded = advancedExpanded,
                         onExpandedChange = { advancedExpanded = it },
                     ) {
@@ -221,7 +221,8 @@ fun FeedEditorSheet(
                             },
                         )
                         MochiListRow(
-                            title = "入库自动抓全文",
+                            title = "自动抓取原文",
+                            subtitle = "新文章入库时提前抓取正文，只对之后入库的文章生效",
                             trailing = {
                                 MochiSwitch(
                                     checked = fetchFulltext,

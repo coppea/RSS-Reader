@@ -71,6 +71,7 @@ object ArticleHtmlBuilder {
         bodyHtml: String,
         serverBase: String,
         isDark: Boolean,
+        showExtractWarn: Boolean = entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank(),
         fontSizeSp: Int = 16,
         lineHeight: Float = 1.75f,
         topInsetDp: Int = 112,
@@ -123,8 +124,8 @@ object ArticleHtmlBuilder {
                 "<div class=\"rule-hit-note\">命中规则：${escapeHtml(names)}</div>"
             }.orEmpty()
 
-        val extractWarnHtml = if (entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank()) {
-            "<div class=\"warn-note\"><span>全文抽取失败：${escapeHtml(entry.extractionError)}（已回退为 Feed 原文，可上拉底部打开原文）</span><button type=\"button\" class=\"warn-retry-btn\" id=\"warn-retry-btn\">重试抽取</button></div>"
+        val extractWarnHtml = if (showExtractWarn && entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank()) {
+            "<div class=\"warn-note\"><span>原文抓取失败：${escapeHtml(entry.extractionError)}（当前显示 Feed 内容，可上拉底部打开原文）</span><button type=\"button\" class=\"warn-retry-btn\" id=\"warn-retry-btn\">重试抓取</button></div>"
         } else {
             ""
         }
@@ -141,7 +142,7 @@ object ArticleHtmlBuilder {
       <path d="M4.5 8.5L8 12l3.5-3.5" />
     </svg>
   </span>
-  <span class="pull-open-label" id="pull-refresh-label">下拉重新抽取全文</span>
+  <span class="pull-open-label" id="pull-refresh-label">下拉抓取原文</span>
 </div>"""
         } else {
             ""
@@ -800,7 +801,7 @@ $pullRefreshTopHtml
 $ruleHitHtml
 $extractWarnHtml
 <section class="ai-summary-inline" id="ai-summary-inline" aria-label="AI 摘要"></section>
-<article class="article-body" id="content">${processedBody.ifBlank { "<p class=\"empty-hint\">当前内容为空，可切换「全文」或上拉底部打开原文。</p>" }}</article>
+<article class="article-body" id="content">${processedBody.ifBlank { "<p class=\"empty-hint\">当前内容为空，可在顶部下拉抓取原文，或上拉底部打开原文。</p>" }}</article>
 $pullOpenFooterHtml
 <script>
 (function() {
@@ -1426,7 +1427,7 @@ $pullOpenFooterHtml
       pullTop.style.transform = '';
     }
     if (pullTopRing) pullTopRing.style.strokeDashoffset = String(PULL_TOP_RING_C);
-    if (pullTopLabel) pullTopLabel.textContent = '下拉重新抽取全文';
+    if (pullTopLabel) pullTopLabel.textContent = '下拉抓取原文';
   }
   if (pullTop) {
     document.addEventListener('touchstart', function(ev) {
@@ -1464,14 +1465,14 @@ $pullOpenFooterHtml
         if (p >= 1 && !pullTopArmed) {
           pullTopArmed = true;
           pullTop.classList.add('is-armed');
-          if (pullTopLabel) pullTopLabel.textContent = '松开重新抽取全文';
+          if (pullTopLabel) pullTopLabel.textContent = '松开抓取原文';
           if (bridge && typeof bridge.onPullOpenHaptic === 'function') {
             try { bridge.onPullOpenHaptic(); } catch (e) {}
           }
         } else if (p < 1 && pullTopArmed) {
           pullTopArmed = false;
           pullTop.classList.remove('is-armed');
-          if (pullTopLabel) pullTopLabel.textContent = '下拉重新抽取全文';
+          if (pullTopLabel) pullTopLabel.textContent = '下拉抓取原文';
         }
       } else if (dy <= 8) {
         resetPullTop();
