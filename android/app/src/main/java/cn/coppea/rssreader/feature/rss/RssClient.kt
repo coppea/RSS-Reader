@@ -27,6 +27,7 @@ class HttpStatusException(val statusCode: Int, message: String) : RuntimeExcepti
 class RssClient(
     private val httpClient: OkHttpClient,
     private val streamHttpClient: OkHttpClient = httpClient,
+    private val refreshHttpClient: OkHttpClient = httpClient,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -125,10 +126,11 @@ class RssClient(
     suspend fun refreshFeed(base: String, token: String, feedId: Long): Result<RefreshFeedResultDto> =
         withContext(Dispatchers.IO) {
             runCatching {
-                executeJson(
+                executeJson<RefreshFeedResultDto>(
                     authRequest("$base/api/feeds/$feedId/refresh", token)
                         .post("{}".toRequestBody(jsonMediaType))
                         .build(),
+                    refreshHttpClient,
                 )
             }
         }
@@ -136,10 +138,11 @@ class RssClient(
     suspend fun refreshAllFeeds(base: String, token: String): Result<RefreshAllResponseDto> =
         withContext(Dispatchers.IO) {
             runCatching {
-                executeJson(
+                executeJson<RefreshAllResponseDto>(
                     authRequest("$base/api/feeds/refresh-all", token)
                         .post("{}".toRequestBody(jsonMediaType))
                         .build(),
+                    refreshHttpClient,
                 )
             }
         }
@@ -772,9 +775,9 @@ class RssClient(
         return apiMsg ?: fallback
     }
 
-    private suspend fun executeRaw(request: Request): String {
+    private suspend fun executeRaw(request: Request, client: OkHttpClient = httpClient): String {
         val parentJob = coroutineContext[Job]
-        val call = httpClient.newCall(request)
+        val call = client.newCall(request)
         val cancelHandle = parentJob?.invokeOnCompletion { if (it != null) call.cancel() }
         return try {
             val response = try {
@@ -794,8 +797,11 @@ class RssClient(
         }
     }
 
-    private suspend inline fun <reified T> executeJson(request: Request): T {
-        val raw = executeRaw(request)
+    private suspend inline fun <reified T> executeJson(
+        request: Request,
+        client: OkHttpClient = httpClient,
+    ): T {
+        val raw = executeRaw(request, client)
         return json.decodeFromString(raw)
     }
 }

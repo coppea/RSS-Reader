@@ -29,4 +29,8 @@ object HttpClientFactory {
         .readTimeout(90, TimeUnit.SECONDS)
         .callTimeout(180, TimeUnit.SECONDS)
         .build()
+
+    fun createRefreshClient(base: OkHttpClient): OkHttpClient = base.newBuilder()
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
 }

@@ -35,6 +35,7 @@ class AppContainer(context: Context) {
     val clipboardHelper: ClipboardHelper = ClipboardHelper(appContext)
     val httpClient: OkHttpClient = HttpClientFactory.createDefaultClient()
     val streamHttpClient: OkHttpClient = HttpClientFactory.createStreamClient(httpClient)
+    val refreshHttpClient: OkHttpClient = HttpClientFactory.createRefreshClient(httpClient)
     val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
         .okHttpClient { httpClient }
         .memoryCache {
@@ -54,7 +55,7 @@ class AppContainer(context: Context) {
     val rssStore: RssStore = RssStore(
         context = appContext,
         secretStore = secretStore,
-        api = RssClient(httpClient, streamHttpClient),
+        api = RssClient(httpClient, streamHttpClient, refreshHttpClient),
         storage = SqliteLocalRssStorage(appContext),
         onScheduleBackgroundSync = { intervalHours, wifiOnly ->
             SyncScheduler.schedule(appContext, intervalHours, wifiOnly)
