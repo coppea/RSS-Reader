@@ -3,6 +3,7 @@ import type { AppConfig } from '../config.js';
 import { syncEntryMediaMeta, type RssDatabase } from '../db.js';
 import { extractFullArticle } from '../extractor.js';
 import { getOrigin, reportHostNeedsProxy, rewriteHtmlImages } from '../img-proxy.js';
+import { applyRewrites, type StoredRuleActions } from '../rules.js';
 import type {
   BatchEntryStateInput,
   BatchEntryStateResponse,
@@ -15,6 +16,7 @@ import {
   loadEntryDetail,
   mapEntrySummary,
   parseCursor,
+  parseJsonSafe,
   sanitizeFtsQuery
 } from './shared.js';
 
@@ -162,7 +164,8 @@ export function registerEntryRoutes(app: Hono, db: RssDatabase, config: AppConfi
     const result = await extractFullArticle(db, config, id);
 
     const row = db.prepare(`
-      SELECT e.url, f.site_url AS feed_site_url, c.extracted_html, c.plain_text, c.extraction_status, c.extraction_error
+      SELECT e.url, e.rule_actions_json, f.site_url AS feed_site_url,
+             c.extracted_html, c.plain_text, c.extraction_status, c.extraction_error
       FROM entries e
       INNER JOIN feeds f ON f.id = e.feed_id
       LEFT JOIN contents c ON c.entry_id = e.id
@@ -171,12 +174,16 @@ export function registerEntryRoutes(app: Hono, db: RssDatabase, config: AppConfi
 
     if (!row) return c.json({ error: 'Entry not found' }, 404);
     const origin = getOrigin(String(row.url)) || getOrigin(String(row.feed_site_url || ''));
+    const actions = parseJsonSafe<StoredRuleActions>(row.rule_actions_json, {});
+    const rewrittenExtractedHtml = row.extracted_html
+      ? applyRewrites(String(row.extracted_html), actions.rewrites, 'html')
+      : null;
     return c.json({
       status: result.status,
       method: result.method,
       error: result.error ?? null,
-      extracted_html: row.extracted_html
-        ? rewriteHtmlImages(String(row.extracted_html), origin, db, config.hmacSecret)
+      extracted_html: rewrittenExtractedHtml
+        ? rewriteHtmlImages(rewrittenExtractedHtml, origin, db, config.hmacSecret)
         : null,
       plain_text: String(row.plain_text || '')
     });
