@@ -84,10 +84,11 @@ class SummaryMarkdownHtmlTest {
         assertTrue(js.contains("\"loading\":false"))
         assertTrue(js.contains("\"error\":null"))
         assertTrue(js.contains("\"model\":\"gpt-4o-mini\""))
-        // jsonString 会把 < > 转成 \u003C \u003E，运行时 JS 字符串仍是 HTML，但 </script> 无法逃出
+        // jsonString 会把生成的标签 < > 转成 \u003C \u003E，运行时的 JS 字符串仍是 HTML；
+        // 正文里的 </script> 先被 Markdown 转换器转义成 &lt;/script&gt;，两层都不会逃出 payload
         assertTrue(js.contains("\\u003Cstrong\\u003E重点\\u003C/strong\\u003E"))
+        assertTrue(js.contains("&lt;script&gt;alert(1)&lt;/script&gt;"))
         assertFalse(js.contains("</script>"))
-        assertTrue(js.contains("\\u003C/script\\u003E"))
 
         val errJs = ArticleHtmlBuilder.buildSummaryUpdateJs(
             expanded = false,
