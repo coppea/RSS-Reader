@@ -317,60 +317,6 @@ describe('M3 AI settings & SSE routes', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
-  it('summarizes the rewritten content and title from read-time rule rewrites', async () => {
-    const { app, db } = createTestHarness();
-    const entryId = seedEntry(db, {
-      title: '【推广】UniFi 安全更新',
-      html: '<p>正文第一段。</p><p>本文内容来自网络，版权归原作者所有。转载请注明出处。</p>',
-      text: '正文第一段。本文内容来自网络，版权归原作者所有。转载请注明出处。'
-    });
-    db.prepare('UPDATE entries SET rule_actions_json = ? WHERE id = ?').run(
-      JSON.stringify({
-        rewrites: [
-          { target: 'title', pattern: '【推广】', replacement: '', isRegex: false },
-          {
-            target: 'html',
-            pattern: '\\s*<p>[^<]*版权归原作者所有[^<]*</p>\\s*$',
-            replacement: '',
-            isRegex: true
-          }
-        ]
-      }),
-      entryId
-    );
-
-    await app.request('/api/ai/settings', {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify({
-        summaryBaseUrl: 'https://llm.example/v1',
-        summaryApiKey: 'sk-test-key',
-        summaryModels: 'working-model'
-      })
-    });
-
-    let sentBody = '';
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      sentBody = String(init?.body || '');
-      return makeSseResponse([
-        'data: {"choices":[{"delta":{"content":"摘要"}}]}\n\n',
-        'data: [DONE]\n\n'
-      ]);
-    });
-
-    const res = await app.request(`/api/entries/${entryId}/ai/summary`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ sourceMode: 'feed' })
-    });
-    expect(res.status).toBe(200);
-    await res.text();
-    expect(sentBody).toContain('正文第一段');
-    expect(sentBody).toContain('UniFi 安全更新');
-    expect(sentBody).not.toContain('【推广】');
-    expect(sentBody).not.toContain('版权归原作者所有');
-  });
-
   it('persists the summary background toggle (default off) and isolates cached summaries by background mode', async () => {
     const { app, db } = createTestHarness();
     const init = (await (await app.request('/api/ai/settings', { headers })).json()) as {

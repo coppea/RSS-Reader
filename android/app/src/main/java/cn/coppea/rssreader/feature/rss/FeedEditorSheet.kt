@@ -35,7 +35,6 @@ import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDisclosure
-import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 
@@ -71,9 +70,6 @@ fun FeedEditorSheet(
     var enabled by remember(editingFeed?.id, state.isVisible) {
         mutableStateOf(editingFeed?.enabled ?: true)
     }
-    var cleanupMode by remember(editingFeed?.id, state.isVisible) {
-        mutableStateOf(ContentCleanupModes.normalize(editingFeed?.contentCleanupMode))
-    }
     var saving by remember(state.isVisible) { mutableStateOf(false) }
     var errorText by remember(state.isVisible) { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -105,7 +101,6 @@ fun FeedEditorSheet(
                     groupName = groupInput.trim().ifEmpty { "默认" },
                     useProxy = useProxy,
                     fetchFulltext = fetchFulltext,
-                    contentCleanupMode = cleanupMode,
                 ).map { it.feed }
             } else {
                 store.updateFeed(
@@ -115,7 +110,6 @@ fun FeedEditorSheet(
                     enabled = enabled,
                     useProxy = useProxy,
                     fetchFulltext = fetchFulltext,
-                    contentCleanupMode = cleanupMode,
                 )
             }
             saving = false
@@ -228,14 +222,6 @@ fun FeedEditorSheet(
                                     checked = fetchFulltext,
                                     onCheckedChange = { fetchFulltext = it },
                                 )
-                            },
-                        )
-                        MochiListPickerRow(
-                            title = "文末声明清理",
-                            options = ContentCleanupModes.labels.toImmutableList(),
-                            selectedIndex = ContentCleanupModes.values.indexOf(cleanupMode).coerceAtLeast(0),
-                            onSelect = { idx ->
-                                cleanupMode = ContentCleanupModes.values.getOrElse(idx) { ContentCleanupModes.MARK }
                             },
                         )
                         if (!isNew) {

@@ -3,16 +3,13 @@ package cn.coppea.rssreader
 import cn.coppea.rssreader.feature.rss.AiEntryCacheResponseDto
 import cn.coppea.rssreader.feature.rss.AiSettingsPublicDto
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
-import cn.coppea.rssreader.feature.rss.ContentCleanupModes
 import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.EntryFilter
 import cn.coppea.rssreader.feature.rss.FeedDto
 import cn.coppea.rssreader.feature.rss.OpmlImportResultDto
 import cn.coppea.rssreader.feature.rss.RetentionStatusDto
 import cn.coppea.rssreader.feature.rss.RssFormatters
-import cn.coppea.rssreader.feature.rss.RuleActionsDto
 import cn.coppea.rssreader.feature.rss.RuleDto
-import cn.coppea.rssreader.feature.rss.RuleRewriteDto
 import cn.coppea.rssreader.feature.rss.RuleHitDto
 import cn.coppea.rssreader.feature.rss.TimelineResponseDto
 import cn.coppea.rssreader.feature.rss.articleHasExtractedBody
@@ -21,9 +18,7 @@ import cn.coppea.rssreader.feature.rss.formatFindMatchCounter
 import cn.coppea.rssreader.feature.rss.resolveArticleBody
 import cn.coppea.rssreader.feature.rss.resolveArticleBodySource
 import cn.coppea.rssreader.feature.rss.resolveLoadMoreState
-import cn.coppea.rssreader.feature.rss.shouldRefreshCachedDetail
 import ui.feice.mochi.list.MochiLoadMoreState
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,23 +69,11 @@ class RssModelsAndHtmlTest {
         assertEquals("译文", cache.translation?.blocks?.get("b0"))
 
         val rule = json.decodeFromString<RuleDto>(
-            """{"id":5,"name":"跳过AI","scope":"feed","feed_id":1,"enabled":true,"match":{"mode":"all","conditions":[{"field":"title","op":"contains","value":"广告"}]},"actions":{"hide":true,"skip_ai":true,"label":"水帖","rewrites":[{"target":"html","pattern":"版权归原作者所有","replacement":"","isRegex":true}]}}""",
+            """{"id":5,"name":"跳过AI","scope":"feed","feed_id":1,"enabled":true,"match":{"mode":"all","conditions":[{"field":"title","op":"contains","value":"广告"}]},"actions":{"hide":true,"skip_ai":true,"label":"水帖"}}""",
         )
         assertTrue(rule.actions.hide)
         assertTrue(rule.actions.skipAi)
         assertEquals("水帖", rule.actions.label)
-        assertEquals(1, rule.actions.rewrites.size)
-        assertEquals("html", rule.actions.rewrites.first().target)
-        assertTrue(rule.actions.rewrites.first().isRegex)
-
-        // Client must send rewrites with camelCase isRegex so the server can validate them
-        val encodedActions = json.encodeToString(
-            RuleActionsDto(rewrites = listOf(RuleRewriteDto(target = "title", pattern = "[广告]", replacement = "", isRegex = true))),
-        )
-        assertTrue(encodedActions.contains("\"rewrites\""))
-        assertTrue(encodedActions.contains("\"isRegex\":true"))
-        val actionsWithoutRewrites = json.decodeFromString<RuleActionsDto>("""{"hide":true}""")
-        assertTrue(actionsWithoutRewrites.rewrites.isEmpty())
 
         val ret = json.decodeFromString<RetentionStatusDto>("""{"retentionDays":90,"totalEntries":500,"starredEntries":12,"expirableEntries":30}""")
         assertEquals(90, ret.retentionDays)
@@ -103,28 +86,6 @@ class RssModelsAndHtmlTest {
             "https://weekly.tw93.fun/rss.xml",
             RssFormatters.extractFirstUrl("推荐这个订阅 https://weekly.tw93.fun/rss.xml。很好看"),
         )
-    }
-
-    @Test
-    fun parsesFeedCleanupModeAndRefreshesStaleDetailCache() {
-        val legacy = json.decodeFromString<FeedDto>("""{"id":1,"url":"https://a.example/rss","title":"旧源"}""")
-        assertEquals("mark", legacy.contentCleanupMode)
-
-        val pinned = json.decodeFromString<FeedDto>(
-            """{"id":2,"url":"https://b.example/rss","title":"新源","content_cleanup_mode":"remove"}""",
-        )
-        assertEquals("remove", pinned.contentCleanupMode)
-
-        assertEquals("off", ContentCleanupModes.normalize("off"))
-        assertEquals("mark", ContentCleanupModes.normalize("bogus"))
-        assertEquals("mark", ContentCleanupModes.normalize(null))
-        assertEquals("直接删除", ContentCleanupModes.label("remove"))
-        assertEquals("标记删除线", ContentCleanupModes.label(null))
-
-        // 缓存详情的 updated_at 落后于列表（规则回放/切档刷新）时才回源
-        assertTrue(shouldRefreshCachedDetail(cachedUpdatedAt = 100L, latestUpdatedAt = 200L))
-        assertEquals(false, shouldRefreshCachedDetail(cachedUpdatedAt = 200L, latestUpdatedAt = 200L))
-        assertEquals(false, shouldRefreshCachedDetail(cachedUpdatedAt = 300L, latestUpdatedAt = 0L))
     }
 
     @Test

@@ -27,9 +27,7 @@ import {
   toPublicAiSettings
 } from '../ai-settings.js';
 import type { AppConfig } from '../config.js';
-import { cleanArticleHtml, normalizeContentCleanupMode, DEFAULT_CONTENT_CLEANUP_MODE } from '../content-clean.js';
 import type { RssDatabase } from '../db.js';
-import { applyRewrites, type StoredRuleActions } from '../rules.js';
 import type {
   AiSummaryPayload,
   AiTranslationPayload,
@@ -79,14 +77,12 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
     const force = Boolean(body.force);
 
     const row = db.prepare(`
-      SELECT e.id, e.title, e.rule_actions_json,
+      SELECT e.id, e.title,
              COALESCE(c.feed_html, '') AS feed_html,
              c.extracted_html,
-             COALESCE(c.plain_text, '') AS plain_text,
-             f.content_cleanup_mode AS content_cleanup_mode
+             COALESCE(c.plain_text, '') AS plain_text
       FROM entries e
       LEFT JOIN contents c ON c.entry_id = e.id
-      LEFT JOIN feeds f ON f.id = e.feed_id
       WHERE e.id = ?
     `).get(id) as Record<string, unknown> | undefined;
 
@@ -94,27 +90,11 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
 
     const settings = loadEffectiveAiSettings(db, config);
     const lang = (body.lang || settings.targetLang || 'zh-CN').trim();
-    let storedActions: StoredRuleActions = {};
-    try {
-      storedActions = JSON.parse(String(row.rule_actions_json || '{}')) as StoredRuleActions;
-    } catch {
-      storedActions = {};
-    }
-    const rewrites = storedActions.rewrites;
-    const cleanupMode =
-      normalizeContentCleanupMode(row.content_cleanup_mode) ?? DEFAULT_CONTENT_CLEANUP_MODE;
-    const title = applyRewrites(String(row.title || ''), rewrites, 'title');
-    const feedHtml = cleanArticleHtml(
-      applyRewrites(String(row.feed_html || ''), rewrites, 'html'),
-      cleanupMode
-    );
-    const extractedHtml = row.extracted_html
-      ? cleanArticleHtml(applyRewrites(String(row.extracted_html), rewrites, 'html'), cleanupMode)
-      : null;
+    const title = String(row.title || '');
     const sourceText =
-      sourceMode === 'extracted' && extractedHtml
-        ? stripHtmlToText(extractedHtml) || String(row.plain_text || '')
-        : stripHtmlToText(feedHtml) || String(row.plain_text || '');
+      sourceMode === 'extracted' && row.extracted_html
+        ? stripHtmlToText(String(row.extracted_html)) || String(row.plain_text || '')
+        : stripHtmlToText(String(row.feed_html || '')) || String(row.plain_text || '');
 
     if (!sourceText.trim()) {
       return c.json({ error: '该文章暂无可供总结的正文内容，请先尝试「全文」抽取' }, 400);

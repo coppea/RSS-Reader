@@ -72,7 +72,6 @@ class RssClient(
         groupName: String = "",
         useProxy: Boolean = false,
         fetchFulltext: Boolean = false,
-        contentCleanupMode: String = ContentCleanupModes.MARK,
     ): Result<CreateFeedResponseDto> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = buildJsonObject {
@@ -81,7 +80,6 @@ class RssClient(
                 put("group_name", groupName.trim())
                 put("use_proxy", useProxy)
                 put("fetch_fulltext_on_ingest", fetchFulltext)
-                put("content_cleanup_mode", ContentCleanupModes.normalize(contentCleanupMode))
             }
             executeJson(
                 authRequest("$base/api/feeds", token)
@@ -100,7 +98,6 @@ class RssClient(
         enabled: Boolean? = null,
         useProxy: Boolean? = null,
         fetchFulltext: Boolean? = null,
-        contentCleanupMode: String? = null,
     ): Result<FeedDto> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = buildJsonObject {
@@ -109,9 +106,6 @@ class RssClient(
                 if (enabled != null) put("enabled", enabled)
                 if (useProxy != null) put("use_proxy", useProxy)
                 if (fetchFulltext != null) put("fetch_fulltext_on_ingest", fetchFulltext)
-                if (contentCleanupMode != null) {
-                    put("content_cleanup_mode", ContentCleanupModes.normalize(contentCleanupMode))
-                }
             }
             executeJson(
                 authRequest("$base/api/feeds/$feedId", token)
@@ -276,24 +270,6 @@ class RssClient(
                 val cleanLabel = a.label?.trim().orEmpty()
                 if (cleanLabel.isNotEmpty()) {
                     put("label", cleanLabel)
-                }
-                val cleanRewrites = a.rewrites.filter { it.pattern.isNotEmpty() }
-                if (cleanRewrites.isNotEmpty()) {
-                    put(
-                        "rewrites",
-                        buildJsonArray {
-                            cleanRewrites.forEach { rw ->
-                                add(
-                                    buildJsonObject {
-                                        put("target", rw.target)
-                                        put("pattern", rw.pattern)
-                                        put("replacement", rw.replacement)
-                                        put("isRegex", rw.isRegex)
-                                    },
-                                )
-                            }
-                        },
-                    )
                 }
             },
         )

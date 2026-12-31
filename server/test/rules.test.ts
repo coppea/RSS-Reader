@@ -6,7 +6,6 @@ import { initSchema, openDatabase } from '../src/db.js';
 import { FeedScheduler } from '../src/scheduler.js';
 import { createApp } from '../src/app.js';
 import {
-  applyRewrites,
   evaluateEntry,
   replayAllEntries,
   validateRuleDefinition,
@@ -83,94 +82,19 @@ describe('pure rule engine', () => {
         id: 1,
         name: '折叠',
         priority: 10,
-        actions: {
-          collapse: true,
-          auto_extract: true,
-          rewrites: [{ target: 'title', pattern: '【广告】', replacement: '' }]
-        }
+        actions: { collapse: true, auto_extract: true }
       }),
       makeRule({
         id: 2,
         name: '隐藏',
         priority: 20,
-        actions: {
-          hide: true,
-          auto_summary: true,
-          rewrites: [{ target: 'html', pattern: '广告', replacement: '', isRegex: true }]
-        }
+        actions: { hide: true, auto_summary: true }
       })
     ];
     const res = evaluateEntry(sampleEntry, rules);
     expect(res.ruleState).toBe('hidden');
     expect(res.actions.auto_extract).toBe(true);
     expect(res.actions.auto_summary).toBe(true);
-    expect(res.hits[0].summary).toContain('改写×1');
-    expect(res.actions.rewrites).toHaveLength(2);
-    expect(applyRewrites('【广告】双十一京东满减攻略', res.actions.rewrites, 'title')).toBe(
-      '双十一京东满减攻略'
-    );
-    expect(applyRewrites('<p>广告文本</p>', res.actions.rewrites, 'html')).toBe('<p>文本</p>');
-  });
-
-  it('applies rewrite targets independently and cleans trailing boilerplate', () => {
-    const rewrites = [
-      { target: 'html' as const, pattern: '\\s*<p[^>]*>[^<]*版权归原作者所有[^<]*</p>\\s*$', replacement: '', isRegex: true },
-      { target: 'title' as const, pattern: '[广告]', replacement: '', isRegex: false }
-    ];
-    const html = '<p>真正的正文</p>\n<p class="post-notice">本文内容来自网络，版权归原作者所有。转载请注明出处</p>';
-    expect(applyRewrites(html, rewrites, 'html')).toBe('<p>真正的正文</p>');
-    // A title rule must not leak into html and vice versa
-    expect(applyRewrites('[广告]标题', rewrites, 'title')).toBe('标题');
-    expect(applyRewrites('<p>原文尾巴</p><p>本文内容来自网络，版权归原作者所有。</p>', [
-      { target: 'html', pattern: '版权归原作者所有', replacement: 'X' }
-    ], 'html')).toBe('<p>原文尾巴</p><p>本文内容来自网络，X。</p>');
-  });
-
-  it('validates rewrite definitions and allows longer regex patterns for rewrites', () => {
-    const okMatch = { mode: 'all' as const, conditions: [] };
-    expect(
-      validateRuleDefinition('global', okMatch, {
-        rewrites: [{ target: 'html', pattern: 'x', replacement: '', isRegex: false }]
-      }).ok
-    ).toBe(true);
-    expect(
-      validateRuleDefinition('global', okMatch, {
-        rewrites: [{ target: 'body' as never, pattern: 'x', replacement: '' }]
-      }).ok
-    ).toBe(false);
-    expect(
-      validateRuleDefinition('global', okMatch, {
-        rewrites: [{ target: 'html', pattern: '', replacement: '' }]
-      }).ok
-    ).toBe(false);
-    expect(
-      validateRuleDefinition('global', okMatch, {
-        rewrites: [{ target: 'html', pattern: '(a+)+$', replacement: '', isRegex: true }]
-      }).ok
-    ).toBe(false);
-    // 300-char regex exceeds the 200 condition limit but is allowed for rewrites (500)
-    const longPattern = '版权归原作者所有' + '.'.repeat(290);
-    expect(longPattern.length).toBeGreaterThan(200);
-    expect(longPattern.length).toBeLessThanOrEqual(500);
-    expect(
-      validateRuleDefinition('global', okMatch, {
-        rewrites: [{ target: 'html', pattern: longPattern, replacement: '', isRegex: true }]
-      }).ok
-    ).toBe(true);
-    // Over 500 still rejected
-    expect(
-      validateRuleDefinition('global', okMatch, {
-        rewrites: [{ target: 'html', pattern: 'x'.repeat(501), replacement: '', isRegex: true }]
-      }).ok
-    ).toBe(false);
-    // Condition regex limit stays at 200
-    expect(
-      validateRuleDefinition(
-        'global',
-        { mode: 'all', conditions: [{ field: 'title', op: 'regex', value: 'x'.repeat(201) }] },
-        {}
-      ).ok
-    ).toBe(false);
   });
 
   it('rejects ReDoS / invalid regex patterns during validation', () => {
@@ -325,76 +249,5 @@ describe('rules DB migration & API integration', () => {
     expect(replay2.processed).toBe(1);
     const afterUpdated = (db.prepare('SELECT updated_at FROM entries WHERE id = ?').get(e1) as { updated_at: number }).updated_at;
     expect(afterUpdated).toBe(beforeUpdated);
-  });
-
-  it('applies read-time rewrites to title and html without mutating stored content', async () => {
-    const config = loadConfig({ dbPath: ':memory:', appToken: 'tok', hmacSecret: 'sec' });
-    const db = openDatabase(':memory:');
-    const app = createApp(db, config, new FeedScheduler(db, config));
-    const headers = { Authorization: 'Bearer tok', 'Content-Type': 'application/json' };
-    const now = Date.now();
-
-    const f1 = Number(
-      db.prepare("INSERT INTO feeds (url, site_url, title, group_name, content_cleanup_mode, next_fetch_at, created_at) VALUES ('https://www.bohaishibei.com/feed', 'https://www.bohaishibei.com/', '博海拾贝', '默认', 'off', 0, ?)").run(now).lastInsertRowid
-    );
-    const rawHtml = '<p>真正的正文。</p><p>本文内容来自网络，版权归原作者所有。转载请注明出处：<a href="https://www.bohaishibei.com/post/1/">https://www.bohaishibei.com/post/1/</a></p>';
-    const e1 = Number(
-      db.prepare("INSERT INTO entries (feed_id, guid, url, title, snippet, published_at, fetched_at, updated_at, content_hash) VALUES (?, 'g1', 'https://www.bohaishibei.com/post/1/', '【推广】测试文章', '正文', ?, ?, ?, 'h1')").run(f1, now, now, now).lastInsertRowid
-    );
-    db.prepare("INSERT INTO contents (entry_id, feed_html, plain_text, updated_at) VALUES (?, ?, '真正的正文。本文内容来自网络，版权归原作者所有。', ?)").run(e1, rawHtml, now);
-
-    const createRes = await (await app.request('/api/rules', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        name: '清理版权尾注',
-        scope: 'global',
-        match: { mode: 'any', conditions: [] },
-        actions: {
-          rewrites: [
-            { target: 'title', pattern: '【推广】', replacement: '', isRegex: false },
-            {
-              target: 'html',
-              pattern: '\\s*<p>[^<]*版权归原作者所有[\\s\\S]*?</p>\\s*$',
-              replacement: '',
-              isRegex: true
-            }
-          ]
-        },
-        replayAfter: true
-      })
-    })).json() as { rule: Rule };
-    expect(createRes.rule.actions.rewrites).toHaveLength(2);
-
-    const detail = await (await app.request(`/api/entries/${e1}`, { headers })).json() as {
-      title: string;
-      feed_html: string;
-    };
-    expect(detail.title).toBe('测试文章');
-    expect(detail.feed_html).toBe('<p>真正的正文。</p>');
-
-    const tl = await (await app.request('/api/timeline?filter=all', { headers })).json() as {
-      items: Array<{ title: string }>;
-    };
-    expect(tl.items[0].title).toBe('测试文章');
-
-    // Stored content stays raw: rewrites are applied at read time only
-    const stored = db.prepare('SELECT feed_html FROM contents WHERE entry_id = ?').get(e1) as { feed_html: string };
-    expect(stored.feed_html).toBe(rawHtml);
-    const storedEntry = db.prepare('SELECT title FROM entries WHERE id = ?').get(e1) as { title: string };
-    expect(storedEntry.title).toBe('【推广】测试文章');
-
-    // Re-running replay keeps the merged rewrites available
-    const replay = replayAllEntries(db);
-    expect(replay.processed).toBe(1);
-
-    // Deleting the rule restores the original display (fully reversible)
-    await app.request(`/api/rules/${createRes.rule.id}?replay=1`, { method: 'DELETE', headers });
-    const restored = await (await app.request(`/api/entries/${e1}`, { headers })).json() as {
-      title: string;
-      feed_html: string;
-    };
-    expect(restored.title).toBe('【推广】测试文章');
-    expect(restored.feed_html).toBe(rawHtml);
   });
 });

@@ -1,5 +1,3 @@
-export type ContentCleanupMode = 'off' | 'mark' | 'remove';
-
 export interface Feed {
   id: number;
   url: string;
@@ -11,7 +9,6 @@ export interface Feed {
   poll_interval_sec: number;
   fetch_fulltext_on_ingest: boolean;
   use_proxy: boolean;
-  content_cleanup_mode: ContentCleanupMode;
   etag: string | null;
   last_modified: string | null;
   last_fetched_at: number | null;
@@ -30,7 +27,6 @@ export interface CreateFeedInput {
   poll_interval_sec?: number;
   fetch_fulltext_on_ingest?: boolean;
   use_proxy?: boolean;
-  content_cleanup_mode?: ContentCleanupMode;
 }
 
 export interface UpdateFeedInput {
@@ -40,7 +36,6 @@ export interface UpdateFeedInput {
   poll_interval_sec?: number;
   fetch_fulltext_on_ingest?: boolean;
   use_proxy?: boolean;
-  content_cleanup_mode?: ContentCleanupMode;
 }
 
 export type EntryFilter = 'all' | 'unread' | 'starred' | 'hidden';
@@ -61,13 +56,6 @@ export interface RuleMatch {
   conditions: RuleCondition[];
 }
 
-export interface RuleRewrite {
-  target: 'title' | 'html';
-  pattern: string;
-  replacement: string;
-  isRegex?: boolean;
-}
-
 export interface RuleActions {
   hide?: boolean;
   collapse?: boolean;
@@ -78,7 +66,6 @@ export interface RuleActions {
   skip_ai?: boolean;
   auto_summary?: boolean;
   auto_translate?: boolean;
-  rewrites?: RuleRewrite[];
 }
 
 export interface RuleHit {

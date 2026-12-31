@@ -8,7 +8,6 @@ import type {
   RuleOperator,
   RulePreviewResult,
   RuleReplayResult,
-  RuleRewrite,
   RuleScope
 } from './types.js';
 import type { RssDatabase } from './db.js';
@@ -17,7 +16,6 @@ const VALID_SCOPES = new Set<RuleScope>(['global', 'group', 'feed']);
 const VALID_FIELDS = new Set<RuleField>(['title', 'plain_text', 'author', 'url', 'domain', 'feed_title']);
 const VALID_OPS = new Set<RuleOperator>(['contains', 'not_contains', 'equals', 'regex']);
 const MAX_REGEX_LEN = 200;
-const MAX_REWRITE_REGEX_LEN = 500;
 const MAX_TEXT_TEST_LEN = 20_000;
 
 export interface EvaluableEntry {
@@ -37,7 +35,6 @@ export interface StoredRuleActions {
   skip_ai?: boolean;
   auto_summary?: boolean;
   auto_translate?: boolean;
-  rewrites?: RuleRewrite[];
 }
 
 export interface EvaluationResult {
@@ -47,9 +44,9 @@ export interface EvaluationResult {
   actions: StoredRuleActions;
 }
 
-export function isUnsafeRegex(pattern: string, maxLen = MAX_REGEX_LEN): string | null {
+export function isUnsafeRegex(pattern: string): string | null {
   if (!pattern) return '正则表达式不能为空';
-  if (pattern.length > maxLen) return `正则表达式长度不能超过 ${maxLen} 字符`;
+  if (pattern.length > MAX_REGEX_LEN) return `正则表达式长度不能超过 ${MAX_REGEX_LEN} 字符`;
   // Reject classic catastrophic backtracking patterns like (a+)+, (.+)*, (\w+)+, (a|aa)+
   if (/\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*?{]/.test(pattern)) {
     return '正则表达式包含嵌套量词，存在回溯超时风险';
@@ -68,7 +65,7 @@ export function isUnsafeRegex(pattern: string, maxLen = MAX_REGEX_LEN): string |
 export function validateRuleDefinition(
   scope: RuleScope,
   match: RuleMatch,
-  actions: RuleActions
+  _actions: RuleActions
 ): { ok: true } | { ok: false; error: string } {
   if (!VALID_SCOPES.has(scope)) {
     return { ok: false, error: `无效的作用域：${scope}` };
@@ -89,26 +86,6 @@ export function validateRuleDefinition(
     if (cond.op === 'regex') {
       const err = isUnsafeRegex(cond.value);
       if (err) return { ok: false, error: err };
-    }
-  }
-  if (actions?.rewrites) {
-    if (!Array.isArray(actions.rewrites)) {
-      return { ok: false, error: '无效的改写规则列表' };
-    }
-    for (const rw of actions.rewrites) {
-      if (!rw || (rw.target !== 'title' && rw.target !== 'html')) {
-        return { ok: false, error: '改写目标只能是 title 或 html' };
-      }
-      if (typeof rw.pattern !== 'string' || !rw.pattern) {
-        return { ok: false, error: '改写匹配内容不能为空' };
-      }
-      if (rw.replacement != null && typeof rw.replacement !== 'string') {
-        return { ok: false, error: '改写替换内容必须是文本' };
-      }
-      if (rw.isRegex) {
-        const err = isUnsafeRegex(rw.pattern, MAX_REWRITE_REGEX_LEN);
-        if (err) return { ok: false, error: `改写${err}` };
-      }
     }
   }
   return { ok: true };
@@ -182,32 +159,7 @@ function summarizeRuleActions(actions: RuleActions): string[] {
   if (actions.skip_ai) parts.push('跳过AI');
   if (actions.auto_summary) parts.push('自动摘要');
   if (actions.auto_translate) parts.push('自动翻译');
-  if (actions.rewrites && actions.rewrites.length > 0) parts.push(`改写×${actions.rewrites.length}`);
   return parts;
-}
-
-export function applyRewrites(
-  text: string,
-  rewrites: RuleRewrite[] | undefined,
-  target: 'title' | 'html'
-): string {
-  if (!text || !rewrites || rewrites.length === 0) return text;
-  let out = text;
-  for (const rw of rewrites) {
-    if (!rw || rw.target !== target || !rw.pattern) continue;
-    const replacement = rw.replacement ?? '';
-    try {
-      if (rw.isRegex) {
-        const re = new RegExp(rw.pattern, 'gi');
-        out = out.replace(re, replacement);
-      } else {
-        out = out.split(rw.pattern).join(replacement);
-      }
-    } catch {
-      // Preserve current text if a rewrite pattern fails at runtime
-    }
-  }
-  return out;
 }
 
 export function evaluateEntry(entry: EvaluableEntry, rules: Rule[]): EvaluationResult {
@@ -220,7 +172,6 @@ export function evaluateEntry(entry: EvaluableEntry, rules: Rule[]): EvaluationR
   const labelSet = new Set<string>();
   const hits: RuleHit[] = [];
   const merged: StoredRuleActions = {};
-  const rewrites: RuleRewrite[] = [];
 
   for (const rule of ordered) {
     if (!ruleMatchesScope(entry, rule)) continue;
@@ -246,21 +197,12 @@ export function evaluateEntry(entry: EvaluableEntry, rules: Rule[]): EvaluationR
     if (a.label && a.label.trim()) {
       labelSet.add(a.label.trim());
     }
-    if (Array.isArray(a.rewrites) && a.rewrites.length > 0) {
-      for (const rw of a.rewrites) {
-        if (rw && rw.pattern) rewrites.push(rw);
-      }
-    }
 
     hits.push({
       ruleId: rule.id,
       ruleName: rule.name,
       summary: summarizeRuleActions(a)
     });
-  }
-
-  if (rewrites.length > 0) {
-    merged.rewrites = rewrites;
   }
 
   return {
@@ -424,7 +366,6 @@ function evaluateEntryCompiled(entry: EvaluableEntry, compiled: CompiledRule[]):
   const labelSet = new Set<string>();
   const hits: RuleHit[] = [];
   const merged: StoredRuleActions = {};
-  const rewrites: RuleRewrite[] = [];
 
   for (const cr of compiled) {
     const rule = cr.rule;
@@ -451,21 +392,12 @@ function evaluateEntryCompiled(entry: EvaluableEntry, compiled: CompiledRule[]):
     if (a.label && a.label.trim()) {
       labelSet.add(a.label.trim());
     }
-    if (Array.isArray(a.rewrites) && a.rewrites.length > 0) {
-      for (const rw of a.rewrites) {
-        if (rw && rw.pattern) rewrites.push(rw);
-      }
-    }
 
     hits.push({
       ruleId: rule.id,
       ruleName: rule.name,
       summary: cr.summary
     });
-  }
-
-  if (rewrites.length > 0) {
-    merged.rewrites = rewrites;
   }
 
   return {

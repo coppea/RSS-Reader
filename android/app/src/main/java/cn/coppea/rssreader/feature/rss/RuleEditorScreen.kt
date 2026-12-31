@@ -49,9 +49,6 @@ private val RULE_FIELD_LABELS = persistentListOf("标题", "正文", "作者", "
 private val RULE_OPS = listOf("contains", "not_contains", "equals", "regex")
 private val RULE_OP_LABELS = persistentListOf("包含", "不包含", "等于", "正则")
 
-private val RULE_REWRITE_TARGETS = listOf("title", "html")
-private val RULE_REWRITE_TARGET_LABELS = persistentListOf("标题", "正文 HTML")
-
 internal fun ruleFieldLabel(field: String): String =
     RULE_FIELD_LABELS.getOrElse(RULE_FIELDS.indexOf(field)) { field }
 
@@ -77,7 +74,6 @@ private data class RuleEditorSnapshot(
     val autoSummary: Boolean,
     val autoTranslate: Boolean,
     val label: String,
-    val rewrites: List<RuleRewriteDto>,
     val replayAfter: Boolean,
 )
 
@@ -138,7 +134,6 @@ fun RuleEditorScreen(
     var actionAutoSummary by remember(ruleId) { mutableStateOf(initialRule?.actions?.autoSummary ?: false) }
     var actionAutoTranslate by remember(ruleId) { mutableStateOf(initialRule?.actions?.autoTranslate ?: false) }
     var actionLabel by remember(ruleId) { mutableStateOf(initialRule?.actions?.label.orEmpty()) }
-    var rewrites by remember(ruleId) { mutableStateOf(initialRule?.actions?.rewrites.orEmpty()) }
 
     var replayAfter by remember(ruleId) { mutableStateOf(true) }
 
@@ -169,7 +164,6 @@ fun RuleEditorScreen(
         actionAutoSummary = a.autoSummary
         actionAutoTranslate = a.autoTranslate
         actionLabel = a.label.orEmpty()
-        rewrites = a.rewrites
     }
 
     fun currentSnapshot(): RuleEditorSnapshot = RuleEditorSnapshot(
@@ -190,7 +184,6 @@ fun RuleEditorScreen(
         autoSummary = actionAutoSummary,
         autoTranslate = actionAutoTranslate,
         label = actionLabel.trim(),
-        rewrites = rewrites,
         replayAfter = replayAfter,
     )
     // 打开页面时的初始快照；编辑已有规则但本地还没有数据时为 null，等 loadRules 成功后补上
@@ -257,7 +250,6 @@ fun RuleEditorScreen(
             skipAi = actionSkipAi,
             autoSummary = actionAutoSummary,
             autoTranslate = actionAutoTranslate,
-            rewrites = rewrites.filter { it.pattern.isNotEmpty() },
         ),
         replayAfter = replayAfter,
     )
@@ -545,79 +537,6 @@ fun RuleEditorScreen(
                 onValueChange = { actionLabel = it },
                 placeholder = "可选，如：推广 / 必读",
             )
-        }
-
-        MochiListSection(
-            header = "内容改写（可选）",
-            footer = "改写只改变阅读、摘要与翻译看到的文本，不会破坏服务端原文库。",
-        ) {
-            MochiListButton(
-                text = "添加改写规则",
-                onClick = {
-                    rewrites = rewrites + RuleRewriteDto(
-                        target = "html",
-                        pattern = "",
-                        replacement = "",
-                        isRegex = false,
-                    )
-                },
-            )
-        }
-
-        rewrites.forEachIndexed { idx, rw ->
-            MochiListSection(header = "改写 ${idx + 1}") {
-                MochiListPickerRow(
-                    title = "改写目标",
-                    options = RULE_REWRITE_TARGET_LABELS,
-                    selectedIndex = RULE_REWRITE_TARGETS.indexOf(rw.target).coerceAtLeast(0),
-                    onSelect = { tIdx ->
-                        val nextTarget = RULE_REWRITE_TARGETS.getOrElse(tIdx) { "html" }
-                        rewrites = rewrites.mapIndexed { i, item ->
-                            if (i == idx) item.copy(target = nextTarget) else item
-                        }
-                    },
-                )
-                MochiListTextFieldRow(
-                    label = "查找",
-                    value = rw.pattern,
-                    onValueChange = { nextPat ->
-                        rewrites = rewrites.mapIndexed { i, item ->
-                            if (i == idx) item.copy(pattern = nextPat) else item
-                        }
-                    },
-                    placeholder = if (rw.isRegex) "正则表达式" else "要查找的内容",
-                )
-                MochiListTextFieldRow(
-                    label = "替换为",
-                    value = rw.replacement,
-                    onValueChange = { nextRep ->
-                        rewrites = rewrites.mapIndexed { i, item ->
-                            if (i == idx) item.copy(replacement = nextRep) else item
-                        }
-                    },
-                    placeholder = "留空表示删除匹配内容",
-                )
-                MochiListRow(
-                    title = "使用正则",
-                    trailing = {
-                        MochiSwitch(
-                            checked = rw.isRegex,
-                            onCheckedChange = { checked ->
-                                rewrites = rewrites.mapIndexed { i, item ->
-                                    if (i == idx) item.copy(isRegex = checked) else item
-                                }
-                            },
-                        )
-                    },
-                )
-                MochiListButton(
-                    text = "删除此改写",
-                    destructive = true,
-                    onClick = {
-                        rewrites = rewrites.filterIndexed { i, _ -> i != idx }
-                    },
-                )
-            }
         }
 
         MochiListSection(header = "应用与预览") {
