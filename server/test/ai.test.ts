@@ -13,6 +13,7 @@ import {
   resetChatDialectCache,
   stripThinkTags,
   SUMMARY_MAX_TOKENS,
+  summaryPromptVersionFor,
   ThinkStreamFilter
 } from '../src/ai.js';
 
@@ -126,24 +127,39 @@ describe('M3 AI helpers', () => {
     expect(isAlreadyTargetLang('你好世界这是中文内容', 'en')).toBe(false);
   });
 
-  it('builds a concise paragraph summary prompt with hard length limits', () => {
-    const messages = buildSummaryMessages('标题', '正文内容', 'zh-CN');
-    expect(messages).toHaveLength(2);
-    expect(messages[0].role).toBe('system');
-    expect(messages[0].content).toContain('不编造原文没有的事实');
-    const user = messages[1].content;
-    expect(user).toContain('简体中文');
-    expect(user).toContain('2–4 句');
-    expect(user).toContain('120 字');
-    expect(user).toContain('不要关键词');
-    expect(user).not.toContain('核心要点');
-    expect(user).not.toContain('一句话结论');
-    expect(user).not.toContain('补充要求');
+  it('scales summary length with source size and always asks for an author stance line', () => {
+    const shortPrompt = buildSummaryMessages('标题', '短讯正文。', 'zh-CN', '', false);
+    expect(shortPrompt).toHaveLength(2);
+    expect(shortPrompt[0].role).toBe('system');
+    expect(shortPrompt[0].content).toContain('不编造原文没有的事实');
+    expect(shortPrompt[0].content).not.toContain('背景补充');
+    const shortUser = shortPrompt[1].content;
+    expect(shortUser).toContain('简体中文');
+    expect(shortUser).toContain('全文 1 句，总字数不超过 40 字');
+    expect(shortUser).toContain('作者立场：');
+    expect(shortUser).not.toContain('背景补充');
+    expect(shortUser).not.toContain('核心要点');
+    expect(shortUser).not.toContain('一句话结论');
+    expect(shortUser).not.toContain('补充要求');
+
+    const mediumUser = buildSummaryMessages('T', '中'.repeat(1500), 'zh-CN')[1].content;
+    expect(mediumUser).toContain('全文 2–3 句，总字数约 90–150 字');
+
+    const longUser = buildSummaryMessages('T', '长'.repeat(9000), 'en')[1].content;
+    expect(longUser).toContain('English');
+    expect(longUser).toContain('全文 4–5 句，总词数约 120–170 词');
 
     const withExtra = buildSummaryMessages('T', 'Body', 'en', '  focus on pricing  ');
-    expect(withExtra[1].content).toContain('English');
     expect(withExtra[1].content).toContain('补充要求（与上述规则冲突时以此为准）：focus on pricing');
-    expect(SUMMARY_MAX_TOKENS).toBe(400);
+
+    const withBg = buildSummaryMessages('T', 'Body', 'zh-CN', '', true);
+    expect(withBg[0].content).toContain('背景补充');
+    expect(withBg[1].content).toContain('背景补充（模型知识）：');
+    expect(withBg[1].content).toContain('6. 原文没有的信息不要写');
+
+    expect(summaryPromptVersionFor(true)).toBe('v3+bg');
+    expect(summaryPromptVersionFor(false)).toBe('v3');
+    expect(SUMMARY_MAX_TOKENS).toBe(800);
   });
 
   it('groups translation blocks and parses numbered batch output with strict fallback', () => {
@@ -266,7 +282,7 @@ describe('M3 AI settings & SSE routes', () => {
     expect(deltas).toBe('**一句话结论**：单容器轻量 RSS 阅读器。');
     expect(deltas).not.toContain('思考');
     const workingBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body || '{}')) as { max_tokens?: number };
-    expect(workingBody.max_tokens).toBe(400);
+    expect(workingBody.max_tokens).toBe(SUMMARY_MAX_TOKENS);
 
     const done1 = events1.find((e) => e.event === 'done')?.data as {
       markdown: string;
@@ -299,6 +315,68 @@ describe('M3 AI settings & SSE routes', () => {
     const done3 = events3.find((e) => e.event === 'done')?.data as { cached: boolean };
     expect(done3.cached).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('persists the summary background toggle (default off) and isolates cached summaries by background mode', async () => {
+    const { app, db } = createTestHarness();
+    const init = (await (await app.request('/api/ai/settings', { headers })).json()) as {
+      summaryBackground: boolean;
+    };
+    expect(init.summaryBackground).toBe(false);
+
+    const entryId = seedEntry(db, {
+      title: 'Background Test',
+      html: '<p>Some article body text for the background toggle.</p>',
+      text: 'Some article body text for the background toggle.'
+    });
+    const enabled = (await (
+      await app.request('/api/ai/settings', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          summaryBaseUrl: 'https://bg.example/v1',
+          summaryApiKey: 'sk-test-key',
+          summaryModels: 'model-bg',
+          summaryBackground: true
+        })
+      })
+    ).json()) as { summaryBackground: boolean };
+    expect(enabled.summaryBackground).toBe(true);
+
+    const prompts: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body || '{}')) as { messages?: Array<{ content: string }> };
+      prompts.push(body.messages?.map((m) => m.content).join('\n') || '');
+      return makeSseResponse([
+        'data: {"choices":[{"delta":{"content":"摘要。\\n作者立场：作者认为很重要。\\n背景补充（模型知识）：这是一些背景。"}}]}\n\n',
+        'data: [DONE]\n\n'
+      ]);
+    });
+
+    const r = await app.request(`/api/entries/${entryId}/ai/summary`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sourceMode: 'feed' })
+    });
+    expect(r.status).toBe(200);
+    await r.text();
+    expect(prompts[0]).toContain('背景补充（模型知识）：');
+    expect(prompts[0]).toContain('作者立场：');
+
+    const cacheOn = (await (
+      await app.request(`/api/entries/${entryId}/ai/cache?sourceMode=feed`, { headers })
+    ).json()) as { summary: { markdown: string } | null };
+    expect(cacheOn.summary?.markdown).toContain('背景补充');
+
+    await app.request('/api/ai/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ summaryBackground: false })
+    });
+    const cacheOff = (await (
+      await app.request(`/api/entries/${entryId}/ai/cache?sourceMode=feed`, { headers })
+    ).json()) as { summary: unknown };
+    expect(cacheOff.summary).toBeNull();
   });
 
   it('adapts chat payload dialect for reasoning models: max_completion_tokens retry, temperature drop, and cache', async () => {

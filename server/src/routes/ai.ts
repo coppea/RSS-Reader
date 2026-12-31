@@ -17,7 +17,7 @@ import {
   streamChatCompletion,
   stripHtmlToText,
   SUMMARY_MAX_TOKENS,
-  SUMMARY_PROMPT_VERSION,
+  summaryPromptVersionFor,
   testAiChannel,
   TRANSLATE_PROMPT_VERSION
 } from '../ai.js';
@@ -59,7 +59,9 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
     const sourceMode = c.req.query('sourceMode') === 'extracted' ? 'extracted' : 'feed';
     const settings = loadEffectiveAiSettings(db, config);
     const lang = (c.req.query('lang') || settings.targetLang || 'zh-CN').trim();
-    return c.json(getLatestEntryAiCache(db, id, sourceMode, lang));
+    return c.json(
+      getLatestEntryAiCache(db, id, sourceMode, lang, summaryPromptVersionFor(settings.summaryBackground))
+    );
   });
 
   app.post('/api/entries/:id/ai/summary', async (c) => {
@@ -99,6 +101,7 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
     }
 
     const contentHash = computeAiHash(sourceMode, [title, sourceText]);
+    const promptVersion = summaryPromptVersionFor(settings.summaryBackground);
 
     c.header('Cache-Control', 'no-cache, no-transform');
     c.header('X-Accel-Buffering', 'no');
@@ -115,7 +118,7 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
             'summary',
             lang,
             contentHash,
-            SUMMARY_PROMPT_VERSION
+            promptVersion
           );
           if (cached?.data?.markdown) {
             const payload: AiSummaryPayload = {
@@ -136,7 +139,13 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
           data: JSON.stringify({ provider: endpoint.providerLabel, model: endpoint.models[0], lang })
         });
 
-        const messages = buildSummaryMessages(title, sourceText, lang, settings.summaryPromptExtra);
+        const messages = buildSummaryMessages(
+          title,
+          sourceText,
+          lang,
+          settings.summaryPromptExtra,
+          settings.summaryBackground
+        );
         const result = await streamChatCompletion(endpoint, messages, {
           signal: abortController.signal,
           maxTokens: SUMMARY_MAX_TOKENS,
@@ -157,7 +166,7 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
           contentHash,
           provider: result.provider,
           model: result.model,
-          promptVersion: SUMMARY_PROMPT_VERSION,
+          promptVersion,
           result: { markdown: result.text }
         });
 

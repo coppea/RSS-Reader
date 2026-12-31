@@ -16,6 +16,7 @@ export interface EffectiveAiSettings {
   summaryApiKey: string;
   summaryModels: string;
   summaryPromptExtra: string;
+  summaryBackground: boolean;
   translateProvider: AiTranslateProvider;
   translateBaseUrl: string;
   translateApiKey: string;
@@ -29,6 +30,7 @@ interface StoredAiSettings {
   summaryApiKey?: string;
   summaryModels?: string;
   summaryPromptExtra?: string;
+  summaryBackground?: boolean;
   translateProvider?: AiTranslateProvider;
   translateBaseUrl?: string;
   translateApiKey?: string;
@@ -78,6 +80,7 @@ export function loadEffectiveAiSettings(db: RssDatabase, config: AppConfig): Eff
     summaryApiKey: (stored.summaryApiKey ?? config.aiApiKey ?? '').trim(),
     summaryModels: (stored.summaryModels ?? config.aiModels ?? '').trim(),
     summaryPromptExtra: (stored.summaryPromptExtra ?? '').trim(),
+    summaryBackground: stored.summaryBackground === true,
     translateProvider: normalizeProvider(stored.translateProvider, config.aiTranslateProvider || 'bilibili'),
     translateBaseUrl: normalizeBaseUrl(
       stored.translateBaseUrl ?? config.aiTranslateBaseUrl ?? BILIBILI_TRANSLATE_BASE_URL
@@ -96,6 +99,7 @@ export function toPublicAiSettings(effective: EffectiveAiSettings): AiSettingsPu
     summaryApiKeyPreview: maskApiKey(effective.summaryApiKey),
     summaryModels: effective.summaryModels,
     summaryPromptExtra: effective.summaryPromptExtra,
+    summaryBackground: effective.summaryBackground,
     translateProvider: effective.translateProvider,
     translateBaseUrl: effective.translateBaseUrl,
     translateHasApiKey: Boolean(effective.translateApiKey),
@@ -122,6 +126,9 @@ export function saveAiSettings(
   }
   if (patch.summaryPromptExtra !== undefined) {
     next.summaryPromptExtra = String(patch.summaryPromptExtra).trim().slice(0, 1000);
+  }
+  if (patch.summaryBackground !== undefined) {
+    next.summaryBackground = patch.summaryBackground === true;
   }
   if (patch.clearSummaryApiKey) {
     next.summaryApiKey = '';

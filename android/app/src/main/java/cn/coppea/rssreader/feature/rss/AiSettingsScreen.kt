@@ -17,6 +17,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListButton
@@ -61,6 +62,7 @@ fun AiSettingsScreen(
     var clearSummaryKey by remember { mutableStateOf(false) }
     var summaryModels by remember { mutableStateOf("") }
     var summaryPromptExtra by remember { mutableStateOf("") }
+    var summaryBackground by remember { mutableStateOf(false) }
 
     var translateProvider by remember { mutableStateOf("bilibili") }
     var translateBaseUrl by remember { mutableStateOf("https://index-translate.bilibili.com/v1") }
@@ -78,6 +80,7 @@ fun AiSettingsScreen(
         clearSummaryKey = false
         summaryModels = s.summaryModels
         summaryPromptExtra = s.summaryPromptExtra
+        summaryBackground = s.summaryBackground
         translateProvider = s.translateProvider
         translateBaseUrl = s.translateBaseUrl
         translateKeyPreview = if (s.translateHasApiKey) s.translateApiKeyPreview.ifBlank { "已配置" } else ""
@@ -106,6 +109,7 @@ fun AiSettingsScreen(
             clearSummaryApiKey = clearSummaryKey,
             summaryModels = summaryModels.trim(),
             summaryPromptExtra = summaryPromptExtra.trim(),
+            summaryBackground = summaryBackground,
             translateProvider = translateProvider,
             translateBaseUrl = translateBaseUrl.trim(),
             translateApiKey = translateApiKey.trim().takeIf { it.isNotEmpty() },
@@ -190,6 +194,16 @@ fun AiSettingsScreen(
                 value = summaryPromptExtra,
                 onValueChange = { summaryPromptExtra = it },
                 placeholder = "可选附加总结要求",
+            )
+            MochiListRow(
+                title = "摘要补充背景知识",
+                subtitle = "在摘要与作者立场后另附一行模型常识背景，可能不准确，默认关闭",
+                trailing = {
+                    MochiSwitch(
+                        checked = summaryBackground,
+                        onCheckedChange = { summaryBackground = it },
+                    )
+                },
             )
             MochiListButton(
                 text = if (testingSummary) "正在测试总结通道…" else "保存并测试总结通道",

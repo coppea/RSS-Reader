@@ -236,6 +236,7 @@ export interface AiSettingsPublic {
   summaryApiKeyPreview: string;
   summaryModels: string;
   summaryPromptExtra: string;
+  summaryBackground: boolean;
   translateProvider: AiTranslateProvider;
   translateBaseUrl: string;
   translateHasApiKey: boolean;
@@ -251,6 +252,7 @@ export interface UpdateAiSettingsInput {
   clearSummaryApiKey?: boolean;
   summaryModels?: string;
   summaryPromptExtra?: string;
+  summaryBackground?: boolean;
   translateProvider?: AiTranslateProvider;
   translateBaseUrl?: string;
   translateApiKey?: string;
