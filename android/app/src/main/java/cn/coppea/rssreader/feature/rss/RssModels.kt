@@ -449,7 +449,6 @@ data class ReaderPrefs(
     val showThumbnails: Boolean = true,
     val defaultFilter: EntryFilter = EntryFilter.UNREAD,
     val volumeKeySwitch: Boolean = false,
-    val capsuleTone: String = "high",
     val bgSyncIntervalHours: Int = 2,
     val offlineWifiOnly: Boolean = true,
     val offlineMaxArticles: Int = 200,
@@ -458,7 +457,6 @@ data class ReaderPrefs(
     val updateLastGoodProxy: String = "",
 ) {
     companion object {
-        val CAPSULE_TONES = listOf("high", "low")
         val BG_SYNC_INTERVALS = listOf(0, 1, 2, 6)
         val BG_SYNC_LABELS = listOf("关闭", "每 1 小时", "每 2 小时", "每 6 小时")
         val OFFLINE_MAX_OPTIONS = listOf(100, 200, 500)

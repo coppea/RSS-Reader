@@ -788,12 +788,8 @@ fun ArticleScreen(
     val isStarred = detail?.starred ?: state.entries.firstOrNull { it.id == activeEntryId }?.starred ?: false
     val isRead = detail?.read ?: state.entries.firstOrNull { it.id == activeEntryId }?.read ?: true
     val floatingChipBg = cs.surfaceContainerHigh.copy(alpha = 0.84f)
-    // 胶囊靠底色分层（mochi 规范不允许非浮层组件自行画阴影或描边）
-    val capsuleToneLow = state.prefs.capsuleTone == "low"
-    val capsuleBg = when {
-        capsuleToneLow -> if (isDark) cs.surfaceContainerHigh else cs.surfaceContainerLow
-        else -> if (isDark) cs.surfaceContainerHighest else cs.surfaceContainerHigh
-    }
+    // 浅灰实底，靠底色分层（mochi 规范不给正文控件加描边或阴影）
+    val capsuleBg = if (isDark) cs.surfaceContainerHighest else cs.surfaceContainerHigh
     val railIconColors = MochiButtonDefaults.colors(MochiButtonStyle.Text).copy(
         container = Color.Transparent,
         content = cs.onSurface,
