@@ -85,6 +85,7 @@ export function initSchema(db: RssDatabase): void {
       poll_interval_sec INTEGER NOT NULL DEFAULT 1800,
       fetch_fulltext_on_ingest INTEGER NOT NULL DEFAULT 0,
       use_proxy INTEGER NOT NULL DEFAULT 0,
+      content_cleanup_mode TEXT NOT NULL DEFAULT 'mark',
       etag TEXT,
       last_modified TEXT,
       last_fetched_at INTEGER,
@@ -198,6 +199,7 @@ export function initSchema(db: RssDatabase): void {
   ensureColumn('entries', 'rule_labels_json', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn('entries', 'rule_actions_json', "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn('entries', 'has_video', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('feeds', 'content_cleanup_mode', "TEXT NOT NULL DEFAULT 'mark'");
   ensureColumn('entries', 'thumbnail_raw_url', 'TEXT');
   ensureColumn('entries', 'extraction_status', "TEXT NOT NULL DEFAULT 'none'");
   ensureColumn('entries', 'media_meta_synced', 'INTEGER NOT NULL DEFAULT 0');

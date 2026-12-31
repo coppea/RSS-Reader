@@ -1,5 +1,6 @@
 import type { Hono } from 'hono';
 import type { AppConfig } from '../config.js';
+import { DEFAULT_CONTENT_CLEANUP_MODE, normalizeContentCleanupMode } from '../content-clean.js';
 import { deleteEntryFts, seedDefaultFeeds, type RssDatabase } from '../db.js';
 import { getRetentionStatus, purgeExpiredEntries, saveRetentionDays } from '../maintenance.js';
 import { generateOpml, parseOpml } from '../opml.js';
@@ -34,10 +35,17 @@ export function registerFeedRoutes(
     }
 
     const now = Date.now();
+    const cleanupMode =
+      body?.content_cleanup_mode === undefined
+        ? DEFAULT_CONTENT_CLEANUP_MODE
+        : normalizeContentCleanupMode(body.content_cleanup_mode);
+    if (!cleanupMode) {
+      return c.json({ error: '无效的文末声明清理档位' }, 400);
+    }
     try {
       const res = db.prepare(`
-        INSERT INTO feeds (url, site_url, title, group_name, poll_interval_sec, fetch_fulltext_on_ingest, use_proxy, next_fetch_at, created_at)
-        VALUES (?, '', ?, ?, ?, ?, ?, 0, ?)
+        INSERT INTO feeds (url, site_url, title, group_name, poll_interval_sec, fetch_fulltext_on_ingest, use_proxy, content_cleanup_mode, next_fetch_at, created_at)
+        VALUES (?, '', ?, ?, ?, ?, ?, ?, 0, ?)
       `).run(
         url,
         fallbackTitle,
@@ -45,6 +53,7 @@ export function registerFeedRoutes(
         Math.max(300, Number(body?.poll_interval_sec ?? 1800)),
         body?.fetch_fulltext_on_ingest ? 1 : 0,
         body?.use_proxy ? 1 : 0,
+        cleanupMode,
         now
       );
       const id = Number(res.lastInsertRowid);
@@ -66,10 +75,20 @@ export function registerFeedRoutes(
     const body = (await c.req.json().catch(() => null)) as UpdateFeedInput | null;
     if (!body) return c.json({ error: 'Invalid JSON' }, 400);
 
-    const existing = db.prepare('SELECT id FROM feeds WHERE id = ?').get(id) as
-      | { id: number }
+    const existing = db.prepare('SELECT id, content_cleanup_mode FROM feeds WHERE id = ?').get(id) as
+      | { id: number; content_cleanup_mode: string | null }
       | undefined;
     if (!existing) return c.json({ error: 'Feed not found' }, 404);
+
+    if (body.content_cleanup_mode !== undefined) {
+      const nextMode = normalizeContentCleanupMode(body.content_cleanup_mode);
+      if (!nextMode) return c.json({ error: '无效的文末声明清理档位' }, 400);
+      if (nextMode !== existing.content_cleanup_mode) {
+        db.prepare('UPDATE feeds SET content_cleanup_mode = ? WHERE id = ?').run(nextMode, id);
+        // Cached article details carry the old cleaned html: bump entries so clients refetch.
+        db.prepare('UPDATE entries SET updated_at = ? WHERE feed_id = ?').run(Date.now(), id);
+      }
+    }
 
     if (body.title !== undefined) {
       const trimmedTitle = body.title.trim();

@@ -3,6 +3,7 @@ package cn.coppea.rssreader
 import cn.coppea.rssreader.feature.rss.AiEntryCacheResponseDto
 import cn.coppea.rssreader.feature.rss.AiSettingsPublicDto
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
+import cn.coppea.rssreader.feature.rss.ContentCleanupModes
 import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.EntryFilter
 import cn.coppea.rssreader.feature.rss.FeedDto
@@ -19,6 +20,7 @@ import cn.coppea.rssreader.feature.rss.formatFindMatchCounter
 import cn.coppea.rssreader.feature.rss.resolveInitialArticleMode
 import cn.coppea.rssreader.feature.rss.resolveArticleModeOnLoaded
 import cn.coppea.rssreader.feature.rss.resolveLoadMoreState
+import cn.coppea.rssreader.feature.rss.shouldRefreshCachedDetail
 import ui.feice.mochi.list.MochiLoadMoreState
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -100,6 +102,28 @@ class RssModelsAndHtmlTest {
             "https://weekly.tw93.fun/rss.xml",
             RssFormatters.extractFirstUrl("推荐这个订阅 https://weekly.tw93.fun/rss.xml。很好看"),
         )
+    }
+
+    @Test
+    fun parsesFeedCleanupModeAndRefreshesStaleDetailCache() {
+        val legacy = json.decodeFromString<FeedDto>("""{"id":1,"url":"https://a.example/rss","title":"旧源"}""")
+        assertEquals("mark", legacy.contentCleanupMode)
+
+        val pinned = json.decodeFromString<FeedDto>(
+            """{"id":2,"url":"https://b.example/rss","title":"新源","content_cleanup_mode":"remove"}""",
+        )
+        assertEquals("remove", pinned.contentCleanupMode)
+
+        assertEquals("off", ContentCleanupModes.normalize("off"))
+        assertEquals("mark", ContentCleanupModes.normalize("bogus"))
+        assertEquals("mark", ContentCleanupModes.normalize(null))
+        assertEquals("直接删除", ContentCleanupModes.label("remove"))
+        assertEquals("标记删除线", ContentCleanupModes.label(null))
+
+        // 缓存详情的 updated_at 落后于列表（规则回放/切档刷新）时才回源
+        assertTrue(shouldRefreshCachedDetail(cachedUpdatedAt = 100L, latestUpdatedAt = 200L))
+        assertEquals(false, shouldRefreshCachedDetail(cachedUpdatedAt = 200L, latestUpdatedAt = 200L))
+        assertEquals(false, shouldRefreshCachedDetail(cachedUpdatedAt = 300L, latestUpdatedAt = 0L))
     }
 
     @Test

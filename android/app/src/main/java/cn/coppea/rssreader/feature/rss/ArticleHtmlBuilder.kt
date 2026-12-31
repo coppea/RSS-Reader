@@ -362,6 +362,11 @@ body[data-tr-mode="translated"] .tr-text {
   border-top: 1px solid var(--border);
   margin: 20px 0;
 }
+.article-body del.rs-tail-mark {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
 .video-embed {
   position: relative;
   width: 100%;

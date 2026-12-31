@@ -335,7 +335,7 @@ describe('rules DB migration & API integration', () => {
     const now = Date.now();
 
     const f1 = Number(
-      db.prepare("INSERT INTO feeds (url, site_url, title, group_name, next_fetch_at, created_at) VALUES ('https://www.bohaishibei.com/feed', 'https://www.bohaishibei.com/', '博海拾贝', '默认', 0, ?)").run(now).lastInsertRowid
+      db.prepare("INSERT INTO feeds (url, site_url, title, group_name, content_cleanup_mode, next_fetch_at, created_at) VALUES ('https://www.bohaishibei.com/feed', 'https://www.bohaishibei.com/', '博海拾贝', '默认', 'off', 0, ?)").run(now).lastInsertRowid
     );
     const rawHtml = '<p>真正的正文。</p><p>本文内容来自网络，版权归原作者所有。转载请注明出处：<a href="https://www.bohaishibei.com/post/1/">https://www.bohaishibei.com/post/1/</a></p>';
     const e1 = Number(

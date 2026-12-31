@@ -27,6 +27,7 @@ import {
   toPublicAiSettings
 } from '../ai-settings.js';
 import type { AppConfig } from '../config.js';
+import { cleanArticleHtml, normalizeContentCleanupMode, DEFAULT_CONTENT_CLEANUP_MODE } from '../content-clean.js';
 import type { RssDatabase } from '../db.js';
 import { applyRewrites, type StoredRuleActions } from '../rules.js';
 import type {
@@ -81,9 +82,11 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
       SELECT e.id, e.title, e.rule_actions_json,
              COALESCE(c.feed_html, '') AS feed_html,
              c.extracted_html,
-             COALESCE(c.plain_text, '') AS plain_text
+             COALESCE(c.plain_text, '') AS plain_text,
+             f.content_cleanup_mode AS content_cleanup_mode
       FROM entries e
       LEFT JOIN contents c ON c.entry_id = e.id
+      LEFT JOIN feeds f ON f.id = e.feed_id
       WHERE e.id = ?
     `).get(id) as Record<string, unknown> | undefined;
 
@@ -98,10 +101,15 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
       storedActions = {};
     }
     const rewrites = storedActions.rewrites;
+    const cleanupMode =
+      normalizeContentCleanupMode(row.content_cleanup_mode) ?? DEFAULT_CONTENT_CLEANUP_MODE;
     const title = applyRewrites(String(row.title || ''), rewrites, 'title');
-    const feedHtml = applyRewrites(String(row.feed_html || ''), rewrites, 'html');
+    const feedHtml = cleanArticleHtml(
+      applyRewrites(String(row.feed_html || ''), rewrites, 'html'),
+      cleanupMode
+    );
     const extractedHtml = row.extracted_html
-      ? applyRewrites(String(row.extracted_html), rewrites, 'html')
+      ? cleanArticleHtml(applyRewrites(String(row.extracted_html), rewrites, 'html'), cleanupMode)
       : null;
     const sourceText =
       sourceMode === 'extracted' && extractedHtml

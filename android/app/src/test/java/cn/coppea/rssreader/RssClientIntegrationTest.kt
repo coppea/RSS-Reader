@@ -273,9 +273,11 @@ class RssClientIntegrationTest {
         assertEquals(2, conn.health.feedCount)
 
         assertEquals(1, client.getFeeds(baseUrl, "tok").getOrThrow().size)
-        val created = client.createFeed(baseUrl, "tok", "https://b.example/rss", "源B", "科技", true, true).getOrThrow()
+        val created = client.createFeed(baseUrl, "tok", "https://b.example/rss", "源B", "科技", true, true, "remove").getOrThrow()
         assertEquals(2L, created.feed.id)
-        assertEquals("新备注", client.updateFeed(baseUrl, "tok", 2L, title = "新备注", groupName = "精选", enabled = false).getOrThrow().title)
+        assertEquals("新备注", client.updateFeed(baseUrl, "tok", 2L, title = "新备注", groupName = "精选", enabled = false, contentCleanupMode = "off").getOrThrow().title)
+        assertTrue(recordedBodies.any { it.startsWith("POST /api/feeds ::") && it.contains("\"content_cleanup_mode\":\"remove\"") })
+        assertTrue(recordedBodies.any { it.startsWith("PATCH /api/feeds/2 ::") && it.contains("\"content_cleanup_mode\":\"off\"") })
         assertTrue(client.deleteFeed(baseUrl, "tok", 2L).isSuccess)
         assertEquals(3, client.refreshFeed(baseUrl, "tok", 1L).getOrThrow().added)
         assertEquals(2, client.refreshAllFeeds(baseUrl, "tok").getOrThrow().results.first().added)

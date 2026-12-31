@@ -22,6 +22,7 @@ data class FeedDto(
     @SerialName("poll_interval_sec") val pollIntervalSec: Int = 1800,
     @SerialName("fetch_fulltext_on_ingest") val fetchFulltextOnIngest: Boolean = false,
     @SerialName("use_proxy") val useProxy: Boolean = false,
+    @SerialName("content_cleanup_mode") val contentCleanupMode: String = "mark",
     @SerialName("last_fetched_at") val lastFetchedAt: Long? = null,
     @SerialName("next_fetch_at") val nextFetchAt: Long = 0L,
     @SerialName("consecutive_failures") val consecutiveFailures: Int = 0,
@@ -639,3 +640,20 @@ data class GroupRenameResult(
     val rulesUpdated: Int,
     val rulesFailed: Int,
 )
+
+/** 文末声明清理档位（服务端按订阅源生效）：关闭 / 仅加删除线观察 / 直接删除。 */
+object ContentCleanupModes {
+    const val OFF = "off"
+    const val MARK = "mark"
+    const val REMOVE = "remove"
+    val values = listOf(OFF, MARK, REMOVE)
+    val labels = listOf("关闭", "标记删除线", "直接删除")
+
+    fun normalize(mode: String?): String = if (mode in values) mode!! else MARK
+
+    fun label(mode: String?): String = labels.getOrElse(values.indexOf(normalize(mode))) { labels[1] }
+}
+
+/** 缓存正文详情的 updated_at 落后于列表里的文章 updated_at 时，需要回源刷新。 */
+fun shouldRefreshCachedDetail(cachedUpdatedAt: Long, latestUpdatedAt: Long): Boolean =
+    latestUpdatedAt > cachedUpdatedAt

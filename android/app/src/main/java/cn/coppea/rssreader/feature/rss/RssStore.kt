@@ -798,10 +798,20 @@ class RssStore(
         groupName: String = "",
         useProxy: Boolean = false,
         fetchFulltext: Boolean = false,
+        contentCleanupMode: String = ContentCleanupModes.MARK,
     ): Result<CreateFeedResponseDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
-        return api.createFeed(cfg.normalizedBase, cfg.apiToken, url, title, groupName, useProxy, fetchFulltext)
+        return api.createFeed(
+            cfg.normalizedBase,
+            cfg.apiToken,
+            url,
+            title,
+            groupName,
+            useProxy,
+            fetchFulltext,
+            contentCleanupMode,
+        )
             .onSuccess {
                 coroutineScope {
                     val f = async { reloadFeeds() }
@@ -819,11 +829,26 @@ class RssStore(
         enabled: Boolean? = null,
         useProxy: Boolean? = null,
         fetchFulltext: Boolean? = null,
+        contentCleanupMode: String? = null,
     ): Result<FeedDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
-        return api.updateFeed(cfg.normalizedBase, cfg.apiToken, feedId, title, groupName, enabled, useProxy, fetchFulltext)
-            .onSuccess { reloadFeeds() }
+        return api.updateFeed(
+            cfg.normalizedBase,
+            cfg.apiToken,
+            feedId,
+            title,
+            groupName,
+            enabled,
+            useProxy,
+            fetchFulltext,
+            contentCleanupMode,
+        )
+            .onSuccess {
+                reloadFeeds()
+                // 切档位时服务端会刷新该源文章的 updated_at，拉一次增量同步让缓存详情按新规则回源
+                if (contentCleanupMode != null) syncIncremental(showSpinner = false)
+            }
     }
 
     suspend fun deleteFeed(feedId: Long): Result<Unit> {
@@ -1105,40 +1130,60 @@ class RssStore(
         val st = _state.value
         val cfg = st.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        val latestUpdatedAt = st.entries.firstOrNull { it.id == entryId }?.updatedAt ?: 0L
+        var staleFallback: EntryDetailDto? = null
         if (!force) {
-            st.entryCache[entryId]?.let { return Result.success(it) }
-            val localDetail = withContext(ioDispatcher) {
-                runCatching { storage.getEntryDetail(entryId) }.getOrNull()
-            }
-            if (localDetail != null) {
-                val ov = st.entryStateOverrides[entryId]
-                val merged = if (ov != null) {
-                    localDetail.copy(read = ov.first, starred = ov.second)
-                } else {
-                    localDetail
+            val cached = st.entryCache[entryId]
+            if (cached != null) {
+                if (!shouldRefreshCachedDetail(cached.updatedAt, latestUpdatedAt)) {
+                    return Result.success(cached)
                 }
-                putEntryInMemoryCache(merged)
-                return Result.success(merged)
+                staleFallback = cached
+            } else {
+                val localDetail = withContext(ioDispatcher) {
+                    runCatching { storage.getEntryDetail(entryId) }.getOrNull()
+                }
+                if (localDetail != null) {
+                    val ov = st.entryStateOverrides[entryId]
+                    val merged = if (ov != null) {
+                        localDetail.copy(read = ov.first, starred = ov.second)
+                    } else {
+                        localDetail
+                    }
+                    if (!shouldRefreshCachedDetail(merged.updatedAt, latestUpdatedAt)) {
+                        putEntryInMemoryCache(merged)
+                        return Result.success(merged)
+                    }
+                    staleFallback = merged
+                }
             }
         }
-        return api.getEntry(cfg.normalizedBase, cfg.apiToken, entryId)
-            .onSuccess { detail ->
-                putEntryInMemoryCache(detail)
-                _state.update { cur ->
-                    if (cur.entryStateOverrides.containsKey(entryId)) {
-                        cur.copy(entryStateOverrides = cur.entryStateOverrides - entryId)
-                    } else {
-                        cur
-                    }
-                }
-                withContext(ioDispatcher) {
-                    runCatching {
-                        storage.upsertEntryDetail(detail)
-                        storage.pruneContents(_state.value.prefs.offlineMaxArticles)
-                        storage.pruneEntries()
-                    }
-                }
+        val fetched = api.getEntry(cfg.normalizedBase, cfg.apiToken, entryId)
+        if (fetched.isFailure) {
+            // 回源失败（离线 / 网络异常）时回退到旧缓存，不让阅读页直接空掉
+            staleFallback?.let { cached ->
+                putEntryInMemoryCache(cached)
+                return Result.success(cached)
             }
+            return fetched
+        }
+        val detail = fetched.getOrThrow()
+        putEntryInMemoryCache(detail)
+        _state.update { cur ->
+            if (cur.entryStateOverrides.containsKey(entryId)) {
+                cur.copy(entryStateOverrides = cur.entryStateOverrides - entryId)
+            } else {
+                cur
+            }
+        }
+        withContext(ioDispatcher) {
+            runCatching {
+                storage.upsertEntryDetail(detail)
+                storage.pruneContents(_state.value.prefs.offlineMaxArticles)
+                storage.pruneEntries()
+            }
+        }
+        return fetched
     }
 
     suspend fun extractEntry(entryId: Long): Result<ExtractResponseDto> {

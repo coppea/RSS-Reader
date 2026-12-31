@@ -1,5 +1,6 @@
 import type { RssDatabase } from '../db.js';
 import { syncEntryMediaMeta } from '../db.js';
+import { cleanArticleHtml, normalizeContentCleanupMode, DEFAULT_CONTENT_CLEANUP_MODE } from '../content-clean.js';
 import { getOrigin, resolveThumbnailUrl, rewriteHtmlImages } from '../img-proxy.js';
 import { applyRewrites, type StoredRuleActions } from '../rules.js';
 import type {
@@ -22,6 +23,8 @@ export function mapFeedRow(row: Record<string, unknown>): Feed {
     poll_interval_sec: Number(row.poll_interval_sec),
     fetch_fulltext_on_ingest: Number(row.fetch_fulltext_on_ingest) === 1,
     use_proxy: Number(row.use_proxy) === 1,
+    content_cleanup_mode:
+      normalizeContentCleanupMode(row.content_cleanup_mode) ?? DEFAULT_CONTENT_CLEANUP_MODE,
     etag: row.etag ? String(row.etag) : null,
     last_modified: row.last_modified ? String(row.last_modified) : null,
     last_fetched_at: row.last_fetched_at != null ? Number(row.last_fetched_at) : null,
@@ -161,9 +164,17 @@ function mapDetailRow(
 
   const { summary, actions } = mapEntrySummary(row, db, hmacSecret);
   const origin = getOrigin(String(row.url)) || getOrigin(String(row.feed_site_url || ''));
-  const rewrittenFeedHtml = applyRewrites(String(row.feed_html || ''), actions.rewrites, 'html');
+  const cleanupMode =
+    normalizeContentCleanupMode(row.content_cleanup_mode) ?? DEFAULT_CONTENT_CLEANUP_MODE;
+  const rewrittenFeedHtml = cleanArticleHtml(
+    applyRewrites(String(row.feed_html || ''), actions.rewrites, 'html'),
+    cleanupMode
+  );
   const rewrittenExtractedHtml = row.extracted_html
-    ? applyRewrites(String(row.extracted_html), actions.rewrites, 'html')
+    ? cleanArticleHtml(
+        applyRewrites(String(row.extracted_html), actions.rewrites, 'html'),
+        cleanupMode
+      )
     : null;
 
   return {
@@ -179,6 +190,7 @@ function mapDetailRow(
 
 const ENTRY_DETAIL_SELECT = `
   SELECT e.id, e.feed_id, f.title AS feed_title, f.site_url AS feed_site_url,
+         f.content_cleanup_mode AS content_cleanup_mode,
          e.url, e.title, e.author, e.snippet, e.published_at, e.fetched_at,
          e.updated_at, e.read, e.starred, e.rule_state,
          e.rule_hits_json, e.rule_labels_json, e.rule_actions_json,
