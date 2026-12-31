@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,16 +27,10 @@ import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiBarIconDropdown
 import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiPageMenuHost
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSheet
@@ -76,14 +69,12 @@ fun FeedsScreen(
     val haptic = LocalHapticFeedback.current
 
     var feedSearch by rememberSaveable { mutableStateOf("") }
-    var confirmMarkAll by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
     var editingFeed by remember { mutableStateOf<FeedDto?>(null) }
     var actionFeed by remember { mutableStateOf<FeedDto?>(null) }
     var actionGroup by remember { mutableStateOf<String?>(null) }
     var pendingDeleteFeed by remember { mutableStateOf<FeedDto?>(null) }
-    var initializedExpand by rememberSaveable { mutableStateOf(false) }
-    var expandedGroups by remember { mutableStateOf(setOf<String>()) }
+    // 默认全展开；只记录被用户手动收起的分组（新建分组也会自动展开）。
+    var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
     val editorSheet = rememberSaveableMochiSheetState()
     val feedActionSheet = rememberSaveableMochiSheetState()
     val groupActionSheet = rememberSaveableMochiSheetState()
@@ -123,35 +114,6 @@ fun FeedsScreen(
                 }
             }.toMap(sortedMapOf())
         }
-    }
-
-    LaunchedEffect(groupedFeeds.keys, state.feeds.size) {
-        if (!initializedExpand && groupedFeeds.isNotEmpty()) {
-            expandedGroups = if (state.feeds.size <= 12 || groupedFeeds.size <= 2) {
-                groupedFeeds.keys.toSet()
-            } else {
-                emptySet()
-            }
-            initializedExpand = true
-        }
-    }
-
-    val menuItems = remember {
-        persistentListOf(
-            MochiItem(
-                label = "全部展开",
-                icon = { tint -> MochiLucideIcon("chevrons-down", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "全部收起",
-                icon = { tint -> MochiLucideIcon("chevrons-up", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "全部标为已读",
-                divider = true,
-                icon = { tint -> MochiLucideIcon("check-check", size = 18.dp, tint = tint) },
-            ),
-        )
     }
 
     fun openFeedActions(feed: FeedDto) {
@@ -215,24 +177,6 @@ fun FeedsScreen(
                         modifier = Modifier.semantics { contentDescription = "添加订阅源" },
                     ) {
                         MochiLucideIcon("plus", size = 19.dp)
-                    }
-                    MochiBarIconDropdown(
-                        expanded = menuOpen,
-                        onExpandedChange = { menuOpen = it },
-                        items = menuItems,
-                        onItemClick = { index ->
-                            menuOpen = false
-                            when (index) {
-                                0 -> expandedGroups = groupedFeeds.keys.toSet()
-                                1 -> expandedGroups = emptySet()
-                                2 -> confirmMarkAll = true
-                            }
-                        },
-                        navId = "feeds.more",
-                        contentKey = "more",
-                        modifier = Modifier.semantics { contentDescription = "更多操作" },
-                    ) {
-                        MochiLucideIcon("ellipsis", size = 19.dp)
                     }
                 }
             },
@@ -356,7 +300,7 @@ fun FeedsScreen(
                 }
             } else {
                 filteredGroupedFeeds.forEach { (groupName, feeds) ->
-                    val isExpanded = trimmedQuery.isNotEmpty() || groupName in expandedGroups
+                    val isExpanded = trimmedQuery.isNotEmpty() || groupName !in collapsedGroups
                     val groupUnread = feeds.sumOf { it.unreadCount }
 
                     mochiListSection(
@@ -397,10 +341,10 @@ fun FeedsScreen(
                                     },
                                     onClick = {
                                         if (trimmedQuery.isEmpty()) {
-                                            expandedGroups = if (groupName in expandedGroups) {
-                                                expandedGroups - groupName
+                                            collapsedGroups = if (groupName in collapsedGroups) {
+                                                collapsedGroups - groupName
                                             } else {
-                                                expandedGroups + groupName
+                                                collapsedGroups + groupName
                                             }
                                         }
                                     },
@@ -661,25 +605,5 @@ fun FeedsScreen(
                     .onFailure { toast.show("删除失败", subtitle = it.message) }
             }
         },
-    )
-
-    MochiDialog(
-        visible = confirmMarkAll,
-        onDismissRequest = { confirmMarkAll = false },
-        title = "全部标为已读？",
-        message = "将所有订阅源的未读文章全部标为已读。",
-        actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
-                confirmMarkAll = false
-            },
-            MochiDialogAction("确认", MochiDialogActionRole.Destructive) {
-                confirmMarkAll = false
-                scope.launch {
-                    store.markAllRead()
-                        .onSuccess { count -> toast.show("已标读 $count 篇文章") }
-                        .onFailure { toast.show("操作失败", subtitle = it.message) }
-                }
-            },
-        ),
     )
 }
