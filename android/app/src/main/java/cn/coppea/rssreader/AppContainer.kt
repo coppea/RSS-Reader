@@ -93,6 +93,10 @@ class AppContainer(context: Context) {
         baseClient = httpClient,
         localTag = appVersion.first,
         localVersionCode = appVersion.second,
+        readLastGoodKey = { rssStore.state.value.prefs.updateLastGoodProxy },
+        saveLastGoodKey = { key ->
+            rssStore.updatePrefs { it.copy(updateLastGoodProxy = key) }
+        },
     )
 
     private fun readAppVersion(context: Context): Pair<String, Int> {
