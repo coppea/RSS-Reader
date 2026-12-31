@@ -19,49 +19,52 @@ internal fun formatFeedRefreshResult(res: RefreshFeedResultDto): String = when (
     else -> if (res.added > 0) "新增 ${res.added} 篇" else "已是最新"
 }
 
-internal fun buildTimelineSwipeActions(
+internal fun buildTimelineReadAction(
     entry: EntrySummaryDto,
     blue: Color,
     slate: Color,
+    scope: CoroutineScope,
+    store: RssStore,
+    toast: MochiToastState,
+): MochiSwipeAction = MochiSwipeAction(
+    label = if (entry.read) "未读" else "已读",
+    color = if (entry.read) slate else blue,
+    onClick = {
+        val targetRead = !entry.read
+        scope.launch {
+            store.setEntryState(entry.id, read = targetRead)
+                .onSuccess { toast.show(if (targetRead) "已标为已读" else "已标为未读") }
+                .onFailure { toast.show("更新失败", subtitle = it.message) }
+        }
+    },
+    icon = { tint ->
+        MochiLucideIcon(
+            name = if (entry.read) "mail" else "check",
+            size = 18.dp,
+            tint = tint,
+        )
+    },
+)
+
+internal fun buildTimelineStarAction(
+    entry: EntrySummaryDto,
     amber: Color,
     scope: CoroutineScope,
     store: RssStore,
     toast: MochiToastState,
-): List<MochiSwipeAction> {
-    val starAction = MochiSwipeAction(
-        label = if (entry.starred) "取消星标" else "星标",
-        color = amber,
-        onClick = {
-            val targetStar = !entry.starred
-            scope.launch {
-                store.setEntryState(entry.id, starred = targetStar)
-                    .onSuccess { toast.show(if (targetStar) "已加入星标" else "已取消星标") }
-                    .onFailure { toast.show("更新失败", subtitle = it.message) }
-            }
-        },
-        icon = { tint -> MochiLucideIcon("star", size = 18.dp, tint = tint) },
-    )
-    val readAction = MochiSwipeAction(
-        label = if (entry.read) "未读" else "已读",
-        color = if (entry.read) slate else blue,
-        onClick = {
-            val targetRead = !entry.read
-            scope.launch {
-                store.setEntryState(entry.id, read = targetRead)
-                    .onSuccess { toast.show(if (targetRead) "已标为已读" else "已标为未读") }
-                    .onFailure { toast.show("更新失败", subtitle = it.message) }
-            }
-        },
-        icon = { tint ->
-            MochiLucideIcon(
-                name = if (entry.read) "mail" else "check",
-                size = 18.dp,
-                tint = tint,
-            )
-        },
-    )
-    return listOf(readAction, starAction)
-}
+): MochiSwipeAction = MochiSwipeAction(
+    label = if (entry.starred) "取消星标" else "星标",
+    color = amber,
+    onClick = {
+        val targetStar = !entry.starred
+        scope.launch {
+            store.setEntryState(entry.id, starred = targetStar)
+                .onSuccess { toast.show(if (targetStar) "已加入星标" else "已取消星标") }
+                .onFailure { toast.show("更新失败", subtitle = it.message) }
+        }
+    },
+    icon = { tint -> MochiLucideIcon("star", size = 18.dp, tint = tint) },
+)
 
 @Composable
 internal fun ConfirmDeleteFeedDialog(

@@ -380,7 +380,7 @@ fun ScopedTimelineScreen(
                         val emptyMsg = when {
                             searchQuery.isNotBlank() -> "换个关键词试试，或切换到「全部」。"
                             activeFilter == EntryFilter.HIDDEN -> "当前没有被规则隐藏的文章。"
-                            activeFilter == EntryFilter.STARRED -> "左滑或阅读时点星标收藏喜欢的内容。"
+                            activeFilter == EntryFilter.STARRED -> "右滑或阅读时点星标收藏喜欢的内容。"
                             else -> "当前筛选下没有文章，下拉可刷新。"
                         }
                         MochiEmptyState(
@@ -401,21 +401,30 @@ fun ScopedTimelineScreen(
                 else -> {
                     mochiListSection(
                         key = "scoped-entries",
-                        footer = "左滑快捷标读或星标，长按批量标为已读。",
+                        footer = "右滑星标，左滑标为已读/未读，长按批量标为已读。",
                     ) {
                         rows(displayedEntries, key = { it.id }) { entry ->
                             val isCollapsed = entry.ruleState == "collapsed" && entry.id !in expandedCollapsedIds
                             MochiSwipeRow(
-                                actions = buildTimelineSwipeActions(
-                                    entry = entry,
-                                    blue = blue,
-                                    slate = slate,
-                                    amber = amber,
-                                    scope = scope,
-                                    store = store,
-                                    toast = toast,
+                                actions = listOf(
+                                    buildTimelineReadAction(
+                                        entry = entry,
+                                        blue = blue,
+                                        slate = slate,
+                                        scope = scope,
+                                        store = store,
+                                        toast = toast,
+                                    ),
                                 ),
-                                fullSwipe = false,
+                                leadingActions = listOf(
+                                    buildTimelineStarAction(
+                                        entry = entry,
+                                        amber = amber,
+                                        scope = scope,
+                                        store = store,
+                                        toast = toast,
+                                    ),
+                                ),
                             ) {
                                 Box(
                                     modifier = Modifier.onLongPressOverlay(entry.id) {

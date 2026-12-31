@@ -255,21 +255,30 @@ fun TimelineScreen(
                 else -> {
                     mochiListSection(
                         key = "entries",
-                        footer = "左滑快捷标读或星标，长按批量标为已读。",
+                        footer = "右滑星标，左滑标为已读/未读，长按批量标为已读。",
                     ) {
                         rows(state.entries, key = { it.id }) { entry ->
                             val isCollapsed = entry.ruleState == "collapsed" && entry.id !in expandedCollapsedIds
                             MochiSwipeRow(
-                                actions = buildTimelineSwipeActions(
-                                    entry = entry,
-                                    blue = blue,
-                                    slate = slate,
-                                    amber = amber,
-                                    scope = scope,
-                                    store = store,
-                                    toast = toast,
+                                actions = listOf(
+                                    buildTimelineReadAction(
+                                        entry = entry,
+                                        blue = blue,
+                                        slate = slate,
+                                        scope = scope,
+                                        store = store,
+                                        toast = toast,
+                                    ),
                                 ),
-                                fullSwipe = false,
+                                leadingActions = listOf(
+                                    buildTimelineStarAction(
+                                        entry = entry,
+                                        amber = amber,
+                                        scope = scope,
+                                        store = store,
+                                        toast = toast,
+                                    ),
+                                ),
                             ) {
                                 Box(
                                     modifier = Modifier.onLongPressOverlay(entry.id) {

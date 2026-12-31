@@ -1154,12 +1154,6 @@ fun ArticleScreen(
     val sheetFeedHost = detail?.let {
         RssFormatters.hostOf(it.url).ifBlank { RssFormatters.hostOf(it.feedSiteUrl) }
     }.orEmpty()
-    val prevTitle = prevId?.let { id ->
-        state.entryCache[id]?.title ?: state.entries.firstOrNull { it.id == id }?.title
-    }
-    val nextTitle = nextId?.let { id ->
-        state.entryCache[id]?.title ?: state.entries.firstOrNull { it.id == id }?.title
-    }
 
     MochiSheet(state = readerHubSheet) {
         MochiSheetHeader(
@@ -1346,30 +1340,6 @@ fun ArticleScreen(
                     )
                 }
 
-                // AI 摘要入口
-                MochiListSection {
-                    MochiListRow(
-                        title = "AI 摘要",
-                        subtitle = when {
-                            summaryLoading -> "正在生成…"
-                            !summaryError.isNullOrBlank() -> "生成失败"
-                            summaryText.isNotBlank() -> summaryModel.ifBlank { "已生成" }
-                            else -> "点按生成摘要"
-                        },
-                        leadingStyle = MochiListLeadingStyle.Tile,
-                        leading = {
-                            MochiListIconTile(containerColor = purple) {
-                                MochiLucideIcon("sparkles", size = 16.dp)
-                            }
-                        },
-                        chevron = true,
-                        onClick = {
-                            readerHubSheet.hide()
-                            openSummaryPanel()
-                        },
-                    )
-                }
-
                 // 页内查找
                 MochiListSection {
                     MochiListRow(
@@ -1394,7 +1364,7 @@ fun ArticleScreen(
                     )
                 }
 
-                // 已读状态与切篇兜底
+                // 已读状态
                 MochiListSection {
                     MochiListRow(
                         title = if (isRead) "标为未读" else "标为已读",
@@ -1409,30 +1379,6 @@ fun ArticleScreen(
                                 store.setEntryState(activeEntryId, read = !isRead)
                                     .onSuccess { toast.show(if (isRead) "已标为未读" else "已标为已读") }
                                     .onFailure { toast.show("操作失败", subtitle = it.message) }
-                            }
-                        },
-                    )
-                    MochiListRow(
-                        title = "上一篇",
-                        subtitle = prevTitle,
-                        leading = { MochiLucideIcon("chevrons-up", size = 18.dp) },
-                        enabled = prevId != null,
-                        onClick = {
-                            prevId?.let { target ->
-                                readerHubSheet.hide()
-                                switchToArticle(target)
-                            }
-                        },
-                    )
-                    MochiListRow(
-                        title = "下一篇",
-                        subtitle = nextTitle,
-                        leading = { MochiLucideIcon("chevron-down", size = 18.dp) },
-                        enabled = nextId != null,
-                        onClick = {
-                            nextId?.let { target ->
-                                readerHubSheet.hide()
-                                switchToArticle(target)
                             }
                         },
                     )
