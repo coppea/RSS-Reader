@@ -435,6 +435,127 @@ async function readErrorBody(res: Response): Promise<string> {
   }
 }
 
+export const REASONING_MAX_TOKENS_FLOOR = 1024;
+const MAX_DIALECT_RETRIES = 2;
+
+type MaxTokensParam = 'max_tokens' | 'max_completion_tokens';
+
+interface ChatDialect {
+  maxTokensParam: MaxTokensParam;
+  omitTemperature: boolean;
+}
+
+const DEFAULT_CHAT_DIALECT: ChatDialect = { maxTokensParam: 'max_tokens', omitTemperature: false };
+const chatDialectCache = new Map<string, ChatDialect>();
+
+export function resetChatDialectCache(): void {
+  chatDialectCache.clear();
+}
+
+function dialectCacheKey(baseUrl: string, model: string): string {
+  return `${baseUrl.replace(/\/+$/, '')}|${model}`;
+}
+
+function buildChatPayload(
+  model: string,
+  messages: ChatMessage[],
+  stream: boolean,
+  opts: { maxTokens: number; temperature: number },
+  dialect: ChatDialect
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = { model, messages, stream };
+  payload[dialect.maxTokensParam] =
+    dialect.maxTokensParam === 'max_completion_tokens'
+      ? Math.max(opts.maxTokens, REASONING_MAX_TOKENS_FLOOR)
+      : opts.maxTokens;
+  if (!dialect.omitTemperature) payload.temperature = opts.temperature;
+  return payload;
+}
+
+function extractUnsupportedParam(errorText: string): string | null {
+  if (!/unsupported|not supported|unrecognized|unknown|invalid/i.test(errorText)) return null;
+  const direct = errorText.match(/unsupported\s+(?:parameter|value)[:\s]*['"`]?([a-z_]+)/i);
+  if (direct) return direct[1].toLowerCase();
+  const named =
+    errorText.match(/['"`](max_tokens|max_completion_tokens|temperature)['"`]\s*(?:is\s+)?(?:not supported|unsupported|does not support)/i) ||
+    errorText.match(/\b(max_tokens|max_completion_tokens|temperature)\b\s+(?:is\s+)?(?:not supported|unsupported|does not support)/i);
+  if (named) return named[1].toLowerCase();
+  const mentioned =
+    errorText.match(/['"`](max_tokens|max_completion_tokens|temperature)['"`]/i) ||
+    errorText.match(/\b(max_completion_tokens|max_tokens|temperature)\b/i);
+  return mentioned ? mentioned[1].toLowerCase() : null;
+}
+
+function adaptDialectForError(dialect: ChatDialect, errorText: string): ChatDialect | null {
+  const param = extractUnsupportedParam(errorText);
+  if (param === 'max_tokens') {
+    return dialect.maxTokensParam === 'max_tokens'
+      ? { ...dialect, maxTokensParam: 'max_completion_tokens' }
+      : null;
+  }
+  if (param === 'max_completion_tokens') {
+    return dialect.maxTokensParam === 'max_completion_tokens'
+      ? { ...dialect, maxTokensParam: 'max_tokens' }
+      : null;
+  }
+  if (param === 'temperature') {
+    return dialect.omitTemperature ? null : { ...dialect, omitTemperature: true };
+  }
+  return null;
+}
+
+async function postChatWithAdaptiveDialect(params: {
+  endpoint: AiEndpointConfig;
+  model: string;
+  messages: ChatMessage[];
+  stream: boolean;
+  maxTokens: number;
+  temperature: number;
+  signal: AbortSignal;
+  doFetch: typeof fetch;
+  augmentPayload?: (payload: Record<string, unknown>) => void;
+}): Promise<{ res: Response; dialect: ChatDialect } | { error: string }> {
+  const key = dialectCacheKey(params.endpoint.baseUrl, params.model);
+  let dialect = chatDialectCache.get(key) ?? DEFAULT_CHAT_DIALECT;
+
+  for (let attempt = 0; attempt <= MAX_DIALECT_RETRIES; attempt += 1) {
+    const payload = buildChatPayload(
+      params.model,
+      params.messages,
+      params.stream,
+      { maxTokens: params.maxTokens, temperature: params.temperature },
+      dialect
+    );
+    params.augmentPayload?.(payload);
+
+    const headers: Record<string, string> = buildHeaders(params.endpoint.apiKey);
+    if (params.stream) headers.Accept = 'text/event-stream';
+
+    const res = await params.doFetch(buildChatUrl(params.endpoint.baseUrl), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: params.signal
+    });
+
+    if (res.ok) {
+      chatDialectCache.set(key, dialect);
+      return { res, dialect };
+    }
+
+    const errorText = await readErrorBody(res);
+    const adapted =
+      res.status === 400 && attempt < MAX_DIALECT_RETRIES
+        ? adaptDialectForError(dialect, errorText)
+        : null;
+    if (!adapted) return { error: errorText };
+    dialect = adapted;
+    chatDialectCache.set(key, dialect);
+  }
+
+  return { error: 'HTTP 400' };
+}
+
 export async function streamChatCompletion(
   endpoint: AiEndpointConfig,
   messages: ChatMessage[],
@@ -454,30 +575,28 @@ export async function streamChatCompletion(
   for (const model of endpoint.models) {
     if (opts.signal?.aborted) throw new Error('已取消');
     const { signal, cleanup } = mergeAbortSignals(opts.signal, timeoutMs);
-    const payload: Record<string, unknown> = {
-      model,
-      messages,
-      stream: true,
-      max_tokens: opts.maxTokens ?? 1200,
-      temperature: opts.temperature ?? 0.3
-    };
-    if (endpoint.sendDisableThinking || shouldDisableThinking(endpoint.baseUrl, model)) {
-      payload.chat_template_kwargs = { enable_thinking: false };
-    }
 
     try {
-      const res = await doFetch(buildChatUrl(endpoint.baseUrl), {
-        method: 'POST',
-        headers: { ...buildHeaders(endpoint.apiKey), Accept: 'text/event-stream' },
-        body: JSON.stringify(payload),
-        signal
+      const outcome = await postChatWithAdaptiveDialect({
+        endpoint,
+        model,
+        messages,
+        stream: true,
+        maxTokens: opts.maxTokens ?? 1200,
+        temperature: opts.temperature ?? 0.3,
+        signal,
+        doFetch,
+        augmentPayload: (payload) => {
+          if (endpoint.sendDisableThinking || shouldDisableThinking(endpoint.baseUrl, model)) {
+            payload.chat_template_kwargs = { enable_thinking: false };
+          }
+        }
       });
-
-      if (!res.ok) {
-        const msg = await readErrorBody(res);
-        errors.push(`[${model}] ${msg}`);
+      if ('error' in outcome) {
+        errors.push(`[${model}] ${outcome.error}`);
         continue;
       }
+      const res = outcome.res;
 
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('text/event-stream') && res.body) {
@@ -583,29 +702,27 @@ export async function completeChatWithEndpoints(
     for (const model of endpoint.models) {
       if (opts.signal?.aborted) throw new Error('已取消');
       const { signal, cleanup } = mergeAbortSignals(opts.signal, timeoutMs);
-      const payload: Record<string, unknown> = {
-        model,
-        messages,
-        stream: false,
-        max_tokens: opts.maxTokens ?? 1024,
-        temperature: opts.temperature ?? 0
-      };
-      if (endpoint.sendDisableThinking || shouldDisableThinking(endpoint.baseUrl, model)) {
-        payload.chat_template_kwargs = { enable_thinking: false };
-      }
-
       try {
-        const res = await doFetch(buildChatUrl(endpoint.baseUrl), {
-          method: 'POST',
-          headers: buildHeaders(endpoint.apiKey),
-          body: JSON.stringify(payload),
-          signal
+        const outcome = await postChatWithAdaptiveDialect({
+          endpoint,
+          model,
+          messages,
+          stream: false,
+          maxTokens: opts.maxTokens ?? 1024,
+          temperature: opts.temperature ?? 0,
+          signal,
+          doFetch,
+          augmentPayload: (payload) => {
+            if (endpoint.sendDisableThinking || shouldDisableThinking(endpoint.baseUrl, model)) {
+              payload.chat_template_kwargs = { enable_thinking: false };
+            }
+          }
         });
-
-        if (!res.ok) {
-          errors.push(`[${endpoint.providerLabel}/${model}] ${await readErrorBody(res)}`);
+        if ('error' in outcome) {
+          errors.push(`[${endpoint.providerLabel}/${model}] ${outcome.error}`);
           continue;
         }
+        const res = outcome.res;
 
         const json = (await res.json()) as {
           choices?: Array<{ message?: { content?: string }; text?: string }>;

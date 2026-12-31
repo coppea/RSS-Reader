@@ -9,6 +9,8 @@ import {
   isAlreadyTargetLang,
   parseBatchTranslateOutput,
   parseModelChain,
+  REASONING_MAX_TOKENS_FLOOR,
+  resetChatDialectCache,
   stripThinkTags,
   SUMMARY_MAX_TOKENS,
   ThinkStreamFilter
@@ -88,6 +90,7 @@ function makeSseResponse(chunks: string[]): Response {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  resetChatDialectCache();
 });
 
 describe('M3 AI helpers', () => {
@@ -296,6 +299,155 @@ describe('M3 AI settings & SSE routes', () => {
     const done3 = events3.find((e) => e.event === 'done')?.data as { cached: boolean };
     expect(done3.cached).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('adapts chat payload dialect for reasoning models: max_completion_tokens retry, temperature drop, and cache', async () => {
+    const { app, db } = createTestHarness();
+    const entryId = seedEntry(db, {
+      title: 'Reasoning Model Test',
+      html: '<p>Body text for a concise summary.</p>',
+      text: 'Body text for a concise summary.'
+    });
+    await app.request('/api/ai/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        summaryBaseUrl: 'https://gpt.example/v1',
+        summaryApiKey: 'sk-test-key',
+        summaryModels: 'gpt-5.6-terra'
+      })
+    });
+
+    const payloads: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      payloads.push(body);
+      if ('max_tokens' in body) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message:
+                "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."
+            }
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if ('temperature' in body) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message:
+                "Unsupported value: 'temperature' does not support 0.3 with this model. Only the default (1) value is supported."
+            }
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return makeSseResponse([
+        'data: {"choices":[{"delta":{"content":"短摘要。"}}]}\n\n',
+        'data: [DONE]\n\n'
+      ]);
+    });
+
+    const r1 = await app.request(`/api/entries/${entryId}/ai/summary`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sourceMode: 'feed' })
+    });
+    expect(r1.status).toBe(200);
+    const events = parseSseEvents(await r1.text());
+    const done = events.find((e) => e.event === 'done')?.data as { markdown: string; cached: boolean };
+    expect(done.markdown).toBe('短摘要。');
+    expect(done.cached).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(payloads[0]).toMatchObject({ max_tokens: SUMMARY_MAX_TOKENS, temperature: 0.3 });
+    expect('max_completion_tokens' in payloads[0]).toBe(false);
+    expect(payloads[1]).toMatchObject({ max_completion_tokens: REASONING_MAX_TOKENS_FLOOR, temperature: 0.3 });
+    expect('max_tokens' in payloads[1]).toBe(false);
+    expect(payloads[2]).toMatchObject({ max_completion_tokens: REASONING_MAX_TOKENS_FLOOR });
+    expect('temperature' in payloads[2]).toBe(false);
+    expect('max_tokens' in payloads[2]).toBe(false);
+
+    // The learned dialect is reused directly, with no extra 400 round-trips.
+    const r2 = await app.request(`/api/entries/${entryId}/ai/summary`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sourceMode: 'feed', force: true })
+    });
+    const events2 = parseSseEvents(await r2.text());
+    expect(events2.find((e) => e.event === 'done')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(payloads[3]).toMatchObject({ max_completion_tokens: REASONING_MAX_TOKENS_FLOOR });
+    expect('temperature' in payloads[3]).toBe(false);
+    expect('max_tokens' in payloads[3]).toBe(false);
+  });
+
+  it('adapts non-stream chat payloads (test channel) with reasoning token floor and dialect cache', async () => {
+    const { app } = createTestHarness();
+    await app.request('/api/ai/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        summaryBaseUrl: 'https://gpt2.example/v1',
+        summaryApiKey: 'sk-test-key',
+        summaryModels: 'gpt-5.6-terra'
+      })
+    });
+
+    const payloads: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      payloads.push(body);
+      if ('max_tokens' in body) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message:
+                "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."
+            }
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: '连通性正常' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    const t1 = (await (
+      await app.request('/api/ai/test', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ channel: 'summary' })
+      })
+    ).json()) as { ok: boolean; model?: string };
+    expect(t1.ok).toBe(true);
+    expect(t1.model).toBe('gpt-5.6-terra');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(payloads[0]).toMatchObject({ max_tokens: 32, temperature: 0, stream: false });
+    expect(payloads[1]).toMatchObject({
+      max_completion_tokens: REASONING_MAX_TOKENS_FLOOR,
+      temperature: 0,
+      stream: false
+    });
+    expect('max_tokens' in payloads[1]).toBe(false);
+
+    const t2 = (await (
+      await app.request('/api/ai/test', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ channel: 'summary' })
+      })
+    ).json()) as { ok: boolean };
+    expect(t2.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(payloads[2]).toMatchObject({
+      max_completion_tokens: REASONING_MAX_TOKENS_FLOOR,
+      temperature: 0
+    });
+    expect('max_tokens' in payloads[2]).toBe(false);
   });
 
   it('translates English blocks concurrently, skips Chinese blocks, sends enable_thinking=false for Bilibili, and caches results', async () => {
