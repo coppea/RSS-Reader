@@ -1511,12 +1511,13 @@ fun ArticleScreen(
     }
 }
 
-// 胶囊展开 / 收起：沿用 mochi 高度变化的弹簧节奏（MochiMotionTokens.Settle，临界阻尼，response 0.28s），阈值按像素换算
+// 胶囊展开 / 收起：对齐 mochi 底栏滚动收起的节奏（MochiMotionTokens.Present，response 0.42s、阻尼 0.86，尾部有极轻回弹），
+// 按像素阈值换算成高度弹簧，点开和滚动收起都更慢、更软
 private val CapsuleExpandSpec: FiniteAnimationSpec<IntSize> =
-    (MochiMotionTokens.Settle as? SpringSpec<Float>)?.let { settle ->
+    (MochiMotionTokens.Present as? SpringSpec<Float>)?.let { present ->
         spring<IntSize>(
-            dampingRatio = settle.dampingRatio,
-            stiffness = settle.stiffness,
+            dampingRatio = present.dampingRatio,
+            stiffness = present.stiffness,
             visibilityThreshold = IntSize(1, 1),
         )
     } ?: spring<IntSize>(visibilityThreshold = IntSize(1, 1))
