@@ -16,6 +16,7 @@ import {
   saveCachedAiResult,
   streamChatCompletion,
   stripHtmlToText,
+  SUMMARY_MAX_TOKENS,
   SUMMARY_PROMPT_VERSION,
   testAiChannel,
   TRANSLATE_PROMPT_VERSION
@@ -138,7 +139,7 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
         const messages = buildSummaryMessages(title, sourceText, lang, settings.summaryPromptExtra);
         const result = await streamChatCompletion(endpoint, messages, {
           signal: abortController.signal,
-          maxTokens: 1200,
+          maxTokens: SUMMARY_MAX_TOKENS,
           temperature: 0.3,
           onDelta: async (delta) => {
             if (!abortController.signal.aborted) {

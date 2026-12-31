@@ -4,11 +4,13 @@ import { openDatabase } from '../src/db.js';
 import { FeedScheduler } from '../src/scheduler.js';
 import { createApp } from '../src/app.js';
 import {
+  buildSummaryMessages,
   groupTranslateBlocks,
   isAlreadyTargetLang,
   parseBatchTranslateOutput,
   parseModelChain,
   stripThinkTags,
+  SUMMARY_MAX_TOKENS,
   ThinkStreamFilter
 } from '../src/ai.js';
 
@@ -121,6 +123,26 @@ describe('M3 AI helpers', () => {
     expect(isAlreadyTargetLang('你好世界这是中文内容', 'en')).toBe(false);
   });
 
+  it('builds a concise paragraph summary prompt with hard length limits', () => {
+    const messages = buildSummaryMessages('标题', '正文内容', 'zh-CN');
+    expect(messages).toHaveLength(2);
+    expect(messages[0].role).toBe('system');
+    expect(messages[0].content).toContain('不编造原文没有的事实');
+    const user = messages[1].content;
+    expect(user).toContain('简体中文');
+    expect(user).toContain('2–4 句');
+    expect(user).toContain('120 字');
+    expect(user).toContain('不要关键词');
+    expect(user).not.toContain('核心要点');
+    expect(user).not.toContain('一句话结论');
+    expect(user).not.toContain('补充要求');
+
+    const withExtra = buildSummaryMessages('T', 'Body', 'en', '  focus on pricing  ');
+    expect(withExtra[1].content).toContain('English');
+    expect(withExtra[1].content).toContain('补充要求（与上述规则冲突时以此为准）：focus on pricing');
+    expect(SUMMARY_MAX_TOKENS).toBe(400);
+  });
+
   it('groups translation blocks and parses numbered batch output with strict fallback', () => {
     const blocks = [
       { id: 'b0', text: 'First paragraph.' },
@@ -216,7 +238,7 @@ describe('M3 AI settings & SSE routes', () => {
     });
 
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const body = JSON.parse(String(init?.body || '{}')) as { model?: string };
+      const body = JSON.parse(String(init?.body || '{}')) as { model?: string; max_tokens?: number };
       if (body.model === 'failing-model') {
         return new Response(JSON.stringify({ error: { message: 'model unavailable' } }), { status: 503 });
       }
@@ -240,6 +262,8 @@ describe('M3 AI settings & SSE routes', () => {
       .join('');
     expect(deltas).toBe('**一句话结论**：单容器轻量 RSS 阅读器。');
     expect(deltas).not.toContain('思考');
+    const workingBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body || '{}')) as { max_tokens?: number };
+    expect(workingBody.max_tokens).toBe(400);
 
     const done1 = events1.find((e) => e.event === 'done')?.data as {
       markdown: string;
