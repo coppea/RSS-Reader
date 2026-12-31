@@ -73,13 +73,15 @@ fun ScopedTimelineScreen(
     val haptic = LocalHapticFeedback.current
 
     val isHiddenLocked = route.filterWire == EntryFilter.HIDDEN.wire
+    val isStarredLocked = route.filterWire == EntryFilter.STARRED.wire
+    val isLocked = isHiddenLocked || isStarredLocked
     var activeFilter by rememberSaveable(route.feedId, route.group, route.filterWire) {
         val initial = when {
-            isHiddenLocked -> EntryFilter.HIDDEN
+            isLocked -> EntryFilter.fromWire(route.filterWire)
             !route.filterWire.isNullOrBlank() -> EntryFilter.fromWire(route.filterWire)
             else -> state.prefs.defaultFilter
         }
-        mutableStateOf(if (!isHiddenLocked && initial == EntryFilter.HIDDEN) EntryFilter.UNREAD else initial)
+        mutableStateOf(if (!isLocked && initial == EntryFilter.HIDDEN) EntryFilter.UNREAD else initial)
     }
     var searchInput by rememberSaveable(route.feedId, route.group, route.filterWire) { mutableStateOf("") }
     var searchQuery by rememberSaveable(route.feedId, route.group, route.filterWire) { mutableStateOf("") }
@@ -101,7 +103,7 @@ fun ScopedTimelineScreen(
 
     val currentFeed = route.feedId?.let { id -> state.feeds.firstOrNull { it.id == id } }
     val screenTitle = currentFeed?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) } ?: route.title
-    val groupName = if (currentFeed == null && !isHiddenLocked) route.group?.takeIf { it.isNotBlank() } else null
+    val groupName = if (currentFeed == null && !isLocked) route.group?.takeIf { it.isNotBlank() } else null
 
     suspend fun loadPage(reset: Boolean) {
         if (reset) {
@@ -154,7 +156,9 @@ fun ScopedTimelineScreen(
     }
 
     val displayedEntries = remember(entries, state.entryStateOverrides) {
-        entries.map { it.withStateOverride(state.entryStateOverrides) }
+        val overridden = entries.map { it.withStateOverride(state.entryStateOverrides) }
+        // 星标列表里取消星标后立即移除该条，不必等重新拉取。
+        if (isStarredLocked) overridden.filter { it.starred } else overridden
     }
 
     val cs = MochiTheme.colorScheme
@@ -273,7 +277,7 @@ fun ScopedTimelineScreen(
                         }
                     }
 
-                    !isHiddenLocked && displayedEntries.any { !it.read } -> {
+                    !isLocked && displayedEntries.any { !it.read } -> {
                         MochiBarIconButton(
                             onClick = { confirmMarkAll = true },
                             navId = "scoped.markall",
@@ -303,7 +307,7 @@ fun ScopedTimelineScreen(
                 loadPage(reset = true)
             },
         ) {
-            if (!isHiddenLocked) {
+            if (!isLocked) {
                 item(key = "filter-segment") {
                     MochiSegmentedControl(
                         selectedIndex = selectedFilterIdx,

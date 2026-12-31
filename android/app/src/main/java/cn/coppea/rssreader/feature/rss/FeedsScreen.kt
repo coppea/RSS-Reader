@@ -277,6 +277,30 @@ fun FeedsScreen(
             }
 
             if (trimmedQuery.isEmpty()) {
+                mochiListSection(key = "starred-entry") {
+                    row(key = "starred-entry-row") {
+                        MochiListRow(
+                            title = "星标文章",
+                            subtitle = "收藏的文章都在这里",
+                            leadingStyle = MochiListLeadingStyle.Tile,
+                            leading = {
+                                MochiListIconTile(containerColor = amber) {
+                                    MochiLucideIcon("star", size = 16.dp)
+                                }
+                            },
+                            chevron = true,
+                            onClick = {
+                                onOpenScopedTimeline(
+                                    AppRoute.ScopedTimeline(
+                                        filterWire = EntryFilter.STARRED.wire,
+                                        title = "星标文章",
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+
                 if (errorFeeds.isNotEmpty()) {
                     mochiListSection(
                         key = "error-feeds",

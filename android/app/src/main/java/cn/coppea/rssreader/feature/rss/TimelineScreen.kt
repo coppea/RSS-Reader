@@ -17,8 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
@@ -30,15 +28,11 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiActivityIndicator
-import ui.feice.mochi.basic.MochiBarIconDropdown
 import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiItem
-import ui.feice.mochi.basic.MochiPageMenuHost
 import ui.feice.mochi.basic.MochiSearchBar
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
@@ -52,8 +46,8 @@ import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
-private val PRIMARY_FILTERS = listOf(EntryFilter.UNREAD, EntryFilter.ALL, EntryFilter.STARRED)
-private val PRIMARY_FILTER_LABELS = persistentListOf("未读", "全部", "星标")
+private val PRIMARY_FILTERS = listOf(EntryFilter.UNREAD, EntryFilter.ALL)
+private val PRIMARY_FILTER_LABELS = persistentListOf("未读", "全部")
 
 @Composable
 fun TimelineScreen(
@@ -71,22 +65,7 @@ fun TimelineScreen(
     var searchInput by rememberSaveable { mutableStateOf(state.searchQuery) }
     var expandedCollapsedIds by remember(state.filter) { mutableStateOf(setOf<Long>()) }
     var actionEntry by remember { mutableStateOf<EntrySummaryDto?>(null) }
-    var menuOpen by remember { mutableStateOf(false) }
-    var confirmMarkAll by remember { mutableStateOf(false) }
     val actionSheet = rememberSaveableMochiSheetState()
-
-    val menuItems = remember {
-        persistentListOf(
-            MochiItem(label = PRIMARY_FILTER_LABELS[0]),
-            MochiItem(label = PRIMARY_FILTER_LABELS[1]),
-            MochiItem(label = PRIMARY_FILTER_LABELS[2]),
-            MochiItem(
-                label = "全部标为已读",
-                divider = true,
-                icon = { tint -> MochiLucideIcon("check-check", size = 18.dp, tint = tint) },
-            ),
-        )
-    }
 
     LaunchedEffect(state.config.normalizedBase, state.config.apiToken) {
         if (state.config.isReady) {
@@ -123,33 +102,21 @@ fun TimelineScreen(
     val slate = appTone(AppTone.Slate)
     val purple = appTone(AppTone.Purple)
 
-    MochiPageMenuHost {
     MochiLazyCompactTitleScaffold(
         title = "阅读",
         listState = listState,
         actions = {
             if (state.config.isReady) {
                 val selectedFilterIdx = PRIMARY_FILTERS.indexOf(state.filter).coerceAtLeast(0)
-                MochiBarIconDropdown(
-                    expanded = menuOpen,
-                    onExpandedChange = { menuOpen = it },
-                    items = menuItems,
-                    onItemClick = { index ->
-                        menuOpen = false
-                        when (index) {
-                            0 -> scope.launch { store.selectFilter(PRIMARY_FILTERS[0]) }
-                            1 -> scope.launch { store.selectFilter(PRIMARY_FILTERS[1]) }
-                            2 -> scope.launch { store.selectFilter(PRIMARY_FILTERS[2]) }
-                            3 -> confirmMarkAll = true
-                        }
-                    },
+                MochiSegmentedControl(
                     selectedIndex = selectedFilterIdx,
-                    navId = "timeline.more",
-                    contentKey = "more",
-                    modifier = Modifier.semantics { contentDescription = "筛选与更多操作" },
-                ) {
-                    MochiLucideIcon("ellipsis", size = 19.dp)
-                }
+                    onSelect = { idx ->
+                        val target = PRIMARY_FILTERS.getOrElse(idx) { EntryFilter.UNREAD }
+                        scope.launch { store.selectFilter(target) }
+                    },
+                    items = PRIMARY_FILTER_LABELS,
+                    behavior = MochiSegmentedDefaults.behavior(height = 32.dp, segmentPadding = 12.dp),
+                )
             }
         },
         searchBar = if (state.config.isReady) {
@@ -258,7 +225,6 @@ fun TimelineScreen(
                         val emptyMsg = when {
                             state.searchQuery.isNotBlank() -> "换个关键词试试，或切换到「全部」。"
                             state.filter == EntryFilter.UNREAD -> "下拉可刷新最新文章，或前往「订阅」页添加订阅源。"
-                            state.filter == EntryFilter.STARRED -> "左滑或阅读时点星标收藏喜欢的内容。"
                             else -> "下拉可刷新最新文章，或前往「订阅」页添加订阅源。"
                         }
                         MochiEmptyState(
@@ -366,7 +332,6 @@ fun TimelineScreen(
                 }
             }
         }
-    }
 
     val targetEntry = actionEntry
 
@@ -403,25 +368,5 @@ fun TimelineScreen(
                 }
             }
         },
-    )
-
-    MochiDialog(
-        visible = confirmMarkAll,
-        onDismissRequest = { confirmMarkAll = false },
-        title = "全部标为已读？",
-        message = "将所有订阅源的未读文章全部标为已读。",
-        actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
-                confirmMarkAll = false
-            },
-            MochiDialogAction("确认", MochiDialogActionRole.Destructive) {
-                confirmMarkAll = false
-                scope.launch {
-                    store.markAllRead()
-                        .onSuccess { count -> toast.show("已标读 $count 篇文章") }
-                        .onFailure { toast.show("操作失败", subtitle = it.message) }
-                }
-            },
-        ),
     )
 }
