@@ -412,7 +412,7 @@ fun FeedsScreen(
 
                     mochiListSection(
                         key = "group-$groupName",
-                        footer = if (groupName == filteredGroupedFeeds.lastKey()) {
+                        footer = if (groupName == filteredGroupedFeeds.keys.lastOrNull()) {
                             "左滑订阅源可刷新、编辑、删除；长按订阅源或分组、或点分组右侧菜单可查看更多操作。"
                         } else {
                             null
