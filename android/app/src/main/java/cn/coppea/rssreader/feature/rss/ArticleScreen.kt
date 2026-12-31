@@ -17,8 +17,10 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -59,7 +61,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -966,7 +970,7 @@ fun ArticleScreen(
             )
         }
 
-        // Minimal auto-hiding top bar (Back only)
+        // Minimal auto-hiding top bar (Back + menu)
         AnimatedVisibility(
             visible = !hideChrome && !findBarOpen,
             enter = slideInVertically(animationSpec = tween(160)) { -it } + fadeIn(animationSpec = tween(140)),
@@ -987,7 +991,7 @@ fun ArticleScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.Start,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -997,6 +1001,19 @@ fun ArticleScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         MochiBackButton(history = backTitle)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(MochiCapsule)
+                            .background(floatingChipBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MochiBarIconButton(
+                            onClick = { readerHubSheet.show() },
+                            modifier = Modifier.semantics { contentDescription = "更多操作" },
+                        ) {
+                            MochiLucideIcon("ellipsis")
+                        }
                     }
                 }
             }
@@ -1061,7 +1078,7 @@ fun ArticleScreen(
             }
         }
 
-        // Right-side quick action capsule (collapsed mini pill by default, tap to expand, any scroll collapses)
+        // Right-side quick action capsule (mini toggle pill by default; tap to expand, any scroll collapses)
         AnimatedVisibility(
             visible = !findBarOpen && detail != null && !loadingEntry && !extracting,
             enter = fadeIn(animationSpec = tween(140)),
@@ -1071,6 +1088,11 @@ fun ArticleScreen(
                 .navigationBarsPadding()
                 .padding(end = 12.dp, bottom = 96.dp),
         ) {
+            val toggleRotation by animateFloatAsState(
+                targetValue = if (railExpanded) 180f else 0f,
+                animationSpec = MochiMotionTokens.Pop,
+                label = "capsuleToggleRotation",
+            )
             Box(
                 modifier = Modifier
                     .animateContentSize(
@@ -1081,75 +1103,82 @@ fun ArticleScreen(
                     .background(capsuleBg),
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                if (railExpanded) {
-                    Column(
-                        modifier = Modifier.padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        MochiIconButton(
-                            onClick = {
-                                scope.launch {
-                                    store.setEntryState(activeEntryId, starred = !isStarred)
-                                        .onSuccess { toast.show(if (!isStarred) "已加入星标" else "已取消星标") }
-                                        .onFailure { toast.show("操作失败", subtitle = it.message) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (railExpanded) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CapsuleStaggerItem(index = 3) {
+                                MochiIconButton(
+                                    onClick = {
+                                        scope.launch {
+                                            store.setEntryState(activeEntryId, starred = !isStarred)
+                                                .onSuccess { toast.show(if (!isStarred) "已加入星标" else "已取消星标") }
+                                                .onFailure { toast.show("操作失败", subtitle = it.message) }
+                                        }
+                                    },
+                                    colors = railIconColors,
+                                    modifier = Modifier.semantics { contentDescription = if (isStarred) "取消星标" else "星标" },
+                                ) {
+                                    MochiLucideIcon(
+                                        name = "star",
+                                        size = 19.dp,
+                                        tint = if (isStarred) amber else cs.onSurface,
+                                    )
                                 }
-                            },
-                            colors = railIconColors,
-                            modifier = Modifier.semantics { contentDescription = if (isStarred) "取消星标" else "星标" },
-                        ) {
-                            MochiLucideIcon(
-                                name = "star",
-                                size = 19.dp,
-                                tint = if (isStarred) amber else cs.onSurface,
-                            )
-                        }
-                        MochiIconButton(
-                            onClick = shareArticle,
-                            colors = railIconColors,
-                            modifier = Modifier.semantics { contentDescription = "分享" },
-                        ) {
-                            MochiLucideIcon(name = "share-2", size = 18.dp, tint = cs.onSurface)
-                        }
-                        MochiIconButton(
-                            onClick = {
-                                val url = detail?.url.orEmpty()
-                                if (url.isNotBlank()) {
-                                    openExternal(url)
-                                } else {
-                                    toast.show("该文章缺少原文链接")
+                            }
+                            CapsuleStaggerItem(index = 2) {
+                                MochiIconButton(
+                                    onClick = shareArticle,
+                                    colors = railIconColors,
+                                    modifier = Modifier.semantics { contentDescription = "分享" },
+                                ) {
+                                    MochiLucideIcon(name = "share-2", size = 18.dp, tint = cs.onSurface)
                                 }
-                            },
-                            colors = railIconColors,
-                            modifier = Modifier.semantics { contentDescription = "打开原文" },
-                        ) {
-                            MochiLucideIcon(name = "globe", size = 19.dp, tint = cs.onSurface)
-                        }
-                        MochiIconButton(
-                            onClick = {
-                                railExpanded = false
-                                hideChrome = false
-                                findBarOpen = true
-                            },
-                            colors = railIconColors,
-                            modifier = Modifier.semantics { contentDescription = "页内查找" },
-                        ) {
-                            MochiLucideIcon(name = "search", size = 19.dp, tint = cs.onSurface)
-                        }
-                        MochiIconButton(
-                            onClick = { readerHubSheet.show() },
-                            colors = railIconColors,
-                            modifier = Modifier.semantics { contentDescription = "更多操作" },
-                        ) {
-                            MochiLucideIcon(name = "ellipsis", size = 19.dp, tint = cs.onSurface)
+                            }
+                            CapsuleStaggerItem(index = 1) {
+                                MochiIconButton(
+                                    onClick = {
+                                        val url = detail?.url.orEmpty()
+                                        if (url.isNotBlank()) {
+                                            openExternal(url)
+                                        } else {
+                                            toast.show("该文章缺少原文链接")
+                                        }
+                                    },
+                                    colors = railIconColors,
+                                    modifier = Modifier.semantics { contentDescription = "打开原文" },
+                                ) {
+                                    MochiLucideIcon(name = "globe", size = 19.dp, tint = cs.onSurface)
+                                }
+                            }
+                            CapsuleStaggerItem(index = 0) {
+                                MochiIconButton(
+                                    onClick = {
+                                        railExpanded = false
+                                        hideChrome = false
+                                        findBarOpen = true
+                                    },
+                                    colors = railIconColors,
+                                    modifier = Modifier.semantics { contentDescription = "页内查找" },
+                                ) {
+                                    MochiLucideIcon(name = "search", size = 19.dp, tint = cs.onSurface)
+                                }
+                            }
                         }
                     }
-                } else {
+                    // 底部常驻把手：展开时 chevron 旋转成朝下，点按展开 / 收起
                     MochiIconButton(
-                        onClick = { railExpanded = true },
+                        onClick = { railExpanded = !railExpanded },
                         colors = railIconColors,
-                        modifier = Modifier.semantics { contentDescription = "展开快捷操作" },
+                        modifier = Modifier.semantics {
+                            contentDescription = if (railExpanded) "收起快捷操作" else "展开快捷操作"
+                        },
                     ) {
-                        MochiLucideIcon(name = "ellipsis", size = 19.dp, tint = cs.onSurface)
+                        Box(modifier = Modifier.rotate(toggleRotation)) {
+                            MochiLucideIcon(name = "chevron-up", size = 20.dp, tint = cs.onSurface)
+                        }
                     }
                 }
             }
@@ -1538,6 +1567,31 @@ private val CapsuleExpandSpec: FiniteAnimationSpec<IntSize> =
             visibilityThreshold = IntSize(1, 1),
         )
     } ?: spring<IntSize>(visibilityThreshold = IntSize(1, 1))
+
+// 展开时上方操作由下往上错峰淡入：离底部把手最近的先出现，带回弹的短弹簧 + 轻微上浮
+@Composable
+private fun CapsuleStaggerItem(
+    index: Int,
+    content: @Composable () -> Unit,
+) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(index * 45L)
+        progress.animateTo(1f, animationSpec = MochiMotionTokens.Pop)
+    }
+    Box(
+        modifier = Modifier.graphicsLayer {
+            val p = progress.value
+            alpha = p.coerceIn(0f, 1f)
+            val scale = 0.82f + 0.18f * p
+            scaleX = scale
+            scaleY = scale
+            translationY = (1f - p) * 12.dp.toPx()
+        },
+    ) {
+        content()
+    }
+}
 
 @Composable
 private fun SafeLucideIcon(
