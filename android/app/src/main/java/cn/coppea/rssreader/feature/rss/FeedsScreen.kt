@@ -34,6 +34,8 @@ import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.AppEmptyState
 import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppSwipeAction
+import cn.coppea.rssreader.core.ui.AppSwipeRow
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
@@ -61,8 +63,6 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import ui.feice.mochi.list.MochiSwipeAction
-import ui.feice.mochi.list.MochiSwipeRow
 
 @Composable
 fun FeedsScreen(
@@ -124,26 +124,26 @@ fun FeedsScreen(
         groupActionSheet.show()
     }
 
-    fun buildFeedSwipeActions(feed: FeedDto, feedTitle: String): List<MochiSwipeAction> {
-        val deleteAction = MochiSwipeAction(
+    fun buildFeedSwipeActions(feed: FeedDto, feedTitle: String): List<AppSwipeAction> {
+        val deleteAction = AppSwipeAction(
             label = "删除",
             color = red,
-            onClick = { pendingDeleteFeed = feed },
+            onTrigger = { pendingDeleteFeed = feed },
             icon = { tint -> AppIcon("trash-2", size = 18.dp, tint = tint) },
         )
-        val editAction = MochiSwipeAction(
+        val editAction = AppSwipeAction(
             label = "编辑",
             color = amber,
-            onClick = {
+            onTrigger = {
                 editingFeed = feed
                 editorSheet.show()
             },
             icon = { tint -> AppIcon("pencil", size = 18.dp, tint = tint) },
         )
-        val refreshAction = MochiSwipeAction(
+        val refreshAction = AppSwipeAction(
             label = "刷新",
             color = blue,
-            onClick = {
+            onTrigger = {
                 scope.launch {
                     store.refreshSingleFeed(feed.id)
                         .onSuccess { res ->
@@ -320,7 +320,7 @@ fun FeedsScreen(
                     if (errorSectionExpanded) {
                         rows(errorFeeds, key = { "err-${it.id}" }) { feed ->
                             val feedTitle = RssFormatters.displayFeedName(feed.title, feed.siteUrl)
-                            MochiSwipeRow(
+                            AppSwipeRow(
                                 actions = buildFeedSwipeActions(feed, feedTitle),
                                 fullSwipe = false,
                             ) {
@@ -482,7 +482,7 @@ fun FeedsScreen(
                                 else -> feed.url
                             }
 
-                            MochiSwipeRow(
+                            AppSwipeRow(
                                 actions = buildFeedSwipeActions(feed, feedTitle),
                                 fullSwipe = false,
                             ) {

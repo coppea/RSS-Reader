@@ -23,6 +23,8 @@ import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppEmptyState
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppPill
+import cn.coppea.rssreader.core.ui.AppSwipeAction
+import cn.coppea.rssreader.core.ui.AppSwipeRow
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBackButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
@@ -39,8 +41,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import ui.feice.mochi.list.MochiSwipeAction
-import ui.feice.mochi.list.MochiSwipeRow
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -183,14 +183,14 @@ fun RulesScreen(
                     }
                 }
 
-                val deleteAction = MochiSwipeAction(
+                val deleteAction = AppSwipeAction(
                     label = "删除",
                     color = red,
-                    onClick = { pendingDelete = rule },
+                    onTrigger = { pendingDelete = rule },
                     icon = { tint -> AppIcon("trash-2", size = 18.dp, tint = tint) },
                 )
 
-                MochiSwipeRow(
+                AppSwipeRow(
                     actions = listOf(deleteAction),
                     fullSwipe = false,
                 ) {

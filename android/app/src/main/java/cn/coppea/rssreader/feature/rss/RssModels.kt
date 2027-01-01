@@ -9,7 +9,6 @@ import java.text.Collator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import ui.feice.mochi.list.LoadMoreState
 
 @Serializable
 data class FeedDto(

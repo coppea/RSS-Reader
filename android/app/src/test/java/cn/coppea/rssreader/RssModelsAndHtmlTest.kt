@@ -19,7 +19,6 @@ import cn.coppea.rssreader.feature.rss.formatFindMatchCounter
 import cn.coppea.rssreader.feature.rss.resolveArticleBody
 import cn.coppea.rssreader.feature.rss.resolveArticleBodySource
 import cn.coppea.rssreader.feature.rss.resolveLoadMoreState
-import ui.feice.mochi.list.LoadMoreState
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
