@@ -82,6 +82,8 @@ data class RssUiState(
     val hasMore: Boolean = false,
     val filter: EntryFilter = EntryFilter.UNREAD,
     val selectedLabel: String? = null,
+    // 阅读页分组筛选：null = 「全部」；与 filter / selectedLabel / searchQuery 同时生效（服务端独立 AND）
+    val selectedGroup: String? = null,
     val searchQuery: String = "",
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
@@ -505,6 +507,7 @@ class RssStore(
                 val cached = withContext(ioDispatcher) {
                     storage.queryTimeline(
                         filter = _state.value.filter,
+                        group = _state.value.selectedGroup,
                         label = _state.value.selectedLabel,
                         query = _state.value.searchQuery,
                         limit = 30,
@@ -529,9 +532,12 @@ class RssStore(
         }
 
         val current = _state.value
+        // 分组被删空 / 改名后，原先选中的分组已不存在：退回「全部」，避免时间线永远空着
+        val nextGroup = current.selectedGroup?.takeIf { it in groupFeedNames(lastPage.feeds) }
         _state.update {
             it.copy(
                 feeds = lastPage.feeds,
+                selectedGroup = nextGroup,
                 unreadTotal = lastPage.unreadTotal,
                 isOffline = false,
                 error = null,
@@ -542,6 +548,7 @@ class RssStore(
             val localPage = withContext(ioDispatcher) {
                 storage.queryTimeline(
                     filter = current.filter,
+                    group = nextGroup,
                     label = current.selectedLabel,
                     query = "",
                     limit = 30,
@@ -584,7 +591,13 @@ class RssStore(
         return api.getFeeds(cfg.normalizedBase, cfg.apiToken)
             .onSuccess { feeds ->
                 withContext(ioDispatcher) { runCatching { storage.replaceFeeds(feeds) } }
-                _state.update { it.copy(feeds = feeds, isOffline = false) }
+                val prevGroup = _state.value.selectedGroup
+                val nextGroup = prevGroup?.takeIf { it in groupFeedNames(feeds) }
+                _state.update { it.copy(feeds = feeds, selectedGroup = nextGroup, isOffline = false) }
+                // 选中的分组被改名 / 删空：时间线还停在旧分组，立刻退回「全部」重拉
+                if (prevGroup != null && nextGroup == null) {
+                    reloadTimeline(showSpinner = false)
+                }
             }
     }
 
@@ -597,6 +610,7 @@ class RssStore(
             base = cfg.normalizedBase,
             token = cfg.apiToken,
             filter = st.filter,
+            group = st.selectedGroup,
             label = st.selectedLabel,
             query = st.searchQuery,
             cursor = null,
@@ -622,6 +636,7 @@ class RssStore(
             val cached = withContext(ioDispatcher) {
                 storage.queryTimeline(
                     filter = st.filter,
+                    group = st.selectedGroup,
                     label = st.selectedLabel,
                     query = st.searchQuery,
                     limit = 30,
@@ -657,6 +672,7 @@ class RssStore(
                 runCatching {
                     storage.queryTimeline(
                         filter = st.filter,
+                        group = st.selectedGroup,
                         label = st.selectedLabel,
                         query = st.searchQuery,
                         limit = 30,
@@ -687,6 +703,7 @@ class RssStore(
             base = cfg.normalizedBase,
             token = cfg.apiToken,
             filter = st.filter,
+            group = st.selectedGroup,
             label = st.selectedLabel,
             query = st.searchQuery,
             cursor = st.nextCursor,
@@ -1089,6 +1106,17 @@ class RssStore(
         val clean = label?.trim()?.takeIf { it.isNotEmpty() }
         if (_state.value.selectedLabel == clean) return
         _state.update { it.copy(selectedLabel = clean, nextCursor = null, hasMore = false, loadMoreError = null) }
+        reloadTimeline(showSpinner = true)
+    }
+
+    /**
+     * 阅读页分组胶囊切换：[group] 为 null 表示「全部」。
+     * 重置游标与分页后重拉第一页；离线时由 [reloadTimeline] 回退到带 group 的本地查询。
+     */
+    suspend fun selectGroup(group: String?) {
+        val clean = group?.trim()?.takeIf { it.isNotEmpty() }
+        if (_state.value.selectedGroup == clean) return
+        _state.update { it.copy(selectedGroup = clean, nextCursor = null, hasMore = false, loadMoreError = null) }
         reloadTimeline(showSpinner = true)
     }
 

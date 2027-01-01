@@ -427,4 +427,37 @@ class RssStoreTest {
         assertTrue(store.state.value.isOffline)
         assertEquals(2, store.state.value.entries.size)
     }
+
+    @Test
+    fun selectGroupFiltersTimelineByGroupAndResetsToAll() = runBlocking {
+        seedTwoUnreadInMemoryAndStorage()
+        val timelineQueries = mutableListOf<String>()
+        handler = { ex ->
+            when (ex.requestURI.path) {
+                "/api/timeline" -> {
+                    timelineQueries.add(ex.requestURI.query.orEmpty())
+                    respond(ex, 200, """{"items":[],"nextCursor":null,"hasMore":false,"unreadTotal":2}""")
+                }
+                else -> respond(ex, 404, """{"error":"not found"}""")
+            }
+        }
+
+        store.selectGroup("新闻")
+        val grouped = store.state.value
+        assertEquals("新闻", grouped.selectedGroup)
+        assertNull(grouped.nextCursor)
+        assertTrue(grouped.entries.isEmpty())
+        assertTrue(timelineQueries.last().contains("group=新闻"))
+
+        // 重复点同一颗胶囊不重复请求
+        store.selectGroup("新闻")
+        assertEquals(1, timelineQueries.size)
+
+        // 点回「全部」：请求里不再带 group
+        store.selectGroup(null)
+        val all = store.state.value
+        assertNull(all.selectedGroup)
+        assertEquals(2, timelineQueries.size)
+        assertFalse(timelineQueries.last().contains("group="))
+    }
 }

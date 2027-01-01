@@ -39,6 +39,8 @@ internal const val TimelineSwipeFullFraction = 0.25f
 /** 时间线行操作按钮槽宽：68dp 时文字区 60dp，刚好放下「取消星标」（14sp 四字约 56dp），再窄会裁字。 */
 internal val TimelineSwipeActionWidth = 68.dp
 
+internal const val TIMELINE_SWIPE_FOOTER = "右滑星标，左滑标为已读/未读，长按批量标为已读。"
+
 internal fun formatFeedRefreshResult(res: RefreshFeedResultDto): String = when (res.status) {
     "error" -> res.error ?: "刷新失败"
     "not_modified" -> "暂无更新"
@@ -210,10 +212,11 @@ internal fun LazyListScope.timelineEntriesSection(
     toast: MochiToastState,
     loadMoreState: MochiLoadMoreState,
     onLoadMore: () -> Unit,
+    footer: String = TIMELINE_SWIPE_FOOTER,
 ) {
     mochiListSection(
         key = sectionKey,
-        footer = "右滑星标，左滑标为已读/未读，长按批量标为已读。",
+        footer = footer,
     ) {
         rows(entries, key = { it.id }) { entry ->
             val isCollapsed = entry.ruleState == "collapsed" && entry.id !in expandedCollapsedIds
