@@ -28,7 +28,7 @@
 
 | 批 | 内容 | 状态 |
 |---|---|---|
-| B0 | spike：Kotlin 2.5.0 + `miuix 0.9.5-rc08` + 最小 `MiuixTheme` 页 + 单测/lint/assembleRelease(R8) | 进行中（CI 验证） |
+| B0 | spike：Kotlin 2.5.0 + `miuix 0.9.5-rc08` + 最小 `MiuixTheme` 页 + 单测/lint/assembleRelease(R8) | **完成**（b7dc804，CI run 53185928424 全绿） |
 | B1 | 主题挂根（`RssTheme → MiuixTheme`；AppTones isDark 来源；`ArticlePalette` 改派生；`defaultTextStyles`） | 未开始 |
 | B2 | 开关与输入（Switch 25 / TextFieldRow 23 / Picker 19 / SearchBar 6） | 未开始 |
 | B3 | 反馈与浮层（Toast→Snackbar 36 / Dialog 18 / Sheet 10 / Loading 8 / PageMenu 6） | 未开始 |
@@ -38,6 +38,13 @@
 | B7 | 收尾（删 mochi 依赖、14 条 `Mochi*` lint、`wav` noCompress、`AGENTS.md` 第 6 条、`android.yml` job 名） | 未开始 |
 
 调用点计数为 `grep` 实测（`main@e003dd7`，29 个文件、~898 处 Mochi 引用）。
+
+### B0 实测结论（2027-01-02，CI run 53185928424）
+
+- Kotlin 2.5.0 + Compose BOM `2026.12.00`（映射 compose 1.13.1）+ `AGP 9.5.3` + Gradle 9.9.4：编译、单测、lintRelease、`assembleRelease`（R8 开启）全部通过；`mochi 0.8.8` 与 `miuix 0.9.5-rc08` 并存无冲突。
+- **compileSdk 必须升到 37.2**：`miuix 0.9.5-rc08` 全部 AAR 的元数据要求编译期 API ≥ 37.2，写法为 `compileSdk { version = release(37) { minorApiLevel = 2 } }`；`targetSdk` 保持 35、`minSdk` 保持 26。
+- **miuix-blur 声明 minSdk 33**：通过清单 `<uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />` 放行；API 26–32 设备跳过玻璃模糊，走库内纯色/fallback（官方 glass 指南口径）。
+- B0 引入的临时物：`feature/spike/MiuixSpikeScreen.kt`（不接入产品 UI，B1 挂主题时删除）；`libs.versions.toml` 新增 `miuix` 版本与 5 个库（ui/preference/icons-symbol/glass/nav）。
 
 ## 4. 文档索引
 
