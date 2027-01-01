@@ -94,29 +94,39 @@ fun SettingsScreen(
     val pink = appTone(AppTone.Pink)
     val slate = appTone(AppTone.Slate)
 
-    val aiSummaryValue = remember(state.aiSettingsSummary) {
-        when (state.aiSettingsSummary?.translateProvider) {
-            "bilibili" -> "B站免费"
-            "shared" -> "复用总结"
-            "custom" -> "自定义"
-            else -> null
+    // 与服务端 resolveSummaryEndpoint 同口径：BaseUrl 非空且至少一个模型；Key 可为空。
+    // null = 摘要尚未加载（不显示），true = 已配置，false = 未配置。
+    val aiSummaryConfigured = remember(state.aiSettingsSummary) {
+        state.aiSettingsSummary?.let { s ->
+            val hasModel = s.summaryModels.split(',', '\n', '\r').any { it.isNotBlank() }
+            s.summaryBaseUrl.isNotBlank() && hasModel
+        }
+    }
+
+    val rulesValue = remember(state.enabledRulesCount, state.rules.size) {
+        val enabled = state.enabledRulesCount
+        if (enabled == null) null else {
+            val total = state.rules.size
+            when {
+                total == 0 -> "未设置"
+                enabled >= total -> "$enabled 条启用"
+                else -> "$enabled/$total 启用"
+            }
         }
     }
 
     val retentionValue = remember(state.retentionSummary) {
         state.retentionSummary?.let { r ->
-            if (r.retentionDays == 0) "永久保留" else "保留 ${r.retentionDays} 天"
+            when {
+                r.expirableEntries > 0 -> "可清理 ${r.expirableEntries} 篇"
+                r.retentionDays <= 0 -> "不自动清理"
+                else -> "保留 ${r.retentionDays} 天"
+            }
         }
     }
 
-    val syncValue = remember(state.prefs.bgSyncIntervalHours) {
-        when (state.prefs.bgSyncIntervalHours) {
-            0 -> "已关闭"
-            1 -> "每 1 小时"
-            2 -> "每 2 小时"
-            6 -> "每 6 小时"
-            else -> "每 ${state.prefs.bgSyncIntervalHours} 小时"
-        }
+    val cacheSizeValue = remember(state.localCacheStats.dbSizeBytes) {
+        RssFormatters.formatBytes(state.localCacheStats.dbSizeBytes)
     }
 
     FeatureSettingsScaffold(title = "设置") {
@@ -200,14 +210,25 @@ fun SettingsScreen(
                     title = "AI 总结与翻译",
                     icon = "sparkles",
                     tone = purple,
-                    value = aiSummaryValue,
+                    value = if (aiSummaryConfigured == true) "已配置" else null,
+                    trailing = if (aiSummaryConfigured == false) {
+                        {
+                            MochiListStatusChip(
+                                text = "未配置",
+                                containerColor = softTint(orange),
+                                contentColor = orange,
+                            )
+                        }
+                    } else {
+                        null
+                    },
                     onClick = onOpenAiSettings,
                 )
                 SettingsNavRow(
                     title = "内容规则",
                     icon = "filter",
                     tone = indigo,
-                    value = state.enabledRulesCount?.let { "$it 条启用" },
+                    value = rulesValue,
                     onClick = onOpenRules,
                 )
             }
@@ -219,7 +240,7 @@ fun SettingsScreen(
                     title = "离线缓存与同步",
                     icon = "database",
                     tone = teal,
-                    value = syncValue,
+                    value = cacheSizeValue,
                     onClick = onOpenCacheSyncSettings,
                 )
                 SettingsNavRow(
