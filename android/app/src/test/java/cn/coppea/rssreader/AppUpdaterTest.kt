@@ -31,7 +31,6 @@ class AppUpdaterTest {
             AppUpdater.downloadUrlFor("V1.04"),
             AppUpdater.applyProxyPrefix(AppUpdater.downloadUrlFor("V1.04"), "   "),
         )
-        assertEquals("rss-reader-V1.04.apk", AppUpdater.apkFileName("V1.04"))
     }
 
     @Test

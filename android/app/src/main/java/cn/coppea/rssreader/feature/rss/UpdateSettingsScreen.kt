@@ -1,12 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -16,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.core.content.ContextCompat
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.core.ui.SettingsErrorRow
@@ -44,23 +38,6 @@ fun UpdateSettingsScreen(
         mutableStateOf(state.prefs.updateProxyCustomUrl)
     }
     var proxyError by remember { mutableStateOf<String?>(null) }
-    var pendingDownload by remember { mutableStateOf<UpdatePhase.Available?>(null) }
-    var pendingPrefix by remember { mutableStateOf("") }
-
-    // Android 8/9 写入公共「下载」目录需要旧存储权限；Android 10+ 不需要。
-    val storageLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        val target = pendingDownload
-        pendingDownload = null
-        if (target != null) {
-            if (granted) {
-                updater.startDownload(target, pendingPrefix)
-            } else {
-                toast.show("需要存储权限才能保存安装包")
-            }
-        }
-    }
 
     val requestDownload: (UpdatePhase.Available) -> Unit = { available ->
         AppUpdater.normalizeProxyPrefix(proxyInput).onSuccess { normalized ->
@@ -69,16 +46,7 @@ fun UpdateSettingsScreen(
                 store.updatePrefs { it.copy(updateProxyCustomUrl = normalized) }
                 proxyInput = normalized
             }
-            val legacyPermissionMissing = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
-                PackageManager.PERMISSION_GRANTED
-            if (legacyPermissionMissing) {
-                pendingDownload = available
-                pendingPrefix = normalized
-                storageLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            } else {
-                updater.startDownload(available, normalized)
-            }
+            updater.startDownload(available, normalized)
         }.onFailure { err ->
             val msg = err.message ?: "代理前缀地址格式无效"
             proxyError = msg
@@ -134,7 +102,7 @@ fun UpdateSettingsScreen(
             is UpdatePhase.Started -> MochiListSection(header = "更新状态") {
                 MochiListRow(
                     title = "已开始下载 ${p.tag}",
-                    subtitle = "完成后在通知栏，或「文件管理 → 下载」里点安装包安装",
+                    subtitle = "完成后在通知栏点下载完成通知安装",
                 )
             }
             is UpdatePhase.Failed -> MochiListSection(header = "更新状态") {
