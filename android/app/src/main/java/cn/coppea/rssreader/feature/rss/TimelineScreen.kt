@@ -37,6 +37,7 @@ import coil.ImageLoader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiChipGroup
@@ -175,11 +176,10 @@ fun TimelineScreen(
                             store.selectFilter(if (unreadOnly) EntryFilter.ALL else EntryFilter.UNREAD)
                         }
                     },
-                    // 标题栏左右统一为无底 ghost 图标：只靠图标颜色表达"只看未读"的开启态
-                    color = Color.Transparent,
+                    color = if (unreadOnly) softTint(blue) else Color.Transparent,
                     contentColor = if (unreadOnly) blue else cs.onSurfaceVariant,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(40.dp)
                         .semantics {
                             contentDescription = if (unreadOnly) "只看未读，点击显示全部" else "显示全部，点击只看未读"
                             stateDescription = if (unreadOnly) "只看未读" else "显示全部"
@@ -187,7 +187,7 @@ fun TimelineScreen(
                 ) {
                     MochiLucideIcon(
                         name = if (unreadOnly) "eye-off" else "eye",
-                        size = 22.dp,
+                        size = 19.dp,
                         tint = if (unreadOnly) blue else cs.onSurfaceVariant,
                     )
                 }
@@ -197,19 +197,13 @@ fun TimelineScreen(
         },
         actions = {
             if (state.config.isReady && !searchActive) {
-                MochiCompactSurface(
+                MochiBarIconButton(
                     onClick = openSearch,
-                    color = Color.Transparent,
-                    contentColor = cs.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .semantics { contentDescription = "搜索文章" },
+                    navId = "timeline.search",
+                    contentKey = "search",
+                    modifier = Modifier.semantics { contentDescription = "搜索文章" },
                 ) {
-                    MochiLucideIcon(
-                        name = "search",
-                        size = 22.dp,
-                        tint = cs.onSurfaceVariant,
-                    )
+                    MochiLucideIcon("search", size = 19.dp)
                 }
             }
         },
