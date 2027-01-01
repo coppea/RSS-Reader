@@ -15,6 +15,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.core.ui.MochiPill
@@ -23,10 +27,6 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
 import ui.feice.mochi.basic.MochiBarButton
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
@@ -79,7 +79,7 @@ fun RuleEditorScreen(
     presetFeedId: Long? = null,
     presetGroup: String? = null,
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     backTitle: (String) -> String,
     onDone: () -> Unit,
 ) {
@@ -591,17 +591,17 @@ fun RuleEditorScreen(
         }
     }
 
-    MochiDialog(
+    MiuixDialog(
         visible = confirmDelete,
         onDismissRequest = { confirmDelete = false },
         title = "删除规则「$name」？",
         message = "删除后将自动重新回放剩余规则，恢复历史文章状态。",
         actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel) {
                 confirmDelete = false
             },
-            MochiDialogAction("删除", MochiDialogActionRole.Destructive) {
-                val id = ruleId ?: return@MochiDialogAction
+            MiuixDialogAction("删除", MiuixDialogActionRole.Destructive) {
+                val id = ruleId ?: return@MiuixDialogAction
                 confirmDelete = false
                 scope.launch {
                     store.deleteRule(id)

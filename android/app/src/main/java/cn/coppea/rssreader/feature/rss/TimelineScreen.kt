@@ -32,17 +32,18 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import coil.ImageLoader
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiActivityIndicator
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiChipGroup
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
@@ -59,7 +60,7 @@ import ui.feice.mochi.theme.MochiTheme
 fun TimelineScreen(
     store: RssStore,
     imageLoader: ImageLoader,
-    toast: MochiToastState,
+    toast: AppToastState,
     onOpenArticle: (Long) -> Unit,
     onOpenServerSettings: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
@@ -178,7 +179,10 @@ fun TimelineScreen(
                                 .padding(top = 96.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            MochiActivityIndicator(size = 24.dp, color = orange)
+                            CircularProgressIndicator(
+            size = 24.dp,
+            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange),
+        )
                         }
                     }
                 } else {

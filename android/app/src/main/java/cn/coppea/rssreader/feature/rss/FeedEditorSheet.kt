@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
@@ -28,7 +29,6 @@ import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.MochiSheetState
 import ui.feice.mochi.basic.MochiSuggestionField
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDisclosure
@@ -41,7 +41,7 @@ fun FeedEditorSheet(
     editingFeed: FeedDto?,
     initialUrl: String = "",
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     onCreateRuleForFeed: ((Long) -> Unit)? = null,
     onDeleted: () -> Unit = {},
     onDone: () -> Unit = {},

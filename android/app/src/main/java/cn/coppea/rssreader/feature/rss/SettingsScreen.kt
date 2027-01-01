@@ -13,11 +13,11 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.feature.update.AppUpdater
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListIconTile
 import ui.feice.mochi.list.MochiListLeadingStyle
@@ -65,7 +65,7 @@ private fun SettingsNavRow(
 fun SettingsScreen(
     store: RssStore,
     updater: AppUpdater,
-    toast: MochiToastState,
+    toast: AppToastState,
     onOpenServerSettings: () -> Unit,
     onOpenReadingSettings: () -> Unit,
     onOpenAiSettings: () -> Unit,

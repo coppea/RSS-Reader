@@ -9,18 +9,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiActivityIndicator
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiLoadMore
@@ -53,7 +54,7 @@ internal fun buildTimelineReadAction(
     slate: Color,
     scope: CoroutineScope,
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
 ): MochiSwipeAction = MochiSwipeAction(
     label = if (entry.read) "未读" else "已读",
     color = if (entry.read) slate else blue,
@@ -91,7 +92,7 @@ internal fun buildTimelineStarAction(
     amber: Color,
     scope: CoroutineScope,
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
 ): MochiSwipeAction = MochiSwipeAction(
     label = if (entry.starred) "取消星标" else "星标",
     color = amber,
@@ -114,7 +115,7 @@ internal fun buildTimelineStarAction(
 internal fun markAllReadWithUndo(
     scope: CoroutineScope,
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     feedId: Long? = null,
     group: String? = null,
     onSuccess: (() -> Unit)? = null,
@@ -175,7 +176,10 @@ internal fun TimelineLoadingItem(orange: Color) {
             .padding(vertical = 64.dp),
         contentAlignment = Alignment.Center,
     ) {
-        MochiActivityIndicator(size = 24.dp, color = orange)
+        CircularProgressIndicator(
+            size = 24.dp,
+            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange),
+        )
     }
 }
 
@@ -209,7 +213,7 @@ internal fun LazyListScope.timelineEntriesSection(
     onLongPress: (EntrySummaryDto) -> Unit,
     scope: CoroutineScope,
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     loadMoreState: MochiLoadMoreState,
     onLoadMore: () -> Unit,
     footer: String = TIMELINE_SWIPE_FOOTER,
@@ -294,7 +298,7 @@ internal fun LazyListScope.timelineEntriesSection(
 internal fun markRangeReadWithUndo(
     scope: CoroutineScope,
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     entries: List<EntrySummaryDto>,
     targetId: Long,
     above: Boolean,
@@ -333,14 +337,14 @@ internal fun ConfirmDeleteFeedDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    MochiDialog(
+    MiuixDialog(
         visible = visible,
         onDismissRequest = onDismiss,
         title = "删除「$feedDisplayName」？",
         message = "该订阅源及其关联文章都会从服务端删除，无法恢复。",
         actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel, onClick = onDismiss),
-            MochiDialogAction("删除", MochiDialogActionRole.Destructive, onClick = onConfirm),
+            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel, onClick = onDismiss),
+            MiuixDialogAction("删除", MiuixDialogActionRole.Destructive, onClick = onConfirm),
         ),
     )
 }

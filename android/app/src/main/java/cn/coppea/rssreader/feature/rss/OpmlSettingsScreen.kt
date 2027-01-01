@@ -5,11 +5,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
@@ -17,7 +17,7 @@ import ui.feice.mochi.navigation.MochiBackButton
 @Composable
 fun OpmlSettingsScreen(
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     backTitle: (String) -> String,
 ) {
     val scope = rememberCoroutineScope()

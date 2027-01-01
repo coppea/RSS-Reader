@@ -11,13 +11,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import cn.coppea.rssreader.feature.update.AppUpdater
 import cn.coppea.rssreader.feature.update.UpdatePhase
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
@@ -27,7 +27,7 @@ import ui.feice.mochi.navigation.MochiBackButton
 fun UpdateSettingsScreen(
     store: RssStore,
     updater: AppUpdater,
-    toast: MochiToastState,
+    toast: AppToastState,
     backTitle: (String) -> String,
 ) {
     val state by store.state.collectAsState()

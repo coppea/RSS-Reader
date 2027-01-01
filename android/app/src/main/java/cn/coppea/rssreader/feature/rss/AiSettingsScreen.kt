@@ -9,16 +9,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
 import ui.feice.mochi.basic.MochiBarButton
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
@@ -39,7 +39,7 @@ private val DISPLAY_MODE_LABELS = persistentListOf("双语对照", "仅译文")
 @Composable
 fun AiSettingsScreen(
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     backTitle: (String) -> String,
     onSaved: () -> Unit,
 ) {
@@ -410,16 +410,16 @@ fun AiSettingsScreen(
         SettingsFormError(form)
     }
 
-    MochiDialog(
+    MiuixDialog(
         visible = confirmClearKey != null,
         onDismissRequest = { confirmClearKey = null },
         title = if (confirmClearKey == "translate") "清空已存翻译 Key？" else "清空已存总结 Key？",
         message = "已保存的 Key 将被清空，需点击右上角「保存」后才会生效；保存前原 Key 仍可使用。",
         actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel) {
                 confirmClearKey = null
             },
-            MochiDialogAction("清空", MochiDialogActionRole.Destructive) {
+            MiuixDialogAction("清空", MiuixDialogActionRole.Destructive) {
                 if (confirmClearKey == "translate") {
                     clearTranslateKey = true
                     translateApiKey = ""

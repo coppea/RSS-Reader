@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixSearchField
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
@@ -31,7 +32,6 @@ import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiPageMenuHost
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListRow
@@ -48,7 +48,7 @@ fun ScopedTimelineScreen(
     route: AppRoute.ScopedTimeline,
     store: RssStore,
     imageLoader: ImageLoader,
-    toast: MochiToastState,
+    toast: AppToastState,
     backTitle: (String) -> String,
     onOpenArticle: (Long) -> Unit,
     onCreateRuleForFeed: (Long) -> Unit = {},

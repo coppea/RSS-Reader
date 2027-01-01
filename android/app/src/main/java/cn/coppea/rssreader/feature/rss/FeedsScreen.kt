@@ -32,25 +32,26 @@ import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
 import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiActivityIndicator
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiPageMenuHost
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetHeader
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
@@ -70,7 +71,7 @@ import ui.feice.mochi.theme.MochiTheme
 @Composable
 fun FeedsScreen(
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     onOpenScopedTimeline: (AppRoute.ScopedTimeline) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenServerSettings: () -> Unit,
@@ -238,7 +239,10 @@ fun FeedsScreen(
                                 .padding(top = 96.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            MochiActivityIndicator(size = 24.dp, color = orange)
+                            CircularProgressIndicator(
+            size = 24.dp,
+            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange),
+        )
                         }
                     }
                 } else {
@@ -786,16 +790,16 @@ fun FeedsScreen(
     }
 
     val dissolveGroup = dissolveTargetGroup
-    MochiDialog(
+    MiuixDialog(
         visible = dissolveGroup != null,
         onDismissRequest = { dissolveTargetGroup = null },
         title = "解散分组「${dissolveGroup.orEmpty()}」？",
         message = "该分组下的订阅源会移到「${DEFAULT_FEED_GROUP}」分组，订阅源和文章不会删除；分组专属的内容规则不会自动删除。",
         actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel) {
                 dissolveTargetGroup = null
             },
-            MochiDialogAction("解散", MochiDialogActionRole.Destructive) {
+            MiuixDialogAction("解散", MiuixDialogActionRole.Destructive) {
                 val target = dissolveGroup
                 if (target != null) {
                     scope.launch {

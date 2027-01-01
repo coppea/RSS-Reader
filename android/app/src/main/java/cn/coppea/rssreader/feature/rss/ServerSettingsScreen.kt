@@ -9,21 +9,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListSection
 
 @Composable
 fun ServerSettingsScreen(
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     backTitle: (String) -> String,
     onSaved: () -> Unit,
 ) {
@@ -142,16 +142,16 @@ fun ServerSettingsScreen(
         }
     }
 
-    MochiDialog(
+    MiuixDialog(
         visible = confirmClear,
         onDismissRequest = { confirmClear = false },
         title = "清空服务配置？",
         message = "将删除本机安全存储的服务器地址、Token 以及本地文章缓存。",
         actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel) {
                 confirmClear = false
             },
-            MochiDialogAction("清空", MochiDialogActionRole.Destructive) {
+            MiuixDialogAction("清空", MiuixDialogActionRole.Destructive) {
                 confirmClear = false
                 store.clearConfig()
                     .onSuccess {

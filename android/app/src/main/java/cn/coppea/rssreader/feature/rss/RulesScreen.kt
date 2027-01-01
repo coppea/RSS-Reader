@@ -20,17 +20,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import cn.coppea.rssreader.core.ui.MochiPill
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListIconTile
@@ -47,7 +47,7 @@ import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 @Composable
 fun RulesScreen(
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     backTitle: (String) -> String,
     onCreateRule: () -> Unit,
     onEditRule: (Long) -> Unit,
@@ -239,17 +239,17 @@ fun RulesScreen(
         }
     }
 
-    MochiDialog(
+    MiuixDialog(
         visible = pendingDelete != null,
         onDismissRequest = { pendingDelete = null },
         title = "删除规则「${pendingDelete?.name.orEmpty()}」？",
         message = "删除后将自动重新回放剩余规则，恢复历史文章状态。",
         actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel) {
                 pendingDelete = null
             },
-            MochiDialogAction("删除", MochiDialogActionRole.Destructive) {
-                val target = pendingDelete ?: return@MochiDialogAction
+            MiuixDialogAction("删除", MiuixDialogActionRole.Destructive) {
+                val target = pendingDelete ?: return@MiuixDialogAction
                 pendingDelete = null
                 scope.launch {
                     store.deleteRule(target.id)

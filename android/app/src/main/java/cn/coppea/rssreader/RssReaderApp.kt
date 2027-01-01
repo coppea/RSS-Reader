@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.RssTheme
+import cn.coppea.rssreader.core.ui.AppToastHost
+import cn.coppea.rssreader.core.ui.rememberAppToastState
 import cn.coppea.rssreader.feature.rss.AiSettingsScreen
 import cn.coppea.rssreader.feature.rss.ArticleScreen
 import cn.coppea.rssreader.feature.rss.CacheSyncSettingsScreen
@@ -33,8 +35,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiTabItem
-import ui.feice.mochi.basic.MochiToastHost
-import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiLucideIcon
@@ -66,7 +66,7 @@ fun RssReaderApp(container: AppContainer) {
     RssTheme {
         val nav = rememberMochiTypedNavigator(AppRoute.Home)
         val tabState = rememberMochiTabScaffoldState()
-        val toast = rememberMochiToastState()
+        val toast = rememberAppToastState()
         val chromeFlow = remember(container.rssStore) {
             container.rssStore.state
                 .map(::homeTabChromeFor)
@@ -350,7 +350,7 @@ fun RssReaderApp(container: AppContainer) {
                 }
             }
 
-            MochiToastHost(toast)
+            AppToastHost(toast)
         }
     }
 }

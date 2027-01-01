@@ -7,11 +7,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import kotlinx.collections.immutable.persistentListOf
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import kotlin.math.abs
+import kotlinx.collections.immutable.persistentListOf
 
 /**
  * 表单页「有未保存修改时离开需确认」的公共守卫：
@@ -32,20 +32,20 @@ fun UnsavedChangesLeaveGuard(
     onDiscard: () -> Unit,
 ) {
     BackHandler(enabled = dirty && !confirmVisible) { onConfirmVisibleChange(true) }
-    MochiDialog(
+    MiuixDialog(
         visible = confirmVisible,
         onDismissRequest = { onConfirmVisibleChange(false) },
         title = "放弃未保存的修改？",
         message = "当前页面有尚未保存的修改，离开后这些修改将丢失。",
         actions = persistentListOf(
-            MochiDialogAction(
+            MiuixDialogAction(
                 label = "继续编辑",
-                role = MochiDialogActionRole.Cancel,
+                role = MiuixDialogActionRole.Cancel,
                 onClick = { onConfirmVisibleChange(false) },
             ),
-            MochiDialogAction(
+            MiuixDialogAction(
                 label = "放弃修改",
-                role = MochiDialogActionRole.Destructive,
+                role = MiuixDialogActionRole.Destructive,
                 onClick = {
                     onConfirmVisibleChange(false)
                     onDiscard()

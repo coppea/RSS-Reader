@@ -8,17 +8,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
@@ -27,7 +27,7 @@ import ui.feice.mochi.navigation.MochiBackButton
 @Composable
 fun CacheSyncSettingsScreen(
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     backTitle: (String) -> String,
 ) {
     val state by store.state.collectAsState()
@@ -133,16 +133,16 @@ fun CacheSyncSettingsScreen(
         }
     }
 
-    MochiDialog(
+    MiuixDialog(
         visible = confirmClearLocal,
         onDismissRequest = { confirmClearLocal = false },
         title = "清空本地正文缓存？",
         message = "将清除已下载到本地的文章正文与 AI 缓存，不会影响服务端数据及待同步操作队列。",
         actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel) {
                 confirmClearLocal = false
             },
-            MochiDialogAction("清空", MochiDialogActionRole.Destructive) {
+            MiuixDialogAction("清空", MiuixDialogActionRole.Destructive) {
                 confirmClearLocal = false
                 scope.launch {
                     store.clearLocalCache()

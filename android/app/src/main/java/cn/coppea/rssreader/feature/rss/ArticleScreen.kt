@@ -80,6 +80,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
 import cn.coppea.rssreader.core.ui.MiuixSearchField
@@ -96,8 +97,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import ui.feice.mochi.anim.MochiMotionTokens
-import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonDefaults
@@ -110,7 +112,6 @@ import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetHeader
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiLightboxState
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
@@ -195,7 +196,7 @@ fun ArticleScreen(
     store: RssStore,
     imageLoader: ImageLoader,
     clipboardHelper: ClipboardHelper,
-    toast: MochiToastState,
+    toast: AppToastState,
     backTitle: (String) -> String,
     onOpenAiSettings: () -> Unit = {},
     onOpenFeed: (AppRoute.ScopedTimeline) -> Unit = {},
@@ -942,7 +943,10 @@ fun ArticleScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    MochiActivityIndicator(size = 24.dp, color = orange)
+                    CircularProgressIndicator(
+            size = 24.dp,
+            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange),
+        )
                     Text(
                         text = if (extracting) "正在抓取原文…" else "加载中…",
                         style = MochiTheme.textStyles.footnote,

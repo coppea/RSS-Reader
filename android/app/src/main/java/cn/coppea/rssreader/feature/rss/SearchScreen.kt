@@ -14,12 +14,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixSearchField
 import coil.ImageLoader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiPageMenuHost
-import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.list.MochiLoadMoreEffect
 import ui.feice.mochi.list.MochiLoadMoreState
@@ -35,7 +35,7 @@ import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 fun SearchScreen(
     store: RssStore,
     imageLoader: ImageLoader,
-    toast: MochiToastState,
+    toast: AppToastState,
     backTitle: (String) -> String,
     onOpenArticle: (Long) -> Unit,
 ) {
