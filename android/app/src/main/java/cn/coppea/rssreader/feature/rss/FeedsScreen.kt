@@ -74,7 +74,6 @@ fun FeedsScreen(
     toast: MochiToastState,
     backTitle: (String) -> String,
     onOpenScopedTimeline: (AppRoute.ScopedTimeline) -> Unit,
-    onOpenSearch: () -> Unit,
     onOpenServerSettings: () -> Unit,
     onCreateRuleForFeed: (Long) -> Unit = {},
     onCreateRuleForGroup: (String) -> Unit = {},
@@ -260,42 +259,6 @@ fun FeedsScreen(
                     }
                 }
                 return@MochiLazyCompactTitleScaffold
-            }
-
-            mochiListSection(key = "starred-entry") {
-                row(key = "starred-entry-row") {
-                    MochiListRow(
-                        title = "星标文章",
-                        leadingStyle = MochiListLeadingStyle.Tile,
-                        leading = {
-                            MochiListIconTile(containerColor = amber) {
-                                MochiLucideIcon("star", size = 16.dp)
-                            }
-                        },
-                        chevron = true,
-                        onClick = {
-                            onOpenScopedTimeline(
-                                AppRoute.ScopedTimeline(
-                                    filterWire = EntryFilter.STARRED.wire,
-                                    title = "星标文章",
-                                ),
-                            )
-                        },
-                    )
-                }
-                row(key = "search-entry-row") {
-                    MochiListRow(
-                        title = "搜索文章",
-                        leadingStyle = MochiListLeadingStyle.Tile,
-                        leading = {
-                            MochiListIconTile(containerColor = blue) {
-                                MochiLucideIcon("search", size = 16.dp)
-                            }
-                        },
-                        chevron = true,
-                        onClick = onOpenSearch,
-                    )
-                }
             }
 
             if (errorFeeds.isNotEmpty()) {

@@ -27,7 +27,7 @@ import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 
 /**
- * 独立「搜索文章」页：从「订阅」页入口进入，跨全部订阅搜索标题与正文（含已读文章）。
+ * 独立「搜索文章」页：从阅读页抽屉入口进入，跨全部订阅搜索标题与正文（含已读文章）。
  * 与 ScopedTimelineScreen 同一套做法：本页自己持有结果列表与游标，走 [RssStore.fetchTimelinePage]，
  * 不碰阅读页的全局时间线状态；离线时由 fetchTimelinePage 自动回退本地缓存（仅标题/摘要）。
  */

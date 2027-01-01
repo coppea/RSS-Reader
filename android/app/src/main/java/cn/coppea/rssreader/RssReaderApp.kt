@@ -95,7 +95,6 @@ fun RssReaderApp(container: AppContainer) {
                         toast = toast,
                         backTitle = backTitle,
                         onOpenScopedTimeline = { route -> nav.push(route) },
-                        onOpenSearch = { nav.push(AppRoute.Search) },
                         onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
                         onCreateRuleForFeed = { feedId ->
                             nav.push(AppRoute.RuleEditor(presetFeedId = feedId))
