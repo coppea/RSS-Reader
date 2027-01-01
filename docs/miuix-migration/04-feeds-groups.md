@@ -1,6 +1,6 @@
 # 04 订阅源与分组管理
 
-> 锚定 `main@e003dd7`｜状态：已冻结（2027-01-02 确认）｜迁移状态：B2/B3/B4 已迁移（文本行 / 开关 / Toast / 操作面板 Sheet / 删除确认弹窗 / 列表行·分组·图标块·折叠行 `MiuixListDisclosure`）；其余未迁移（B5：懒加载分组 DSL；B6：滑动操作行/空态/建议输入 `MochiSuggestionField`）
+> 锚定 `main@e003dd7`｜状态：已冻结（2027-01-02 确认）｜迁移状态：B2/B3/B4/B5 已迁移（文本行 / 开关 / Toast / 操作面板 Sheet / 删除确认弹窗 / 列表行·分组·图标块·折叠行 `MiuixListDisclosure` / 懒加载骨架与分组 DSL / 返回键与顶栏按钮）；其余未迁移（B6：滑动操作行/空态/建议输入 `MochiSuggestionField`/图标）
 > OPML 迁移动线（`OpmlSettingsScreen`）归在 `07-settings.md`，这里只在相关处提及。
 
 ## 1. 入口

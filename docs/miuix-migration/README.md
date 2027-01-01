@@ -33,7 +33,7 @@
 | B2 | 开关与输入（MochiSwitch 19 / MochiListTextFieldRow 17 / MochiListPickerRow 14 / MochiSearchBar 3，共 53 处） | **完成**（fac5792 + f09000c，CI run 53188723759 全绿） |
 | B3 | 反馈与浮层（toast.show 94 + showUndo 3 / MochiDialog 9 / MochiSheet 6 / 加载指示 4 / 页面菜单 3 宿主 + 2 个下拉） | **完成**（997e88b + 8d289da + 34c7d0e，CI run 53190720340 全绿） |
 | B4 | 列表与设置行体系（Section 32 / Row 60 / Button 36 / IconTile 10 / Disclosure 1 / TrailingValue 7 / StatusChip 6，共 152 处调用点） | **完成**（1d40415 + c4f9f63，CI run 53192482565 全绿） |
-| B5 | 壳层（BackButton 23 / BarIconButton 23 / CompactTitleScaffold 14 / TabBar / PageMenuHost） | 未开始 |
+| B5 | 壳层（BackButton 11 / BarIconButton 15 / BarButton 5 / IconButton 7 / Button 5 / 顶栏骨架 2＋懒加载骨架 5 / 底栏 Tab / 懒加载分组 DSL 11 处 / 下拉刷新 4 处） | **完成**（cddc50c + 99d05e8，CI run 53194321253 全绿） |
 | B6 | 缺口自建 + 图标（SwipeRow 7 / EmptyState 11 / LoadMore / Lightbox 2 / Segmented 4 / ChipGroup 3 / Capsule+Pill+CompactSurface 24；Lucide 83 → MiuixIcons） | 未开始 |
 | B7 | 收尾（删 mochi 依赖、14 条 `Mochi*` lint、`wav` noCompress、`AGENTS.md` 第 6 条、`android.yml` job 名） | 未开始 |
 
@@ -87,6 +87,23 @@
 - **未纳入本批（B5）**：懒加载分组 DSL `mochiListSection(key, header, footer) { row { } / rows(items) { } }`（5 个文件 11 处：TimelineShared / TimelineScreen / ScopedTimelineScreen / FeedsScreen / RulesScreen）。它靠 `LocalMochiListItemSpacing` + 分段画卡（`coverItemSpacing`）与外层 `MochiLazyCompactTitleScaffold` 的 `contentSpacing` 强绑定，必须和 B5 的 miuix 脚手架（`LazyColumn` + `Card` 分段）一起设计。本批已把其中的行换成 `MiuixListRow`，卡片表面/分段仍由 Mochi 分段提供，过渡期视觉可接受。
 - **未纳入本批（B6）**：`MochiSuggestionField`（FeedEditorSheet 1 处，miuix 无「带候选建议的输入」组件）；`MochiSwipeRow`/`MochiSwipeAction`、`MochiPill`/`MochiCapsule`/`MochiCompactSurface` 等缺口中 B4 范围外的部分照旧。
 - 真机观感未验证：行高 56dp（`BasicComponent` 自带 `heightIn(min = 56.dp)`，比 Mochi 的 52dp 高）、行内边距 16dp、`Card` 浅色白卡配 Mochi 脚手架的白底在 B5 换 `Scaffold(surface)` 前可能对比偏弱。
+
+### B5 实测结论（2027-01-02，CI run 53194321253）
+
+- 新增 `core/ui/MiuixShell.kt`：
+  - `LocalAppBack`（根部提供：`nav.pop()` 失败则交系统返回 `OnBackPressedDispatcher`）、`LocalAppBottomBarInset`（替代 `LocalMochiBottomBarInset`）、`appContentBottomPadding()`（沿用旧公式：无底栏 = 导航栏 + 40dp；有底栏 = max(导航栏 + 40dp, 底栏 + 16dp)）。
+  - `MiuixBackButton`（miuix `IconButton` + `MiuixIcons.Symbol.ArrowLeft`；`history` 参数保留但**长按返回历史菜单未迁移**——旧 MochiBackButton 的历史下拉依赖 Mochi 导航壳，属主动放弃的能力）；`MiuixBarIconButton`（`IconButton` 44dp）；`MiuixBarButton`（`TextButton` 透明底 + primary 文字）；`MiuixIconButton`；`MiuixButton`（`Button` 主色，并把 miuix 内容色转给 Mochi `Text`）。
+  - `MiuixScrollScaffold`（替代 `MochiCompactTitleScaffold`）：`SmallTopAppBar` 或 `largeTitle = true` 时 `TopAppBar`（滚动折叠，`MiuixScrollBehavior`）+ 自带 `verticalScroll` 的 Column，左右 16dp、块间距 `contentSpacing`、底部留白 `appContentBottomPadding()`。
+  - `MiuixLazyScaffold`（替代 `MochiLazyCompactTitleScaffold`）：**无 `navigationIcon`（顶层 Tab）→ `TopAppBar` 大标题折叠；有 `navigationIcon`（二级页）→ `SmallTopAppBar`**；`searchBar` 仍是 `LazyColumn` 第 0 项（随内容滚走）；`onRefresh: (suspend () -> Unit)?` 用 miuix `PullToRefresh` 包住列表（`isRefreshing` 由挂起调用在飞控制，中文文案，`topAppBarScrollBehavior` 仅大标题页接）。
+- 新增 `core/ui/MiuixLazyList.kt`：`miuixListSection(key, header, footer) { row / rows }` + `LocalMiuixListItemSpacing`（由 `MiuixLazyScaffold` 提供）。沿用「项间距 + 分段盖缝」方案：非末行把自己上报高度砍掉一段项间距（`coverItemSpacing`），卡片底色按完整高度画出来盖住缝；首行上圆角 / 末行下圆角（16dp）/ 中间矩形；标题 `SmallTitle`（左右 16dp，16+16=32 与行文字对齐）、脚注 `footnote1`。5 个文件 11 处 `mochiListSection` 全部切换，`mochiListSection`/`rows` 在 Mochi 侧零引用。
+- `HomeTabHost.kt` 重写：`MochiTabBar` → miuix `NavigationBar` + `NavigationBarItem`（图标用 `MiuixIcons.Symbol` 的 `Read` / `ListView` / `Settings` 转 `ImageVector`；角标用 `Badge`，空串 = 小圆点）；`MochiTabScaffoldState` → 自持 `HomeTabState` + `rememberHomeTabState()`；`MochiTabItem` → `HomeTabItem`；**保留**滚动显隐状态机（20dp 隐藏 / 16dp 恢复）、禁手势 Pager、重选回顶、`revealTick`；**移除** Mochi 玻璃背景取样（`rememberMochiBackdrop`/`mochiBackdropSource`/`LocalMochiBackdrop`/`mochiHideWhenCovered`）。
+- `RssReaderApp.kt`：三 Tab 的定义改为 `HomeTabItem` + `MiuixIcons.Symbol.*.toImageVector()`；`ProvideMochiOverscroll` 删除（改 `CompositionLocalProvider(LocalAppBack provides …)`）；fallback 页换 `MiuixScrollScaffold`；`MochiTypedNavHost`/`rememberMochiTypedNavigator` 按决定保留。
+- `FeatureSettingsScaffold`：改用 `MiuixScrollScaffold`，新增 `largeTitle` 参数（`SettingsScreen` 传 `true`，设置首页大标题）；其余设置子页保持小标题 + 返回键。
+- 所有调用点：`MochiBackButton`→`MiuixBackButton`、`MochiBarIconButton`→`MiuixBarIconButton`、`MochiBarButton`→`MiuixBarButton`、`MochiIconButton`→`MiuixIconButton`、`MochiButton`→`MiuixButton`、`MochiLazyCompactTitleScaffold`→`MiuixLazyScaffold`；`navId`/`contentKey` 参数（旧 Mochi 导航栏变形用）删除；`ArticleScreen` 的 `railIconColors` 与 MochiButtonDefaults/MochiButtonStyle 删除；`return@…` 标签同步改名。
+- **编译坑**：`MiuixScrollBehavior()` 是 `@Composable`，不能包在 `remember { }` 里；`WindowInsets.navigationBars` 需显式 import `androidx.compose.foundation.layout.navigationBars`。
+- **本批未覆盖 / 留到后续**：
+  - `MochiTheme`（32 处颜色/文字读取）、`MochiLucideIcon`（68 处图标）、`MochiCapsule`/`MochiPill`/`MochiCompactSurface`/`MochiRoundedRectangle`、`MochiSwipeRow`/`MochiSwipeAction`、`MochiEmptyState`、`MochiLoadMore*`、`MochiSegmentedControl`、`MochiChip*`、`MochiLightbox`、`MochiSuggestionField`、`MochiMotionTokens`、`mochiPressIndication` → B6（缺口自建 + 图标映射），`MochiIosTheme` 嵌套与 `mochiEnableEdgeToEdge` 留到 B7 收尾。
+  - 真机观感未验证：大标题折叠与底栏隐藏是否同步、`PullToRefresh` 指示器在顶栏下的位置、`NavigationBar` 顶部分割线、懒加载分组卡片的分段圆角与缝隙。
 
 ## 4. 文档索引
 
