@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { computeEntryMediaMeta } from './media-meta.js';
+import { RSSHUB_SEED_INSTANCES } from './rsshub.js';
 
 export type RssDatabase = DatabaseSync;
 
@@ -87,6 +88,7 @@ export function initSchema(db: RssDatabase): void {
       use_proxy INTEGER NOT NULL DEFAULT 0,
       etag TEXT,
       last_modified TEXT,
+      last_instance TEXT,
       last_fetched_at INTEGER,
       next_fetch_at INTEGER NOT NULL DEFAULT 0,
       consecutive_failures INTEGER NOT NULL DEFAULT 0,
@@ -177,6 +179,25 @@ export function initSchema(db: RssDatabase): void {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS rsshub_instances (
+      base_url TEXT PRIMARY KEY,
+      region TEXT NOT NULL DEFAULT '',
+      weight INTEGER NOT NULL DEFAULT 1,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      source TEXT NOT NULL DEFAULT 'builtin'
+    );
+
+    CREATE TABLE IF NOT EXISTS rsshub_instance_health (
+      base_url TEXT NOT NULL,
+      transport TEXT NOT NULL,
+      consecutive_failures INTEGER NOT NULL DEFAULT 0,
+      cooldown_until INTEGER NOT NULL DEFAULT 0,
+      last_success_at INTEGER,
+      last_failure_at INTEGER,
+      last_error TEXT,
+      PRIMARY KEY (base_url, transport)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_feeds_next_fetch ON feeds(enabled, next_fetch_at);
     CREATE INDEX IF NOT EXISTS idx_entries_timeline ON entries(published_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_entries_feed_timeline ON entries(feed_id, published_at DESC, id DESC);
@@ -201,6 +222,7 @@ export function initSchema(db: RssDatabase): void {
   ensureColumn('entries', 'thumbnail_raw_url', 'TEXT');
   ensureColumn('entries', 'extraction_status', "TEXT NOT NULL DEFAULT 'none'");
   ensureColumn('entries', 'media_meta_synced', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('feeds', 'last_instance', 'TEXT');
 
   const now = Date.now();
   const seedHost = db.prepare(`
@@ -209,6 +231,15 @@ export function initSchema(db: RssDatabase): void {
   `);
   for (const h of DEFAULT_PROXY_HOSTS) {
     seedHost.run(h.host, h.referer_mode, h.custom_referer ?? null, now);
+  }
+
+  // 内置 RSSHub 公共实例种子：已存在时不覆盖（保留用户的启停/权重与健康状态）
+  const seedRsshub = db.prepare(`
+    INSERT OR IGNORE INTO rsshub_instances (base_url, region, weight, enabled, source)
+    VALUES (?, ?, ?, 1, 'builtin')
+  `);
+  for (const inst of RSSHUB_SEED_INSTANCES) {
+    seedRsshub.run(inst.baseUrl, inst.region, inst.weight);
   }
 
   backfillEntryMediaMeta(db);

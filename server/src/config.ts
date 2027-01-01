@@ -15,6 +15,8 @@ export interface AppConfig {
   outboundProxy: string | null;
   relayUrl: string | null;
   relaySecret: string | null;
+  /** 追加到内置种子之外的 RSSHub 实例地址（环境变量 RSSHUB_INSTANCES，逗号分隔） */
+  rsshubInstances: string[];
   pollTickSec: number;
   fetchConcurrency: number;
   isProduction: boolean;
@@ -50,6 +52,11 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const outboundProxy = (overrides.outboundProxy ?? process.env.OUTBOUND_PROXY ?? '').trim() || null;
   const relayUrl = (overrides.relayUrl ?? process.env.RELAY_URL ?? '').trim() || null;
   const relaySecret = (overrides.relaySecret ?? process.env.RELAY_SECRET ?? '').trim() || null;
+  const rsshubInstances = (
+    overrides.rsshubInstances ?? (process.env.RSSHUB_INSTANCES ?? '').split(',')
+  )
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter((s) => /^https?:\/\//i.test(s));
 
   const rawTranslateProvider = (overrides.aiTranslateProvider ?? process.env.AI_TRANSLATE_PROVIDER ?? 'bilibili').trim();
   const aiTranslateProvider: AiTranslateProvider =
@@ -64,6 +71,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     outboundProxy,
     relayUrl,
     relaySecret,
+    rsshubInstances,
     pollTickSec: Math.max(10, Number(overrides.pollTickSec ?? process.env.POLL_TICK_SEC ?? 45)),
     fetchConcurrency: Math.max(1, Math.min(16, Number(overrides.fetchConcurrency ?? process.env.FETCH_CONCURRENCY ?? 4))),
     isProduction,

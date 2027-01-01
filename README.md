@@ -6,6 +6,7 @@
 
 - **纯 Bearer API 与模块化路由**：`server/src/routes/{index,shared,sync,feeds,entries,rules,ai}.ts`，无 Web/PWA 静态托管与 Cookie 会话负担。
 - **增量同步与批量拉正文**：`GET /api/sync`（复合游标 `(updated_at, id)`，同毫秒不漏数据）与 `POST /api/entries/contents`（单次最多 30 篇），Android 端先回放离线队列再增量同步并单请求批量预缓存未读正文。
+- **RSSHub 协议（`rsshub://`）**：订阅地址可直接填 `rsshub://github/issue/xxx` 这类路由（也用 `rsshub:///路由`）；服务端内置 22 个公共实例并动态选路——优先上次成功的实例，失败按实例健康度冷却换下一个，条件请求只发同一实例；实例池可按出口路径（直连 / 代理）分别记健康状态，`RSSHUB_INSTANCES` 可追加自定义实例。
 - **稳健抓取 & 国内适配**：常驻错峰 `FeedScheduler`、条件请求（`ETag` / `Last-Modified`）、`iconv-lite` 中文编码探测转码、失败指数退避、单源 `use_proxy`（支持 **Cloudflare Worker 海外中继**，见 [cf-relay/README.md](./cf-relay/README.md)，或 `OUTBOUND_PROXY`）。
 - **图片代理**：文章正文与缩略图图片统一走站内 `/img` 签名代理（HMAC 校验、按 host 的防盗链 Referer 策略与失败回退、SSRF 防护）。
 - **全文抽取**：`worker_threads` 内跑 `defuddle → @mozilla/readability`（`linkedom`）+ `sanitize-html` 白名单净化。

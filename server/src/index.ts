@@ -1,11 +1,13 @@
 import { serve } from '@hono/node-server';
 import { loadConfig } from './config.js';
 import { openDatabase } from './db.js';
+import { seedCustomRsshubInstances } from './rsshub.js';
 import { FeedScheduler } from './scheduler.js';
 import { createApp } from './app.js';
 
 const config = loadConfig();
 const db = openDatabase(config.dbPath);
+seedCustomRsshubInstances(db, config.rsshubInstances);
 const scheduler = new FeedScheduler(db, config);
 const app = createApp(db, config, scheduler);
 

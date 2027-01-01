@@ -1,10 +1,22 @@
 import type { RefreshFeedResult } from './types.js';
 import type { AppConfig } from './config.js';
 import { syncEntryFts, type RssDatabase } from './db.js';
-import { parseFeed } from './feed-parser.js';
+import { parseFeed, type ParsedFeed } from './feed-parser.js';
 import { extractFullArticle, sanitizeFeedHtml } from './extractor.js';
 import { purgeExpiredEntries } from './maintenance.js';
 import { fetchWithTransport, formatFetchError } from './net.js';
+import {
+  RSSHUB_ATTEMPT_TIMEOUT_MS,
+  RSSHUB_MAX_ATTEMPTS,
+  RSSHUB_TOTAL_BUDGET_MS,
+  buildRsshubInstanceUrl,
+  markRsshubInstanceFailure,
+  markRsshubInstanceSuccess,
+  orderRsshubCandidates,
+  parseRsshubUrl,
+  rsshubHostOf,
+  type RsshubTransport
+} from './rsshub.js';
 import { applyRulesToEntry, loadEnabledRules } from './rules.js';
 import { computeEntryMediaMeta } from './media-meta.js';
 
@@ -44,6 +56,7 @@ interface FeedRow {
   use_proxy: number;
   etag: string | null;
   last_modified: string | null;
+  last_instance: string | null;
   consecutive_failures: number;
 }
 
@@ -80,6 +93,167 @@ export function fetchFeedById(
   return task;
 }
 
+type FeedFetchOutcome =
+  | { kind: 'not_modified' }
+  | {
+      kind: 'ok';
+      parsed: ParsedFeed;
+      contentType: string | null;
+      etag: string | null;
+      lastModified: string | null;
+      /** RSSHub 源本次实际命中的实例；普通 http(s) 源为 null */
+      instanceBase: string | null;
+    };
+
+async function fetchFeedDocument(
+  db: RssDatabase,
+  config: AppConfig,
+  feed: FeedRow,
+  hasPlaceholderTitle: boolean,
+  headers: Record<string, string>,
+  now: number
+): Promise<FeedFetchOutcome> {
+  const rsshub = parseRsshubUrl(feed.url);
+  if (rsshub) {
+    return fetchRsshubFeedDocument(db, config, feed, rsshub.route, hasPlaceholderTitle, headers, now);
+  }
+
+  const res = await fetchWithTransport(feed.url, {
+    headers,
+    timeoutMs: FEED_TIMEOUT_MS,
+    useProxy: feed.use_proxy === 1,
+    config
+  });
+
+  if (res.status === 304) {
+    return { kind: 'not_modified' };
+  }
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+
+  const contentType = res.headers.get('content-type');
+  const buffer = Buffer.from(await res.arrayBuffer());
+  const parsed = parseFeed(buffer, feed.url, contentType, now);
+  return {
+    kind: 'ok',
+    parsed,
+    contentType,
+    etag: res.headers.get('etag'),
+    lastModified: res.headers.get('last-modified'),
+    instanceBase: null
+  };
+}
+
+/**
+ * RSSHub 协议源（rsshub://route）：
+ * - 每次抓取按实例池健康度动态解析出一个可用实例；
+ * - 首个候选失败（网络错误 / 5xx / 429 / 非订阅源响应）会冷却该实例并续试下一个；
+ * - 404/410 视为「实例存活但没有该路由」，不冷却实例，仅换下一个；
+ * - 条件请求（ETag / Last-Modified）只发给上次成功的同一实例，避免跨实例 304 误判。
+ */
+async function fetchRsshubFeedDocument(
+  db: RssDatabase,
+  config: AppConfig,
+  feed: FeedRow,
+  route: string,
+  hasPlaceholderTitle: boolean,
+  headers: Record<string, string>,
+  now: number
+): Promise<FeedFetchOutcome> {
+  const useProxy = feed.use_proxy === 1;
+  if (useProxy && !config.relayUrl && !config.outboundProxy) {
+    throw new Error('已开启「走代理」，但未配置 RELAY_URL 或 OUTBOUND_PROXY');
+  }
+  const transport: RsshubTransport = useProxy ? 'proxy' : 'direct';
+  const sticky = feed.last_instance;
+  const candidates = orderRsshubCandidates(db, {
+    now,
+    transport,
+    stickyBase: sticky,
+    limit: RSSHUB_MAX_ATTEMPTS
+  });
+  if (candidates.length === 0) {
+    throw new Error('没有可用的 RSSHub 实例，请检查实例列表');
+  }
+
+  const errors: string[] = [];
+  const startedAt = Date.now();
+  for (const inst of candidates) {
+    const remaining = RSSHUB_TOTAL_BUDGET_MS - (Date.now() - startedAt);
+    if (remaining <= 1000) {
+      errors.push('总时长已用尽');
+      break;
+    }
+    const host = rsshubHostOf(inst.base_url);
+    let targetUrl: string;
+    try {
+      targetUrl = buildRsshubInstanceUrl(inst.base_url, route);
+    } catch {
+      errors.push(`${host}(路由无效)`);
+      continue;
+    }
+
+    const attemptHeaders: Record<string, string> = { ...headers };
+    if (hasPlaceholderTitle || inst.base_url !== sticky) {
+      delete attemptHeaders['If-None-Match'];
+      delete attemptHeaders['If-Modified-Since'];
+    }
+
+    try {
+      const res = await fetchWithTransport(targetUrl, {
+        headers: attemptHeaders,
+        timeoutMs: Math.max(1000, Math.min(RSSHUB_ATTEMPT_TIMEOUT_MS, remaining)),
+        useProxy,
+        config
+      });
+
+      if (res.status === 304) {
+        markRsshubInstanceSuccess(db, inst.base_url, transport, Date.now());
+        return { kind: 'not_modified' };
+      }
+      if (res.status === 404 || res.status === 410) {
+        errors.push(`${host}(HTTP ${res.status})`);
+        continue;
+      }
+      if (!res.ok) {
+        const msg = `HTTP ${res.status}`;
+        markRsshubInstanceFailure(db, inst.base_url, transport, Date.now(), msg);
+        errors.push(`${host}(${msg})`);
+        continue;
+      }
+
+      const contentType = res.headers.get('content-type');
+      const buffer = Buffer.from(await res.arrayBuffer());
+      let parsed: ParsedFeed;
+      try {
+        parsed = parseFeed(buffer, targetUrl, contentType, now);
+      } catch {
+        // 200 但不是可解析的订阅源（限流页 / 拦截页 / 实例报错页）一律视为实例失败
+        markRsshubInstanceFailure(db, inst.base_url, transport, Date.now(), '响应不是有效的订阅源');
+        errors.push(`${host}(非订阅源)`);
+        continue;
+      }
+
+      markRsshubInstanceSuccess(db, inst.base_url, transport, Date.now());
+      return {
+        kind: 'ok',
+        parsed,
+        contentType,
+        etag: res.headers.get('etag'),
+        lastModified: res.headers.get('last-modified'),
+        instanceBase: inst.base_url
+      };
+    } catch (err) {
+      const msg = formatFetchError(err);
+      markRsshubInstanceFailure(db, inst.base_url, transport, Date.now(), msg);
+      errors.push(`${host}(${msg})`);
+    }
+  }
+
+  throw new Error(`RSSHub 实例均失败: ${errors.join('；')}`);
+}
+
 async function doFetchFeedById(
   db: RssDatabase,
   config: AppConfig,
@@ -87,7 +261,7 @@ async function doFetchFeedById(
 ): Promise<RefreshFeedResult> {
   const feed = db.prepare(`
     SELECT id, url, site_url, title, enabled, poll_interval_sec, fetch_fulltext_on_ingest,
-           use_proxy, etag, last_modified, consecutive_failures
+           use_proxy, etag, last_modified, last_instance, consecutive_failures
     FROM feeds WHERE id = ?
   `).get(feedId) as FeedRow | undefined;
 
@@ -107,14 +281,9 @@ async function doFetchFeedById(
       if (feed.last_modified) headers['If-Modified-Since'] = feed.last_modified;
     }
 
-    const res = await fetchWithTransport(feed.url, {
-      headers,
-      timeoutMs: FEED_TIMEOUT_MS,
-      useProxy: feed.use_proxy === 1,
-      config
-    });
+    const outcome = await fetchFeedDocument(db, config, feed, hasPlaceholderTitle, headers, now);
 
-    if (res.status === 304) {
+    if (outcome.kind === 'not_modified') {
       db.prepare(`
         UPDATE feeds
         SET last_fetched_at = ?, next_fetch_at = ?, consecutive_failures = 0, last_error = NULL
@@ -123,16 +292,7 @@ async function doFetchFeedById(
       return { feedId: feed.id, status: 'not_modified', added: 0, skipped: 0 };
     }
 
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-
-    const contentType = res.headers.get('content-type');
-    const etag = res.headers.get('etag');
-    const lastModified = res.headers.get('last-modified');
-    const arrayBuf = await res.arrayBuffer();
-    const buffer = Buffer.from(arrayBuf);
-    const parsed = parseFeed(buffer, feed.url, contentType, now);
+    const { parsed, etag, lastModified } = outcome;
 
     const insertEntry = db.prepare(`
       INSERT OR IGNORE INTO entries (
@@ -231,6 +391,7 @@ async function doFetchFeedById(
             icon_url = COALESCE(?, icon_url),
             etag = ?,
             last_modified = ?,
+            last_instance = COALESCE(?, last_instance),
             last_fetched_at = ?,
             next_fetch_at = ?,
             consecutive_failures = 0,
@@ -242,6 +403,7 @@ async function doFetchFeedById(
         parsed.iconUrl,
         etag,
         lastModified,
+        outcome.kind === 'ok' ? outcome.instanceBase : null,
         now,
         computeNextFetchAt(now, feed.poll_interval_sec),
         feed.id

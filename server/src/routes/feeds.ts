@@ -3,6 +3,7 @@ import type { AppConfig } from '../config.js';
 import { deleteEntryFts, seedDefaultFeeds, type RssDatabase } from '../db.js';
 import { getRetentionStatus, purgeExpiredEntries, saveRetentionDays } from '../maintenance.js';
 import { generateOpml, parseOpml } from '../opml.js';
+import { normalizeRsshubUrl } from '../rsshub.js';
 import { fetchFeedById, type FeedScheduler } from '../scheduler.js';
 import type { CreateFeedInput, OpmlImportResult, UpdateFeedInput } from '../types.js';
 import { getFeedWithCounts, listFeedsWithCounts } from './shared.js';
@@ -19,17 +20,26 @@ export function registerFeedRoutes(
 
   app.post('/api/feeds', async (c) => {
     const body = (await c.req.json().catch(() => null)) as CreateFeedInput | null;
-    const url = typeof body?.url === 'string' ? body.url.trim() : '';
-    if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
-      return c.json({ error: '请输入有效的 http/https 订阅源地址' }, 400);
+    const rawUrl = typeof body?.url === 'string' ? body.url.trim() : '';
+    const rsshubUrl = normalizeRsshubUrl(rawUrl);
+    const url = rsshubUrl ?? rawUrl;
+    if (!url || (!rsshubUrl && !url.startsWith('http://') && !url.startsWith('https://'))) {
+      return c.json({ error: '请输入有效的 http/https 或 rsshub:// 订阅源地址' }, 400);
+    }
+    if (rsshubUrl && url.length > 2000) {
+      return c.json({ error: 'RSSHub 路由过长' }, 400);
     }
 
     let fallbackTitle = typeof body?.title === 'string' ? body.title.trim() : '';
     if (!fallbackTitle) {
-      try {
-        fallbackTitle = new URL(url).hostname;
-      } catch {
-        fallbackTitle = url;
+      // rsshub:// 源用规范化地址占位，isPlaceholderFeedTitle 会在首次成功抓取后用真实标题替换
+      if (rsshubUrl) fallbackTitle = url;
+      else {
+        try {
+          fallbackTitle = new URL(url).hostname;
+        } catch {
+          fallbackTitle = url;
+        }
       }
     }
 

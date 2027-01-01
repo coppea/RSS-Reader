@@ -158,7 +158,7 @@ fun FeedEditorSheet(
                                 urlInput = it
                                 errorText = null
                             },
-                            placeholder = "https://example.com/feed.xml",
+                            placeholder = "https://example.com/feed.xml 或 rsshub://路由",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         )
                     } else {
