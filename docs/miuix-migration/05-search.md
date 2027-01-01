@@ -1,6 +1,6 @@
 # 05 搜索
 
-> 锚定 `main@e003dd7`｜状态：已冻结（2027-01-02 确认）｜迁移状态：B2/B3/B5 已迁移（搜索框 / Toast / 空壳页面菜单宿主已删 / 懒加载骨架与返回键）；B6 缺口已迁移（`LoadMoreEffect`/`LoadMoreState`、`AppEmptyState`、`AppIcon`；本页无 B4 行调用点）；仅剩 B7 收尾
+> 锚定 `main@e003dd7`｜状态：已冻结（2027-01-02 确认）｜迁移状态：B2/B3/B5 已迁移（搜索框 / Toast / 空壳页面菜单宿主已删 / 懒加载骨架与返回键）；B6 缺口已迁移（`LoadMoreEffect`/`LoadMoreState`、`AppEmptyState`、`AppIcon`；本页无 B4 行调用点）；B7 完成（mochi 依赖已清零）
 
 ## 1. 入口
 

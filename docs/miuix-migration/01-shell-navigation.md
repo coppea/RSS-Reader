@@ -1,6 +1,6 @@
 # 01 壳层与导航
 
-> 锚定 `main@e003dd7`｜状态：已冻结（2027-01-02 确认）｜迁移状态：B3/B4/B5 已迁移（Toast → 根部 SnackbarHost；列表行/分组；顶栏/返回/底栏/懒加载分组 DSL 全部 miuix；导航库 `mochi-nav-typed` 按决定保留）；B6 缺口已迁移（`AppIcon`、`AppEmptyState`、`AppSwipeRow`、`AppCapsuleSurface`/`AppPill`）；仅剩 B7 收尾
+> 锚定 `main@e003dd7`｜状态：已冻结（2027-01-02 确认）｜迁移状态：B3/B4/B5 已迁移（Toast → 根部 SnackbarHost；列表行/分组；顶栏/返回/底栏/懒加载分组 DSL 全部 miuix；导航在 B7 由 `mochi-nav-typed` 迁到 `miuix-nav`）；B6 缺口已迁移（`AppIcon`、`AppEmptyState`、`AppSwipeRow`、`AppCapsuleSurface`/`AppPill`）；B7 完成（`miuix-nav`、去掉 `MochiIosTheme` 兜底与 `mochiEnableEdgeToEdge`、mochi 依赖归零）
 
 ## 1. 入口
 

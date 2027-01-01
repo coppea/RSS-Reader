@@ -19,7 +19,7 @@
 - 迁移方式：**按能力批、跨屏迁移**（一项 Mochi 能力迁完全部调用点），不是按屏换皮；也不是按外观重做。
 - 依赖与版本：`miuix` **锁 `0.9.5-rc08`**（含 glass / icons-symbol / nav / preference）；进第一批前先跑 B0 spike（Kotlin 2.5.0、Compose 物料对齐、`testReleaseUnitTest lintRelease`、`assembleRelease` R8）。spike 不过，方案重议。
 - 主题：`primary` 用 miuix 默认 HyperOS 蓝（`#3482FF` / 深色 `#277AF7`）；**不启用 Monet**（`ThemeController(ColorSchemeMode.System)`）；深色吃 miuix 默认（`background #242424` + `surface #000000`），不覆盖纯黑；`AppTones` 保留为应用级语义色；`ArticlePalette` 27 个变量名不变、取值改由 `MiuixTheme.colorScheme` 派生；设置页文字收紧改用 `defaultTextStyles(...)` 表达，不再照搬 `CompactSettingsTextStyles` 风格名。
-- 壳层：底栏保留、换 `miuix NavigationBar`（阅读/订阅/设置）；**「滚动隐藏、向上恢复」的手写状态机保留**并抽薄壳；Pager 仍禁手势滑页；`MochiCompactTitleScaffold → SmallTopAppBar`、`MochiLazyCompactTitleScaffold → TopAppBar`；返回 `IconButton + MiuixIcons.Back`，`backTitle/decodeRoute` 保留；Toast 保留「各屏共用对象传参」约定，类型换 `AppToastState`（内部委托 `SnackbarHostState`）；**`mochi-nav-typed` 保留不迁 `miuix-nav`**；删 `ProvideMochiOverscroll`；所有 `Overlay*` 弹层需要 `Scaffold` 祖先。
+- 壳层：底栏保留、换 `miuix NavigationBar`（阅读/订阅/设置）；**「滚动隐藏、向上恢复」的手写状态机保留**并抽薄壳；Pager 仍禁手势滑页；`MochiCompactTitleScaffold → SmallTopAppBar`、`MochiLazyCompactTitleScaffold → TopAppBar`；返回 `IconButton + MiuixIcons.Back`；Toast 保留「各屏共用对象传参」约定，类型换 `AppToastState`（内部委托 `SnackbarHostState`）；删 `ProvideMochiOverscroll`；所有 `Overlay*` 弹层需要 `Scaffold` 祖先。**导航（B7 修订，取代「`mochi-nav-typed` 保留」的旧决定）**：B7 迁到 `miuix-nav`（`mochi-nav-typed` 传递依赖 `mochi-compose`，留着就删不掉 mochi），`backTitle/decodeRoute` 随旧导航一起删除。
 - 缺口：miuix 没有的（滑动操作行、空态、加载更多、灯箱、分段控件、Chip、Capsule/Pill/CompactSurface）在 `core/ui/` 自建小组件，只用 miuix token，不引第三方 UI 库。
 - **方案 C（`TimelineSwipeRow` 自研滑动操作行）冻结实现**：设计结论（单动作/侧、槽位常驻、`fire()` 同回调内 close+onTrigger、toast 不等 onSuccess 提前弹）并入 `02-timeline-triage.md`，迁移到列表/缺口批时按不依赖 Mochi 的版本一次写完。
 - 导航方向更正：此前记录的「逐步删底部 Tab、收进左侧抽屉」**作废**。
@@ -37,7 +37,8 @@
 | B6a | 图标与主题读取（`MochiLucideIcon` 70 → `AppIcon`；`MochiTheme` → `MiuixTheme`；`Text` 导入换 miuix；`MochiCapsule`/`MochiRoundedRectangle` → `AppCapsuleShape`/`appRoundedShape`；`MochiBadges.kt` → `AppCapsule.kt`；`MochiMotionTokens` → `AppMotion`） | **完成**（db23858，CI run 53196608221 全绿） |
 | B6b | 缺口自建（`AppEmptyState` 5 处 / `LoadMoreState`+`AppLoadMore`+`LoadMoreEffect` / `AppSegmentedControl` 2 处 / `AppChip`+`AppChipGroup` / `AppLightbox` / `AppSuggestionField`） | **完成**（89b6191，CI run 53196608221 全绿） |
 | B6c | 自研滑动操作行（`AppSwipeRow`/`AppSwipeAction`，方案 C；时间线/订阅/规则 3 处 + `TimelineSwipeLogicTest` 13 条） | **完成**（37b63ba + 89c3dd6，CI run 53196608221 全绿） |
-| B7 | 收尾（删 mochi 依赖、14 条 `Mochi*` lint、`wav` noCompress、`AGENTS.md` 第 6 条、`android.yml` job 名） | 未开始 |
+| B7a | 导航迁 `miuix-nav`（`AppRoute : NavKey`、`AppNavEntry(uid, route)`、`NavDisplay` + 设备圆角、`enableEdgeToEdge`、去掉 `MochiIosTheme` 兜底、删 `backTitle/decodeRoute`、`activity-compose` 1.13.1、JVM 21） | **完成**（44998a2 + b4c81bc，CI run 53198034774 全绿） |
+| B7b | 收尾（删 4 个 mochi 依赖与未用的 `miuix-glass`、14 条 `Mochi*` lint、`wav` noCompress、`AGENTS.md` 第 6 条、`android.yml` job 名、死 `SuppressLint` 清理） | **完成**（736642d，CI run 53198581267 全绿） |
 
 调用点计数为 `grep` 实测（`main@e003dd7`，29 个文件、~898 处 Mochi 引用）。
 
@@ -128,6 +129,18 @@
   - 触感：`GestureThresholdActivate`（过阈值）/ `Confirm`（执行）；无障碍自定义操作改用 `CustomAccessibilityAction` 每项一个。
   - 调用点：`TimelineShared` 两个 builder 返回 `AppSwipeAction`（`onClick` 改名 `onTrigger`）；`FeedsScreen`（2 处 3 动作行）与 `RulesScreen`（1 处删除行）由 `MochiSwipeRow` 换 `AppSwipeRow`，`fullSwipe = false`、动作顺序、点击后弹确认框的行为不变。
 - **已知行为差异 / 真机待验（K90 394×853 @3.25x）**：图标替换后的辨识度（`rss`→Messages、`globe`→OpenWithOtherApp、`sparkles`→Ai 最没把握）；字号收紧（脚注 12sp、正文 15sp）在时间线 / 文章页的可读性；分段控件与筛选胶囊的观感；灯箱翻页 / 关闭；滑动行在时间线（左右两侧、武装拉满）、订阅页（3 动作）、规则页（单删除）的手感与卡片圆角；`AppLoadMore` 的延迟转圈 / 停留；建议输入框展开候选的位置。
+
+### B7 实测结论（2027-01-02，CI run 53198034774 / 53198581267）
+
+- **范围**：B7 拆成 B7a（导航迁 `miuix-nav` + 去 mochi 主题/edge 兜底）与 B7b（删依赖与规则残留）；编译、单测、`lintRelease`、`assembleRelease`（R8）全绿。`main`/`test` 里 mochi 引用清零（只剩注释里的「对应旧 `MochiXxx`」说明），`libs.versions.toml` 不再有 `mochi` 条目。
+- **导航（B7a）**：`AppRoute` 加 `: NavKey`；新增 `core/navigation/AppNavEntry.kt`：`AppNavEntry(uid: Long, route: AppRoute) : NavKey`，**每次 push 递增 uid 包一层**——miuix-nav 以 contentKey 当条目唯一身份，重复 contentKey 在 reconcile 时 `require` 抛异常，而本应用允许同一路由在栈里出现多次（文章 → 该源时间线 → 同源另一篇 → 再开该源）；`uid` 随栈序列化，进程重建后仍唯一（`AppRouteTest` 补一条 `AppNavEntry` 重复路由往返单测）。
+- `RssReaderApp`：`rememberNavController<AppNavEntry>(AppNavEntry(0L, AppRoute.Home))` + `NavDisplay(navController, effects = NavDisplayEffects(cornerClipRadius = rememberNavSystemCornerRadius()))`，转场用默认 `MiuixDefault`（新页右滑入 + 前页视差 + 进入页圆角裁切）；路由分派从「每个路由一个 `entry<AppRoute.X>`」收成一个 `entry<AppNavEntry> { when (route) { … } }`（sealed 穷尽检查仍生效）。`nav.push` 改走本地 `pushRoute`；`nav.pop()` 作 `LocalAppBack` 与各页 `onSaved/onDone/onFeedDeleted` 的回退；系统返回由 `NavDisplay` 自带的预测性返回接管（栈只剩根时放行给系统），`LocalAppBack` 在根页仍兜底 `OnBackPressedDispatcher.onBackPressed()`。
+- **删除的旧导航能力**：`backTitle: (String) -> String` 贯穿 12 个页面的参数与 `MiuixBackButton.history` 参数一并删除（原本只服务长按返回历史菜单，该菜单 B5 起就未迁移，`MiuixBackButton` 早已忽略它）；`MochiTypedNavHost` 的 `fallback`（旧栈里存在已删除路由时显示「页面不可用」）在 miuix-nav 没有对应入口，**改为不做兜底**——新增路由向后兼容，只有「未来删掉某个路由且旧栈里有它」才会在恢复时反序列化失败（单人使用，接受此差异）。
+- **必须的版本升级**：`activity-compose` `1.10.1 → 1.13.1`：miuix-nav 的返回手势走 `androidx.navigationevent`，其 `LocalNavigationEventDispatcherOwner` 要靠 Activity 实现 `NavigationEventDispatcherOwner`（`ComponentActivity` 1.12.0 起才有；1.10.1 上 owner 为 null，`NavDisplay` 的返回处理会整体失效）。`activity-compose` 1.13.1 的 `BackHandler` 同走 navigationevent 分发器，与 `NavDisplay` 的优先级按「后组合者优先」正常生效（文章页查找栏 / 未保存守卫 / 灯箱的 `BackHandler` 都在条目内部组合，先于宿主级返回处理）。`coreKtx` 被传递升到 1.18.0。
+- **JVM 21（B7a 编译坑）**：miuix `0.9.5-rc08` 全部 AAR 是 Java 21 字节码（major 65）；miuix-ui 没触发是因为它没有我们调用的 inline 函数，而 miuix-nav 的 `rememberNavController` / `entry` 是 inline —— `Cannot inline bytecode built with JVM target 21 into bytecode that is being built with JVM target 17`。修法：`compileOptions` 与 `jvmTarget` 都升到 21（CI JDK 本就是 21）。另一条路 `-Xskip-metadata-version-check` 不解决 inline 字节码版本校验，故不做。
+- **其余 B7a**：`mochiEnableEdgeToEdge()` → `androidx.activity.enableEdgeToEdge()`（`MainActivity`）；`RssTheme` 去掉内层 `MochiIosTheme` 与 `RssTextStyles`（不再有 Mochi 组件需要兜底）；`MiuixBackButton` 去掉 `history`。
+- **B7b 清理**：删 `mochi-compose` / `mochi-icons` / `mochi-ios` / `mochi-nav-typed` 四项依赖与 `libs.versions.toml` 的 `mochi` 版本；顺带删未使用的 `miuix-glass`（无任何 `kmp.glass`/`kmp.blur` 引用）与清单里为 `miuix-blur` 加的 `tools:overrideLibrary`；proguard 删 `-dontwarn ui.feice.mochi.**`；`lint { }` 删 14 条 `Mochi*` error 规则，`MiuixList.kt` / `AppShapes.kt` / `MiuixLazyList.kt` 的 5 处 `@SuppressLint("MochiCircularCorner")` 与 import 一并删；`androidResources` 删 `noCompress += "wav"`（原给 mochi 音效用，仓库内无 wav）；`android.yml` job/step 改名「单测与 Lint」「运行单测与 Lint」；`AGENTS.md` 第 6 条从「Follow Android Mochi Lint rules」改写为「Follow the miuix design system」，指向 `core/ui/` 的 `Miuix*`/`App*` 封装。
+- **已知差异 / 真机待验（K90 394×853 @3.25x）**：页面转场观感（`MiuixDefault` 右滑 + 视差 + 屏幕圆角裁切；旧 mochi 转场与之不同）、系统预测性返回手势是否跟手（确认 `LocalNavigationEventDispatcherOwner` 生效）、同一路由重复打开再逐层返回、`blockSwipeBack` 在新导航里已无「整页右滑返回」可拦（保留但仅作手势拦截，未保存表单仍由 `BackHandler` 拦截）、`enableEdgeToEdge()` 下状态栏/导航栏图标明暗与旧 `mochiEnableEdgeToEdge` 是否一致。
 
 ## 4. 文档索引
 
