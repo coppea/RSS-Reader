@@ -48,6 +48,7 @@ import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
+import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListStatusChip
 import ui.feice.mochi.list.MochiLoadMoreEffect
@@ -142,6 +143,9 @@ fun TimelineScreen(
     MochiLazyCompactTitleScaffold(
         title = "阅读",
         listState = listState,
+        // 有分组胶囊时胶囊已在标题区内紧贴搜索框（上 10dp）：标题区到第一张卡片、状态条之间同步收到 12dp，
+        // 不然默认 28dp 的区块间距会在胶囊下面留出一大块空。没有胶囊时保持 mochi 默认节奏
+        contentSpacing = if (groupChips.isEmpty()) MochiListDefaults.SectionSpacing else 12.dp,
         actions = {
             if (state.config.isReady) {
                 val selectedFilterIdx = PRIMARY_FILTERS.indexOf(state.filter).coerceAtLeast(0)
