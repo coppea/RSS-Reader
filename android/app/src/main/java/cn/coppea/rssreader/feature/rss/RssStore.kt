@@ -201,9 +201,7 @@ class RssStore(
             offlineWifiOnly = prefsStore.getBoolean(KEY_OFFLINE_WIFI_ONLY, true),
             offlineMaxArticles = prefsStore.getInt(KEY_OFFLINE_MAX_ARTICLES, OFFLINE_MAX_ARTICLES_DEFAULT)
                 .coerceIn(OFFLINE_MAX_ARTICLES_MIN, OFFLINE_MAX_ARTICLES_MAX),
-            updateProxyPreset = prefsStore.getString(KEY_UPDATE_PROXY_PRESET, "auto") ?: "auto",
             updateProxyCustomUrl = prefsStore.getString(KEY_UPDATE_PROXY_CUSTOM_URL, "") ?: "",
-            updateLastGoodProxy = prefsStore.getString(KEY_UPDATE_LAST_GOOD_PROXY, "") ?: "",
         )
 
         return RssUiState(
@@ -317,9 +315,7 @@ class RssStore(
             putInt(KEY_BG_SYNC_HOURS, next.bgSyncIntervalHours)
             putBoolean(KEY_OFFLINE_WIFI_ONLY, next.offlineWifiOnly)
             putInt(KEY_OFFLINE_MAX_ARTICLES, next.offlineMaxArticles)
-            putString(KEY_UPDATE_PROXY_PRESET, next.updateProxyPreset)
             putString(KEY_UPDATE_PROXY_CUSTOM_URL, next.updateProxyCustomUrl)
-            putString(KEY_UPDATE_LAST_GOOD_PROXY, next.updateLastGoodProxy)
         }
         _state.update { it.copy(prefs = next) }
         if (prev.bgSyncIntervalHours != next.bgSyncIntervalHours || prev.offlineWifiOnly != next.offlineWifiOnly) {
@@ -1582,9 +1578,7 @@ class RssStore(
         const val OFFLINE_MAX_ARTICLES_DEFAULT = 200
         const val OFFLINE_MAX_ARTICLES_MIN = 100
         const val OFFLINE_MAX_ARTICLES_MAX = 500
-        const val KEY_UPDATE_PROXY_PRESET = "update_proxy_preset"
         const val KEY_UPDATE_PROXY_CUSTOM_URL = "update_proxy_custom_url"
-        const val KEY_UPDATE_LAST_GOOD_PROXY = "update_last_good_proxy"
         const val LEGACY_KEY_FEED_VIEW_MODES = "feed_view_modes_json"
         const val MAX_OVERRIDES = 200
         const val LEGACY_CACHE_FILE_NAME = "rss_cache_v1.json"

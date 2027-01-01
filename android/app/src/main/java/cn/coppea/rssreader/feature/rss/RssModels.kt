@@ -453,9 +453,7 @@ data class ReaderPrefs(
     val bgSyncIntervalHours: Int = 2,
     val offlineWifiOnly: Boolean = true,
     val offlineMaxArticles: Int = 200,
-    val updateProxyPreset: String = "auto",
     val updateProxyCustomUrl: String = "",
-    val updateLastGoodProxy: String = "",
 ) {
     companion object {
         val BG_SYNC_INTERVALS = listOf(0, 1, 2, 6)

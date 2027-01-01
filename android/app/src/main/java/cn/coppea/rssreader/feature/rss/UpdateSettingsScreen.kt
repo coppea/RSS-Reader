@@ -1,5 +1,12 @@
 package cn.coppea.rssreader.feature.rss
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -9,21 +16,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.core.content.ContextCompat
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import cn.coppea.rssreader.feature.update.AppUpdater
-import cn.coppea.rssreader.feature.update.UpdateInstaller
 import cn.coppea.rssreader.feature.update.UpdatePhase
-import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
-import java.io.File
 
 @Composable
 fun UpdateSettingsScreen(
@@ -36,31 +40,57 @@ fun UpdateSettingsScreen(
     val phase by updater.phase.collectAsState()
     val context = LocalContext.current
 
-    val presets = remember { AppUpdater.PROXY_PRESETS }
-    val presetLabels = remember { presets.map { it.label }.toImmutableList() }
-    val selectedPresetIdx = presets.indexOfFirst { it.id == state.prefs.updateProxyPreset }
-        .takeIf { it >= 0 } ?: 0
-    val activePresetId = presets.getOrElse(selectedPresetIdx) { presets.first() }.id
-
-    var customProxyInput by remember(state.prefs.updateProxyCustomUrl) {
+    var proxyInput by remember(state.prefs.updateProxyCustomUrl) {
         mutableStateOf(state.prefs.updateProxyCustomUrl)
     }
     var proxyError by remember { mutableStateOf<String?>(null) }
+    var pendingDownload by remember { mutableStateOf<UpdatePhase.Available?>(null) }
+    var pendingPrefix by remember { mutableStateOf("") }
 
-    val busy = phase is UpdatePhase.Checking ||
-        phase is UpdatePhase.Downloading ||
-        phase is UpdatePhase.Verifying
-
-    val installApk: (String) -> Unit = { path ->
-        runCatching {
-            if (!UpdateInstaller.canInstall(context)) {
-                context.startActivity(UpdateInstaller.unknownSourcesSettingsIntent(context))
-                toast.show("请允许安装未知应用", subtitle = "授权后返回本页点击立即安装")
+    // Android 8/9 写入公共「下载」目录需要旧存储权限；Android 10+ 不需要。
+    val storageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val target = pendingDownload
+        pendingDownload = null
+        if (target != null) {
+            if (granted) {
+                updater.startDownload(target, pendingPrefix)
             } else {
-                context.startActivity(UpdateInstaller.installIntent(context, File(path)))
+                toast.show("需要存储权限才能保存安装包")
+            }
+        }
+    }
+
+    val requestDownload: (UpdatePhase.Available) -> Unit = { available ->
+        AppUpdater.normalizeProxyPrefix(proxyInput).onSuccess { normalized ->
+            proxyError = null
+            if (normalized != state.prefs.updateProxyCustomUrl) {
+                store.updatePrefs { it.copy(updateProxyCustomUrl = normalized) }
+                proxyInput = normalized
+            }
+            val legacyPermissionMissing = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                PackageManager.PERMISSION_GRANTED
+            if (legacyPermissionMissing) {
+                pendingDownload = available
+                pendingPrefix = normalized
+                storageLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            } else {
+                updater.startDownload(available, normalized)
             }
         }.onFailure { err ->
-            toast.show("无法调起安装", subtitle = err.message ?: "请稍后重试")
+            val msg = err.message ?: "代理前缀地址格式无效"
+            proxyError = msg
+            toast.show("代理前缀无效", subtitle = msg)
+        }
+    }
+
+    val openReleases: () -> Unit = {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdater.LATEST_RELEASE_URL)))
+        }.onFailure { err ->
+            toast.show("无法打开浏览器", subtitle = err.message)
         }
     }
 
@@ -77,172 +107,71 @@ fun UpdateSettingsScreen(
                 },
             )
             MochiListButton(
-                text = when (phase) {
-                    UpdatePhase.Checking -> "正在检查更新…"
-                    is UpdatePhase.Downloading -> "正在下载…"
-                    is UpdatePhase.Verifying -> "正在校验安装包…"
-                    is UpdatePhase.Failed -> "重试"
-                    else -> "立即检查更新"
-                },
+                text = if (phase is UpdatePhase.Checking) "正在检查更新…" else "检查更新",
                 onClick = {
-                    if (busy) return@MochiListButton
-                    val resolved = AppUpdater.resolveProxyPrefix(
-                        presetId = activePresetId,
-                        customUrl = customProxyInput,
-                    )
-                    val normalizedPrefix = resolved.getOrElse { err ->
-                        val msg = err.message ?: "代理前缀地址格式无效"
-                        proxyError = msg
-                        toast.show("代理前缀无效", subtitle = msg)
-                        return@MochiListButton
-                    }
-                    proxyError = null
-                    if (activePresetId == AppUpdater.PRESET_CUSTOM &&
-                        normalizedPrefix != state.prefs.updateProxyCustomUrl
-                    ) {
-                        store.updatePrefs { it.copy(updateProxyCustomUrl = normalizedPrefix) }
-                        customProxyInput = normalizedPrefix
-                    }
-                    updater.startUpdate(activePresetId, customProxyInput)
+                    if (phase is UpdatePhase.Checking) return@MochiListButton
+                    updater.check()
                 },
             )
         }
 
-        if (phase !is UpdatePhase.Idle) {
-            MochiListSection(header = "更新状态") {
-                when (val p = phase) {
-                    UpdatePhase.Idle -> Unit
-                    UpdatePhase.Checking -> {
-                        MochiListRow(
-                            title = "正在检查更新…",
-                            subtitle = "正在获取最新发布信息",
-                        )
-                    }
-                    is UpdatePhase.Latest -> {
-                        MochiListRow(
-                            title = "已是最新版 ${p.tag}",
-                        )
-                    }
-                    is UpdatePhase.Dev -> {
-                        MochiListRow(
-                            title = "当前为测试版",
-                            subtitle = "远端最新 ${p.remoteTag}",
-                        )
-                    }
-                    is UpdatePhase.Downloading -> {
-                        val percent = p.totalBytes?.takeIf { it > 0L }?.let {
-                            (p.bytes * 100L / it).coerceIn(0L, 100L)
-                        }
-                        val sizeText = if (p.totalBytes != null) {
-                            "${RssFormatters.formatBytes(p.bytes)} / ${RssFormatters.formatBytes(p.totalBytes)}"
-                        } else {
-                            RssFormatters.formatBytes(p.bytes)
-                        }
-                        MochiListRow(
-                            title = "正在下载 ${p.tag}",
-                            value = if (percent != null) "$percent%" else null,
-                        )
-                        MochiListRow(
-                            title = sizeText,
-                            subtitle = if (p.speedBytesPerSec > 0L) {
-                                "速度 ${RssFormatters.formatBytes(p.speedBytesPerSec)}/s"
-                            } else {
-                                "正在连接下载源…"
-                            },
-                        )
-                    }
-                    is UpdatePhase.Verifying -> {
-                        MochiListRow(
-                            title = "正在校验安装包…",
-                        )
-                    }
-                    is UpdatePhase.ReadyToInstall -> {
-                        MochiListRow(
-                            title = "已下载 ${p.tag}",
-                            subtitle = "已通过大小、SHA-256 与签名校验",
-                            trailing = {
-                                MochiListTrailingValue("待安装")
-                            },
-                        )
-                        MochiListButton(
-                            text = "立即安装",
-                            onClick = { installApk(p.apkPath) },
-                        )
-                    }
-                    is UpdatePhase.Failed -> {
-                        MochiListRow(
-                            title = p.message,
-                            subtitle = "可点击上方「重试」重新检查",
-                        )
-                        if (p.details.isNotEmpty()) {
-                            MochiListRow(
-                                title = "失败详情",
-                                subtitle = p.details.joinToString("\n"),
-                            )
-                        }
-                    }
-                }
-                if (phase is UpdatePhase.Checking ||
-                    phase is UpdatePhase.Downloading ||
-                    phase is UpdatePhase.Verifying
-                ) {
-                    MochiListButton(
-                        text = "取消",
-                        onClick = { updater.cancelUpdate() },
-                    )
-                }
+        when (val p = phase) {
+            UpdatePhase.Idle, UpdatePhase.Checking -> Unit
+            is UpdatePhase.Latest -> MochiListSection(header = "更新状态") {
+                MochiListRow(title = "已是最新版 ${p.tag}")
+            }
+            is UpdatePhase.Dev -> MochiListSection(header = "更新状态") {
+                MochiListRow(title = "当前为测试版", subtitle = "远端最新 ${p.remoteTag}")
+            }
+            is UpdatePhase.Available -> MochiListSection(header = "更新状态") {
+                MochiListRow(
+                    title = "发现新版本 ${p.tag}",
+                    subtitle = p.size?.takeIf { it > 0L }?.let { "安装包 ${RssFormatters.formatBytes(it)}" },
+                )
+                MochiListButton(text = "下载", onClick = { requestDownload(p) })
+                MochiListButton(text = "在浏览器打开 Releases", onClick = openReleases)
+            }
+            is UpdatePhase.Started -> MochiListSection(header = "更新状态") {
+                MochiListRow(
+                    title = "已开始下载 ${p.tag}",
+                    subtitle = "完成后在通知栏，或「文件管理 → 下载」里点安装包安装",
+                )
+            }
+            is UpdatePhase.Failed -> MochiListSection(header = "更新状态") {
+                MochiListRow(title = p.message, subtitle = "可重新检查，或用浏览器打开 Releases")
+                MochiListButton(text = "在浏览器打开 Releases", onClick = openReleases)
             }
         }
 
         MochiListSection(
-            header = "更新线路",
-            footer = "「自动」会直连 GitHub API 并并发尝试各加速线路；下载时自动换线、支持断点续传，并在安装前校验大小、SHA-256 与签名。也可手动指定优先线路或填写自定义前缀（如 https://gh-proxy.com/）。",
+            header = "下载线路",
+            footer = "可选：填写 GitHub 代理前缀（如 https://gh-proxy.com/），留空直连。仅影响安装包下载，检查更新始终直连 GitHub API。",
         ) {
-            MochiListPickerRow(
-                title = "线路模式",
-                options = presetLabels,
-                selectedIndex = selectedPresetIdx,
-                onSelect = { idx ->
-                    val chosen = presets.getOrElse(idx) { presets.first() }
+            MochiListTextFieldRow(
+                label = "下载代理前缀",
+                value = proxyInput,
+                onValueChange = {
+                    proxyInput = it
                     proxyError = null
-                    store.updatePrefs { it.copy(updateProxyPreset = chosen.id) }
                 },
+                placeholder = "https://gh-proxy.com/",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
-            val lastGood = state.prefs.updateLastGoodProxy
-            if (lastGood.isNotBlank()) {
-                MochiListRow(
-                    title = "上次成功下载线路",
-                    subtitle = AppUpdater.labelForPrefix(if (lastGood == "direct") "" else lastGood),
-                )
-            }
-            if (activePresetId == AppUpdater.PRESET_CUSTOM) {
-                MochiListTextFieldRow(
-                    label = "自定义前缀",
-                    value = customProxyInput,
-                    onValueChange = {
-                        customProxyInput = it
-                        proxyError = null
-                    },
-                    placeholder = "https://gh-proxy.com/",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                )
-                MochiListButton(
-                    text = "保存自定义前缀",
-                    onClick = {
-                        AppUpdater.resolveProxyPrefix(
-                            presetId = AppUpdater.PRESET_CUSTOM,
-                            customUrl = customProxyInput,
-                        ).onSuccess { normalized ->
+            MochiListButton(
+                text = "保存代理前缀",
+                onClick = {
+                    AppUpdater.normalizeProxyPrefix(proxyInput)
+                        .onSuccess { normalized ->
                             store.updatePrefs { it.copy(updateProxyCustomUrl = normalized) }
-                            customProxyInput = normalized
+                            proxyInput = normalized
                             proxyError = null
                             toast.show("已保存代理前缀")
-                        }.onFailure { err ->
+                        }
+                        .onFailure { err ->
                             proxyError = err.message ?: "代理前缀地址格式无效"
                         }
-                    },
-                )
-            }
+                },
+            )
         }
 
         if (!proxyError.isNullOrBlank()) {
