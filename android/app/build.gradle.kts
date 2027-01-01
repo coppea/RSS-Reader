@@ -25,7 +25,12 @@ val hasReleaseSigning = releaseKeystoreFile.exists() &&
 
 android {
     namespace = "cn.coppea.rssreader"
-    compileSdk = 36
+    // miuix 0.9.5-rc08 的 AAR 元数据要求 compileSdk >= 37.2（仅编译期，targetSdk 仍为 35）
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     testBuildType = "release"
 
     defaultConfig {
