@@ -84,7 +84,9 @@ import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
 import cn.coppea.rssreader.core.ui.MiuixSearchField
+import cn.coppea.rssreader.core.ui.MiuixSheet
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
+import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import kotlin.math.roundToInt
@@ -109,12 +111,8 @@ import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.MochiLightbox
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
-import ui.feice.mochi.basic.MochiSheet
-import ui.feice.mochi.basic.MochiSheetContent
-import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiLightboxState
-import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.icons.rememberMochiLucideIcon
 import ui.feice.mochi.list.MochiListIconTile
@@ -275,8 +273,8 @@ fun ArticleScreen(
     var lightboxIndex by remember { mutableIntStateOf(0) }
     var customVideoView by remember { mutableStateOf<View?>(null) }
     var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
-    val readerHubSheet = rememberSaveableMochiSheetState()
-    val feedEditorSheet = rememberSaveableMochiSheetState()
+    val readerHubSheet = rememberAppSheetState()
+    val feedEditorSheet = rememberAppSheetState()
     var editingFeedTarget by remember { mutableStateOf<FeedDto?>(null) }
 
     // Find in page state
@@ -1263,153 +1261,151 @@ fun ArticleScreen(
         RssFormatters.hostOf(it.url).ifBlank { RssFormatters.hostOf(it.feedSiteUrl) }
     }.orEmpty()
 
-    MochiSheet(state = readerHubSheet) {
-        MochiSheetHeader(
-            title = "文章菜单",
-            navigationIcon = {
-                MochiBarIconButton(
-                    onClick = { readerHubSheet.hide() },
-                    modifier = Modifier.semantics { contentDescription = "关闭" },
-                ) {
-                    MochiLucideIcon("x")
-                }
-            },
-            actions = {
-                if (canEditFeed && currentFeed != null) {
-                    MochiBarIconButton(
-                        onClick = {
-                            editingFeedTarget = currentFeed
-                            readerHubSheet.hide()
-                            feedEditorSheet.show()
-                        },
-                        modifier = Modifier.semantics { contentDescription = "编辑订阅源" },
-                    ) {
-                        MochiLucideIcon("sliders-horizontal", size = 18.dp)
-                    }
-                }
-            },
-        )
-        MochiSheetContent {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(bottom = 20.dp),
+    MiuixSheet(
+        state = readerHubSheet,
+        title = "文章菜单",
+        startAction = {
+            MochiBarIconButton(
+                onClick = { readerHubSheet.hide() },
+                modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
-                MochiListSection {
-                    MochiListRow(
-                        title = sheetFeedName.ifBlank { "查看订阅源" },
-                        subtitle = sheetFeedHost.ifBlank { null },
-                        leadingStyle = MochiListLeadingStyle.Tile,
-                        leading = {
-                            MochiListIconTile(containerColor = orange) {
-                                MochiLucideIcon("rss", size = 16.dp)
-                            }
-                        },
-                        chevron = detail != null,
-                        onClick = detail?.let { d ->
-                            {
-                                readerHubSheet.hide()
-                                onOpenFeed(
-                                    AppRoute.ScopedTimeline(
-                                        feedId = d.feedId,
-                                        title = sheetFeedName.ifBlank { "订阅源" },
-                                    ),
-                                )
-                            }
-                        },
-                    )
+                MochiLucideIcon("x")
+            }
+        },
+        endAction = {
+            if (canEditFeed && currentFeed != null) {
+                MochiBarIconButton(
+                    onClick = {
+                        editingFeedTarget = currentFeed
+                        readerHubSheet.hide()
+                        feedEditorSheet.show()
+                    },
+                    modifier = Modifier.semantics { contentDescription = "编辑订阅源" },
+                ) {
+                    MochiLucideIcon("sliders-horizontal", size = 18.dp)
                 }
+            }
+        },
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(bottom = 20.dp),
+        ) {
+            MochiListSection {
+                MochiListRow(
+                    title = sheetFeedName.ifBlank { "查看订阅源" },
+                    subtitle = sheetFeedHost.ifBlank { null },
+                    leadingStyle = MochiListLeadingStyle.Tile,
+                    leading = {
+                        MochiListIconTile(containerColor = orange) {
+                            MochiLucideIcon("rss", size = 16.dp)
+                        }
+                    },
+                    chevron = detail != null,
+                    onClick = detail?.let { d ->
+                        {
+                            readerHubSheet.hide()
+                            onOpenFeed(
+                                AppRoute.ScopedTimeline(
+                                    feedId = d.feedId,
+                                    title = sheetFeedName.ifBlank { "订阅源" },
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
 
-                MochiListSection(header = "双语阅读") {
-                    MochiListRow(
-                        title = "双语翻译",
-                        subtitle = when {
-                            translating -> "正在翻译 $translateDone/$translateTotal"
-                            !translateError.isNullOrBlank() -> "翻译失败"
-                            translateTotal > 0 && translateDone < translateTotal -> "已停止，已译 $translateDone/$translateTotal"
-                            translatedBlocks.isNotEmpty() -> "已翻译，可切换原文、双语或译文"
-                            else -> "选择下方模式开始翻译"
-                        },
-                        leading = { MochiLucideIcon("layers", size = 18.dp) },
-                        trailing = {
-                            if (translating) {
-                                MochiIconButton(
-                                    onClick = {
-                                        translateJob?.cancel()
-                                        translateJob = null
-                                        translating = false
-                                    },
-                                    modifier = Modifier.semantics { contentDescription = "停止翻译" },
-                                ) {
-                                    MochiLucideIcon("square", size = 15.dp, tint = cs.error)
-                                }
-                            } else if (translatedBlocks.isNotEmpty()) {
-                                MochiIconButton(
-                                    onClick = {
-                                        startTranslate(
-                                            if (translateMode == AiTranslateMode.ORIGINAL) AiTranslateMode.BILINGUAL else translateMode,
-                                            force = true,
-                                        )
-                                    },
-                                    modifier = Modifier.semantics { contentDescription = "重新翻译全文" },
-                                ) {
-                                    MochiLucideIcon("refresh-cw", size = 17.dp)
-                                }
+            MochiListSection(header = "双语阅读") {
+                MochiListRow(
+                    title = "双语翻译",
+                    subtitle = when {
+                        translating -> "正在翻译 $translateDone/$translateTotal"
+                        !translateError.isNullOrBlank() -> "翻译失败"
+                        translateTotal > 0 && translateDone < translateTotal -> "已停止，已译 $translateDone/$translateTotal"
+                        translatedBlocks.isNotEmpty() -> "已翻译，可切换原文、双语或译文"
+                        else -> "选择下方模式开始翻译"
+                    },
+                    leading = { MochiLucideIcon("layers", size = 18.dp) },
+                    trailing = {
+                        if (translating) {
+                            MochiIconButton(
+                                onClick = {
+                                    translateJob?.cancel()
+                                    translateJob = null
+                                    translating = false
+                                },
+                                modifier = Modifier.semantics { contentDescription = "停止翻译" },
+                            ) {
+                                MochiLucideIcon("square", size = 15.dp, tint = cs.error)
+                            }
+                        } else if (translatedBlocks.isNotEmpty()) {
+                            MochiIconButton(
+                                onClick = {
+                                    startTranslate(
+                                        if (translateMode == AiTranslateMode.ORIGINAL) AiTranslateMode.BILINGUAL else translateMode,
+                                        force = true,
+                                    )
+                                },
+                                modifier = Modifier.semantics { contentDescription = "重新翻译全文" },
+                            ) {
+                                MochiLucideIcon("refresh-cw", size = 17.dp)
+                            }
+                        }
+                    },
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    MochiSegmentedControl(
+                        selectedIndex = AiTranslateMode.entries.indexOf(translateMode),
+                        onSelect = { idx ->
+                            val target = AiTranslateMode.entries.getOrElse(idx) { AiTranslateMode.ORIGINAL }
+                            if (target == AiTranslateMode.ORIGINAL) {
+                                translateMode = AiTranslateMode.ORIGINAL
+                                pushTranslationToWebView(AiTranslateMode.ORIGINAL)
+                            } else {
+                                startTranslate(target, force = false)
                             }
                         },
+                        items = AiTranslateMode.entries.map { it.label }.toImmutableList(),
+                        behavior = MochiSegmentedDefaults.behavior(height = 32.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        MochiSegmentedControl(
-                            selectedIndex = AiTranslateMode.entries.indexOf(translateMode),
-                            onSelect = { idx ->
-                                val target = AiTranslateMode.entries.getOrElse(idx) { AiTranslateMode.ORIGINAL }
-                                if (target == AiTranslateMode.ORIGINAL) {
-                                    translateMode = AiTranslateMode.ORIGINAL
-                                    pushTranslationToWebView(AiTranslateMode.ORIGINAL)
-                                } else {
-                                    startTranslate(target, force = false)
-                                }
-                            },
-                            items = AiTranslateMode.entries.map { it.label }.toImmutableList(),
-                            behavior = MochiSegmentedDefaults.behavior(height = 32.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
                 }
+            }
 
-                if (!translateError.isNullOrBlank()) {
-                    Text(
-                        text = translateError.orEmpty(),
-                        style = MochiTheme.textStyles.footnote,
-                        color = cs.error,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
+            if (!translateError.isNullOrBlank()) {
+                Text(
+                    text = translateError.orEmpty(),
+                    style = MochiTheme.textStyles.footnote,
+                    color = cs.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
 
-                // 已读状态
-                MochiListSection {
-                    MochiListRow(
-                        title = if (isRead) "标为未读" else "标为已读",
-                        leadingStyle = MochiListLeadingStyle.Tile,
-                        leading = {
-                            MochiListIconTile(containerColor = blue) {
-                                MochiLucideIcon(if (isRead) "mail" else "check", size = 16.dp)
-                            }
-                        },
-                        onClick = {
-                            scope.launch {
-                                store.setEntryState(activeEntryId, read = !isRead)
-                                    .onSuccess { toast.show(if (isRead) "已标为未读" else "已标为已读") }
-                                    .onFailure { toast.show("操作失败", subtitle = it.message) }
-                            }
-                        },
-                    )
-                }
+            // 已读状态
+            MochiListSection {
+                MochiListRow(
+                    title = if (isRead) "标为未读" else "标为已读",
+                    leadingStyle = MochiListLeadingStyle.Tile,
+                    leading = {
+                        MochiListIconTile(containerColor = blue) {
+                            MochiLucideIcon(if (isRead) "mail" else "check", size = 16.dp)
+                        }
+                    },
+                    onClick = {
+                        scope.launch {
+                            store.setEntryState(activeEntryId, read = !isRead)
+                                .onSuccess { toast.show(if (isRead) "已标为未读" else "已标为已读") }
+                                .onFailure { toast.show("操作失败", subtitle = it.message) }
+                        }
+                    },
+                )
             }
         }
     }

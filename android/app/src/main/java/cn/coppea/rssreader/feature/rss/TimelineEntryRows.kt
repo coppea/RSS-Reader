@@ -32,15 +32,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.surfaceVariantTint
+import cn.coppea.rssreader.core.ui.AppSheetState
+import cn.coppea.rssreader.core.ui.MiuixSheet
 import cn.coppea.rssreader.core.ui.MochiPill
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiSheet
-import ui.feice.mochi.basic.MochiSheetContent
-import ui.feice.mochi.basic.MochiSheetHeader
-import ui.feice.mochi.basic.MochiSheetState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.glow.mochiPressIndication
 import ui.feice.mochi.icons.MochiLucideIcon
@@ -270,55 +268,53 @@ internal fun TimelineEntryRow(
 
 @Composable
 internal fun EntryQuickActionSheet(
-    state: MochiSheetState,
+    state: AppSheetState,
     entry: EntrySummaryDto?,
     onMarkAboveRead: (EntrySummaryDto) -> Unit,
     onMarkBelowRead: (EntrySummaryDto) -> Unit,
 ) {
     val cs = MochiTheme.colorScheme
-    MochiSheet(state = state) {
-        val target = entry
-        MochiSheetHeader(
-            title = "批量已读",
-            navigationIcon = {
-                MochiBarIconButton(
-                    onClick = { state.hide() },
-                    modifier = Modifier.semantics { contentDescription = "关闭" },
-                ) {
-                    MochiLucideIcon("x")
-                }
-            },
-        )
-        MochiSheetContent {
-            if (target != null) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(bottom = 18.dp),
-                ) {
-                    Text(
-                        text = target.title.ifBlank { "无标题" },
-                        style = MochiTheme.textStyles.footnote,
-                        color = cs.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+    val target = entry
+    MiuixSheet(
+        state = state,
+        title = "批量已读",
+        startAction = {
+            MochiBarIconButton(
+                onClick = { state.hide() },
+                modifier = Modifier.semantics { contentDescription = "关闭" },
+            ) {
+                MochiLucideIcon("x")
+            }
+        },
+    ) {
+        if (target != null) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(bottom = 18.dp),
+            ) {
+                Text(
+                    text = target.title.ifBlank { "无标题" },
+                    style = MochiTheme.textStyles.footnote,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                MochiListSection {
+                    MochiListButton(
+                        text = "此条及以上标为已读",
+                        onClick = {
+                            state.hide()
+                            onMarkAboveRead(target)
+                        },
                     )
-                    MochiListSection {
-                        MochiListButton(
-                            text = "此条及以上标为已读",
-                            onClick = {
-                                state.hide()
-                                onMarkAboveRead(target)
-                            },
-                        )
-                        MochiListButton(
-                            text = "此条及以下标为已读",
-                            onClick = {
-                                state.hide()
-                                onMarkBelowRead(target)
-                            },
-                        )
-                    }
+                    MochiListButton(
+                        text = "此条及以下标为已读",
+                        onClick = {
+                            state.hide()
+                            onMarkBelowRead(target)
+                        },
+                    )
                 }
             }
         }

@@ -16,11 +16,10 @@ import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixSearchField
+import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiPageMenuHost
-import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.list.MochiLoadMoreEffect
 import ui.feice.mochi.list.MochiLoadMoreState
 import ui.feice.mochi.navigation.MochiBackButton
@@ -55,7 +54,7 @@ fun SearchScreen(
     var loadMoreError by remember { mutableStateOf<String?>(null) }
     var expandedCollapsedIds by remember { mutableStateOf(setOf<Long>()) }
     var actionEntry by remember { mutableStateOf<EntrySummaryDto?>(null) }
-    val actionSheet = rememberSaveableMochiSheetState()
+    val actionSheet = rememberAppSheetState()
 
     suspend fun loadPage(reset: Boolean) {
         val q = searchQuery
@@ -144,95 +143,93 @@ fun SearchScreen(
         onLoadMore = { scope.launch { loadPage(reset = false) } },
     )
 
-    MochiPageMenuHost {
-        MochiLazyCompactTitleScaffold(
-            title = "搜索文章",
-            listState = listState,
-            navigationIcon = { MochiBackButton(history = backTitle) },
-            searchBar = {
-                MiuixSearchField(
-                    query = searchInput,
-                    onQueryChange = { searchInput = it },
-                    placeholder = "搜索标题或正文",
-                )
-            },
-        ) {
-            val errorBanner = errorText
-            if (!errorBanner.isNullOrBlank()) {
-                timelineErrorBanner(
-                    error = errorBanner,
-                    onRetry = { scope.launch { loadPage(reset = true) } },
-                )
-            }
+    MochiLazyCompactTitleScaffold(
+        title = "搜索文章",
+        listState = listState,
+        navigationIcon = { MochiBackButton(history = backTitle) },
+        searchBar = {
+            MiuixSearchField(
+                query = searchInput,
+                onQueryChange = { searchInput = it },
+                placeholder = "搜索标题或正文",
+            )
+        },
+    ) {
+        val errorBanner = errorText
+        if (!errorBanner.isNullOrBlank()) {
+            timelineErrorBanner(
+                error = errorBanner,
+                onRetry = { scope.launch { loadPage(reset = true) } },
+            )
+        }
 
-            when {
-                searchQuery.isBlank() -> {
-                    item(key = "search-hint") {
-                        TimelineEmptyState(
-                            message = "输入标题或正文关键词，搜索全部文章（含已读）。",
-                            slate = slate,
-                        )
-                    }
-                }
-
-                loading && displayedEntries.isEmpty() -> {
-                    item(key = "loading") {
-                        TimelineLoadingItem(orange)
-                    }
-                }
-
-                displayedEntries.isEmpty() -> {
-                    item(key = "empty") {
-                        TimelineEmptyState(
-                            message = "没有找到相关文章，换个关键词试试。",
-                            slate = slate,
-                        )
-                    }
-                }
-
-                else -> {
-                    timelineEntriesSection(
-                        sectionKey = "search-entries",
-                        entries = displayedEntries,
-                        serverBase = state.config.normalizedBase,
-                        showThumbnails = state.prefs.showThumbnails,
-                        showHiddenReason = false,
-                        imageLoader = imageLoader,
-                        orange = orange,
-                        blue = blue,
-                        amber = amber,
+        when {
+            searchQuery.isBlank() -> {
+                item(key = "search-hint") {
+                    TimelineEmptyState(
+                        message = "输入标题或正文关键词，搜索全部文章（含已读）。",
                         slate = slate,
-                        purple = purple,
-                        expandedCollapsedIds = expandedCollapsedIds,
-                        onExpandCollapsed = { entry ->
-                            expandedCollapsedIds = expandedCollapsedIds + entry.id
-                        },
-                        onOpenEntry = { entry ->
-                            val navIds = displayedEntries
-                                .filter { it.ruleState != "hidden" }
-                                .map { it.id }
-                            store.setArticleNavIds(navIds)
-                            onOpenArticle(entry.id)
-                        },
-                        onLabelClick = { lbl -> searchInput = lbl },
-                        onHostFallback = { host -> store.reportImgHost(host) },
-                        onLongPress = { entry ->
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            actionEntry = entry
-                            actionSheet.show()
-                        },
-                        scope = scope,
-                        store = store,
-                        toast = toast,
-                        loadMoreState = loadMoreState,
-                        onLoadMore = { scope.launch { loadPage(reset = false) } },
-                        footer = if (state.isOffline) {
-                            "离线：仅搜索本地缓存的标题与摘要。"
-                        } else {
-                            "点文章进入正文；长按可批量标为已读。"
-                        },
                     )
                 }
+            }
+
+            loading && displayedEntries.isEmpty() -> {
+                item(key = "loading") {
+                    TimelineLoadingItem(orange)
+                }
+            }
+
+            displayedEntries.isEmpty() -> {
+                item(key = "empty") {
+                    TimelineEmptyState(
+                        message = "没有找到相关文章，换个关键词试试。",
+                        slate = slate,
+                    )
+                }
+            }
+
+            else -> {
+                timelineEntriesSection(
+                    sectionKey = "search-entries",
+                    entries = displayedEntries,
+                    serverBase = state.config.normalizedBase,
+                    showThumbnails = state.prefs.showThumbnails,
+                    showHiddenReason = false,
+                    imageLoader = imageLoader,
+                    orange = orange,
+                    blue = blue,
+                    amber = amber,
+                    slate = slate,
+                    purple = purple,
+                    expandedCollapsedIds = expandedCollapsedIds,
+                    onExpandCollapsed = { entry ->
+                        expandedCollapsedIds = expandedCollapsedIds + entry.id
+                    },
+                    onOpenEntry = { entry ->
+                        val navIds = displayedEntries
+                            .filter { it.ruleState != "hidden" }
+                            .map { it.id }
+                        store.setArticleNavIds(navIds)
+                        onOpenArticle(entry.id)
+                    },
+                    onLabelClick = { lbl -> searchInput = lbl },
+                    onHostFallback = { host -> store.reportImgHost(host) },
+                    onLongPress = { entry ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        actionEntry = entry
+                        actionSheet.show()
+                    },
+                    scope = scope,
+                    store = store,
+                    toast = toast,
+                    loadMoreState = loadMoreState,
+                    onLoadMore = { scope.launch { loadPage(reset = false) } },
+                    footer = if (state.isOffline) {
+                        "离线：仅搜索本地缓存的标题与摘要。"
+                    } else {
+                        "点文章进入正文；长按可批量标为已读。"
+                    },
+                )
             }
         }
     }
