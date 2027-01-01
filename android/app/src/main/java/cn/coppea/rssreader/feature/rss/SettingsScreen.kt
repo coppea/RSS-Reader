@@ -125,22 +125,30 @@ fun SettingsScreen(
                 title = "服务器连接",
                 icon = "server",
                 tone = green,
-                subtitle = if (state.config.isReady) null else "填写地址与 Token 后可开始阅读",
-                trailing = if (state.config.isReady) {
-                    {
-                        MochiListStatusChip(
-                            text = "已连接",
-                            containerColor = softTint(green),
-                            contentColor = green,
-                        )
+                subtitle = when {
+                    state.config.isReady -> null
+                    state.initialConfigLoading -> "正在读取服务器配置…"
+                    else -> "填写地址与 Token 后可开始阅读"
+                },
+                trailing = when {
+                    state.config.isReady -> {
+                        {
+                            MochiListStatusChip(
+                                text = "已连接",
+                                containerColor = softTint(green),
+                                contentColor = green,
+                            )
+                        }
                     }
-                } else {
-                    {
-                        MochiListStatusChip(
-                            text = "未连接",
-                            containerColor = softTint(orange),
-                            contentColor = orange,
-                        )
+                    state.initialConfigLoading -> null
+                    else -> {
+                        {
+                            MochiListStatusChip(
+                                text = "未连接",
+                                containerColor = softTint(orange),
+                                contentColor = orange,
+                            )
+                        }
                     }
                 },
                 onClick = onOpenServerSettings,

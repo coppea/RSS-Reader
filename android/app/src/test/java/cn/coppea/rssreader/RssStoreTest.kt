@@ -24,7 +24,7 @@ import org.junit.Test
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
 
-private class InMemorySecretStore : SecretStore {
+internal class InMemorySecretStore : SecretStore {
     private val map = LinkedHashMap<String, String>()
 
     override fun get(scope: String, key: String): String? = map["$scope::$key"]
@@ -50,7 +50,7 @@ private class InMemorySecretStore : SecretStore {
     }
 }
 
-private class InMemoryRssPrefsStore : RssPrefsStore {
+internal class InMemoryRssPrefsStore : RssPrefsStore {
     private val values = LinkedHashMap<String, Any>()
 
     override fun getString(key: String, default: String?): String? =

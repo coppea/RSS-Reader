@@ -72,6 +72,8 @@ class AndroidSharedPrefsStore(
 data class RssUiState(
     val config: RssServerConfig = RssServerConfig(),
     val configError: String? = null,
+    // 冷启动时密钥解密在后台进行，期间 UI 不应闪现“尚未连接 RSS 服务”
+    val initialConfigLoading: Boolean = false,
     val prefs: ReaderPrefs = ReaderPrefs(),
     val feeds: List<FeedDto> = emptyList(),
     val entries: List<EntrySummaryDto> = emptyList(),
@@ -98,15 +100,14 @@ data class RssUiState(
     val rules: List<RuleDto> = emptyList(),
     val enabledRulesCount: Int? = null,
 ) {
-    val groups: List<String>
-        get() = feeds
-            .map { it.groupName.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .sorted()
+    // 每次状态实例创建时算一次，避免重组期反复 map/distinct/sort 分配
+    val groups: List<String> = feeds
+        .map { it.groupName.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .sorted()
 
-    val navigableIds: List<Long>
-        get() = entries.map { it.id }
+    val navigableIds: List<Long> = entries.map { it.id }
 }
 
 class RssStore(
@@ -117,6 +118,8 @@ class RssStore(
     private val legacyCacheFile: File? = null,
     private val onScheduleBackgroundSync: ((intervalHours: Int, wifiOnly: Boolean) -> Unit)? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // 生产环境（带 Context 的构造）把 Keystore 解密放到 IO 线程，避免冷启动主线程阻塞
+    private val deferSecretLoad: Boolean = false,
 ) {
     constructor(
         context: Context,
@@ -133,6 +136,7 @@ class RssStore(
         storage = storage,
         legacyCacheFile = File(context.applicationContext.filesDir, LEGACY_CACHE_FILE_NAME),
         onScheduleBackgroundSync = onScheduleBackgroundSync,
+        deferSecretLoad = true,
     )
 
     private val secrets = secretStore.scoped(SECRET_SCOPE)
@@ -149,6 +153,10 @@ class RssStore(
     @Volatile
     private var initialLoadedKey: String? = null
 
+    // 配置写入代数：异步读取密钥期间用户若保存/清空了配置，旧结果直接作废
+    @Volatile
+    private var configWriteEpoch: Int = 0
+
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<RssUiState> = _state.asStateFlow()
 
@@ -158,8 +166,35 @@ class RssStore(
             runCatching { prefsStore.edit { remove(LEGACY_KEY_FEED_VIEW_MODES) } }
         }
         val initState = _state.value
-        if (initState.config.isReady) {
+        if (deferSecretLoad) {
+            // 本地缓存不依赖服务器配置，先展示缓存，密钥解密在 IO 线程完成后再补齐 config
             hydrateCacheAsync(initState.prefs.defaultFilter)
+            ioScope.launch { loadDeferredSecrets() }
+        } else if (initState.config.isReady) {
+            hydrateCacheAsync(initState.prefs.defaultFilter)
+        }
+    }
+
+    private fun loadDeferredSecrets() {
+        val epoch = configWriteEpoch
+        var configError: String? = null
+        val savedBase = runCatching { secrets.get(KEY_BASE).orEmpty() }
+            .onFailure { configError = it.message }
+            .getOrDefault("")
+        val savedToken = runCatching { secrets.get(KEY_TOKEN).orEmpty() }
+            .onFailure { if (configError == null) configError = it.message }
+            .getOrDefault("")
+        val loadedConfig = RssServerConfig(base = savedBase, apiToken = savedToken)
+        _state.update { cur ->
+            when {
+                configWriteEpoch == epoch && cur.config == RssServerConfig() -> cur.copy(
+                    config = loadedConfig,
+                    configError = configError,
+                    initialConfigLoading = false,
+                )
+                cur.initialConfigLoading -> cur.copy(initialConfigLoading = false)
+                else -> cur
+            }
         }
     }
 
@@ -185,14 +220,6 @@ class RssStore(
     }
 
     private fun loadInitialState(): RssUiState {
-        var configError: String? = null
-        val savedBase = runCatching { secrets.get(KEY_BASE).orEmpty() }
-            .onFailure { configError = it.message }
-            .getOrDefault("")
-        val savedToken = runCatching { secrets.get(KEY_TOKEN).orEmpty() }
-            .onFailure { if (configError == null) configError = it.message }
-            .getOrDefault("")
-
         val prefs = ReaderPrefs(
             showThumbnails = prefsStore.getBoolean(KEY_SHOW_THUMBNAILS, true),
             defaultFilter = EntryFilter.fromWire(prefsStore.getString(KEY_DEFAULT_FILTER, "unread") ?: "unread"),
@@ -203,6 +230,21 @@ class RssStore(
                 .coerceIn(OFFLINE_MAX_ARTICLES_MIN, OFFLINE_MAX_ARTICLES_MAX),
             updateProxyCustomUrl = prefsStore.getString(KEY_UPDATE_PROXY_CUSTOM_URL, "") ?: "",
         )
+        if (deferSecretLoad) {
+            return RssUiState(
+                prefs = prefs,
+                filter = prefs.defaultFilter,
+                initialConfigLoading = true,
+            )
+        }
+
+        var configError: String? = null
+        val savedBase = runCatching { secrets.get(KEY_BASE).orEmpty() }
+            .onFailure { configError = it.message }
+            .getOrDefault("")
+        val savedToken = runCatching { secrets.get(KEY_TOKEN).orEmpty() }
+            .onFailure { if (configError == null) configError = it.message }
+            .getOrDefault("")
 
         return RssUiState(
             config = RssServerConfig(base = savedBase, apiToken = savedToken),
@@ -264,7 +306,8 @@ class RssStore(
             )
             val next = RssServerConfig(base = parsed.origin, apiToken = cleanToken)
             initialLoadedKey = null
-            _state.update { it.copy(config = next, configError = null, error = null) }
+            configWriteEpoch += 1
+            _state.update { it.copy(config = next, configError = null, initialConfigLoading = false, error = null) }
             next
         }
     }
@@ -272,12 +315,14 @@ class RssStore(
     fun clearConfig(): Result<Unit> = runCatching {
         initialLoadedKey = null
         secrets.clear()
+        configWriteEpoch += 1
         runCatching { legacyCacheFile?.delete() }
         runCatching { storage.clearAll() }
         _state.update {
             it.copy(
                 config = RssServerConfig(),
                 configError = null,
+                initialConfigLoading = false,
                 feeds = emptyList(),
                 entries = emptyList(),
                 unreadTotal = 0,

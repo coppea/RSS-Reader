@@ -1,5 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -12,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -23,6 +26,7 @@ import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiSearchBar
@@ -139,18 +143,31 @@ fun TimelineScreen(
         },
     ) {
             if (!state.config.isReady) {
-                item(key = "unconfigured") {
-                    MochiEmptyState(
-                        title = state.configError ?: "尚未连接 RSS 服务",
-                        message = "配置服务器地址（如 https://rss.example.com）与 APP_TOKEN 后即可开始阅读。",
-                        icon = { MochiLucideIcon("rss", size = 34.dp, tint = orange) },
-                        action = {
-                            MochiButton(onClick = onOpenServerSettings) {
-                                Text("前往配置服务器")
-                            }
-                        },
-                        modifier = Modifier.padding(top = 56.dp),
-                    )
+                if (state.initialConfigLoading) {
+                    item(key = "config-loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 96.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MochiActivityIndicator(size = 24.dp, color = orange)
+                        }
+                    }
+                } else {
+                    item(key = "unconfigured") {
+                        MochiEmptyState(
+                            title = state.configError ?: "尚未连接 RSS 服务",
+                            message = "配置服务器地址（如 https://rss.example.com）与 APP_TOKEN 后即可开始阅读。",
+                            icon = { MochiLucideIcon("rss", size = 34.dp, tint = orange) },
+                            action = {
+                                MochiButton(onClick = onOpenServerSettings) {
+                                    Text("前往配置服务器")
+                                }
+                            },
+                            modifier = Modifier.padding(top = 56.dp),
+                        )
+                    }
                 }
                 return@MochiLazyCompactTitleScaffold
             }

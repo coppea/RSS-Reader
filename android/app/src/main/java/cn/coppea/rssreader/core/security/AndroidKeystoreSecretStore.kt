@@ -27,6 +27,10 @@ class AndroidKeystoreSecretStore(
 
 private class AndroidKeystoreCrypto : SecretCrypto {
 
+    // Keystore.load() + getKey 开销明显；同一进程内主密钥不会轮换，缓存密钥对象即可
+    @Volatile
+    private var cachedKey: SecretKey? = null
+
     override fun encrypt(plaintext: ByteArray): String {
         return try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -79,8 +83,11 @@ private class AndroidKeystoreCrypto : SecretCrypto {
     }
 
     private fun getExistingKey(): SecretKey? {
+        cachedKey?.let { return it }
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        val key = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        if (key != null) cachedKey = key
+        return key
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -95,7 +102,7 @@ private class AndroidKeystoreCrypto : SecretCrypto {
             .setKeySize(256)
             .build()
         keyGenerator.init(spec)
-        return keyGenerator.generateKey()
+        return keyGenerator.generateKey().also { cachedKey = it }
     }
 
     private companion object {

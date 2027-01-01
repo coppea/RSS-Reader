@@ -180,6 +180,10 @@ private class RssWebBridge(
     }
 }
 
+private class ScrollAccumulator {
+    var dyDp: Float = 0f
+}
+
 private fun attachRssBridge(webView: WebView, bridge: RssWebBridge) {
     webView.addJavascriptInterface(bridge, "RssBridge")
 }
@@ -222,7 +226,8 @@ fun ArticleScreen(
     val sourceMode = resolveArticleBodySource(detail)
     var hideChrome by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
     var railExpanded by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
-    var scrollAccumDyDp by remember(activeEntryId, sourceMode) { mutableFloatStateOf(0f) }
+    // 滚动累计量只在 WebView 滚动回调内使用，不参与渲染，放进普通对象避免每帧写 snapshot state
+    val scrollAccumulator = remember(activeEntryId, sourceMode) { ScrollAccumulator() }
     var atBottom by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
     var lastLoadedKey by remember { mutableStateOf("") }
     // 同一 WebView 内首次加载整页文档；之后切换文章/正文源都走 window.__applyArticle 原地替换 DOM
@@ -477,7 +482,7 @@ fun ArticleScreen(
     val switchToArticle: (Long) -> Unit = { target ->
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         hideChrome = false
-        scrollAccumDyDp = 0f
+        scrollAccumulator.dyDp = 0f
         atBottom = false
         activeEntryId = target
     }
@@ -632,21 +637,22 @@ fun ArticleScreen(
         if (railExpanded) railExpanded = false
         val yDp = scrollY / density.density
         val dyDp = dyPx / density.density
+        val accum = scrollAccumulator
         if (yDp < 28f) {
             hideChrome = false
-            scrollAccumDyDp = 0f
+            accum.dyDp = 0f
             return@rememberUpdatedState
         }
-        if ((dyDp > 0f && scrollAccumDyDp < 0f) || (dyDp < 0f && scrollAccumDyDp > 0f)) {
-            scrollAccumDyDp = 0f
+        if ((dyDp > 0f && accum.dyDp < 0f) || (dyDp < 0f && accum.dyDp > 0f)) {
+            accum.dyDp = 0f
         }
-        scrollAccumDyDp += dyDp
-        if (scrollAccumDyDp >= 16f) {
+        accum.dyDp += dyDp
+        if (accum.dyDp >= 16f) {
             hideChrome = true
-            scrollAccumDyDp = 0f
-        } else if (scrollAccumDyDp <= -20f) {
+            accum.dyDp = 0f
+        } else if (accum.dyDp <= -20f) {
             hideChrome = false
-            scrollAccumDyDp = 0f
+            accum.dyDp = 0f
         }
     }
     val onBlocksReadyState = rememberUpdatedState<(String) -> Unit> { blocksJson ->
@@ -743,7 +749,7 @@ fun ArticleScreen(
         if (renderKey == lastLoadedKey) return@LaunchedEffect
         lastLoadedKey = renderKey
         hideChrome = false
-        scrollAccumDyDp = 0f
+        scrollAccumulator.dyDp = 0f
         atBottom = false
         val showExtractWarn = sourceMode == "feed" &&
             d.extractionStatus == "failed" &&

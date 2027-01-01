@@ -19,6 +19,7 @@ import cn.coppea.rssreader.feature.rss.FeedsScreen
 import cn.coppea.rssreader.feature.rss.OpmlSettingsScreen
 import cn.coppea.rssreader.feature.rss.ReadingSettingsScreen
 import cn.coppea.rssreader.feature.rss.RetentionSettingsScreen
+import cn.coppea.rssreader.feature.rss.RssUiState
 import cn.coppea.rssreader.feature.rss.RuleEditorScreen
 import cn.coppea.rssreader.feature.rss.RulesScreen
 import cn.coppea.rssreader.feature.rss.ScopedTimelineScreen
@@ -27,6 +28,8 @@ import cn.coppea.rssreader.feature.rss.SettingsScreen
 import cn.coppea.rssreader.feature.rss.TimelineScreen
 import cn.coppea.rssreader.feature.rss.UpdateSettingsScreen
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.MochiToastHost
@@ -42,13 +45,33 @@ import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 import ui.feice.mochi.navigation.typed.MochiTypedNavHost
 import ui.feice.mochi.navigation.typed.rememberMochiTypedNavigator
 
+/** 根导航壳只关心两项数据：未读角标与订阅错误提示；其余状态变化不应触发整棵根树重组。 */
+internal data class HomeTabChrome(
+    val unreadBadge: String? = null,
+    val hasFeedError: Boolean = false,
+)
+
+internal fun homeTabChromeFor(state: RssUiState): HomeTabChrome = HomeTabChrome(
+    unreadBadge = when {
+        !state.config.isReady || state.unreadTotal <= 0 -> null
+        state.unreadTotal > 99 -> "99+"
+        else -> "${state.unreadTotal}"
+    },
+    hasFeedError = state.feeds.any { !it.lastError.isNullOrBlank() },
+)
+
 @Composable
 fun RssReaderApp(container: AppContainer) {
     RssTheme {
         val nav = rememberMochiTypedNavigator(AppRoute.Home)
         val tabState = rememberMochiTabScaffoldState()
         val toast = rememberMochiToastState()
-        val rssState by container.rssStore.state.collectAsState()
+        val chromeFlow = remember(container.rssStore) {
+            container.rssStore.state
+                .map(::homeTabChromeFor)
+                .distinctUntilChanged()
+        }
+        val chrome by chromeFlow.collectAsState(initial = homeTabChromeFor(container.rssStore.state.value))
         val appScope = rememberCoroutineScope()
         val timelineListState = rememberLazyListState()
         val feedsListState = rememberLazyListState()
@@ -76,17 +99,8 @@ fun RssReaderApp(container: AppContainer) {
             }
         }
 
-        val unreadBadge = remember(rssState.config.isReady, rssState.unreadTotal) {
-            when {
-                !rssState.config.isReady || rssState.unreadTotal <= 0 -> null
-                rssState.unreadTotal > 99 -> "99+"
-                else -> "${rssState.unreadTotal}"
-            }
-        }
-
-        val hasFeedError = remember(rssState.feeds) {
-            rssState.feeds.any { !it.lastError.isNullOrBlank() }
-        }
+        val unreadBadge = chrome.unreadBadge
+        val hasFeedError = chrome.hasFeedError
 
         val tabs = remember(unreadBadge, hasFeedError) {
             persistentListOf(
