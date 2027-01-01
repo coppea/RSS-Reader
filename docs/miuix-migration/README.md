@@ -29,7 +29,7 @@
 | 批 | 内容 | 状态 |
 |---|---|---|
 | B0 | spike：Kotlin 2.5.0 + `miuix 0.9.5-rc08` + 最小 `MiuixTheme` 页 + 单测/lint/assembleRelease(R8) | **完成**（b7dc804，CI run 53185928424 全绿） |
-| B1 | 主题挂根（`RssTheme → MiuixTheme`；AppTones isDark 来源；`ArticlePalette` 改派生；`defaultTextStyles`） | 未开始 |
+| B1 | 主题挂根（`RssTheme → MiuixTheme`；AppTones isDark 来源；`ArticlePalette` 改派生；`defaultTextStyles`） | **完成**（508a3e3，CI run 53187276107 全绿） |
 | B2 | 开关与输入（Switch 25 / TextFieldRow 23 / Picker 19 / SearchBar 6） | 未开始 |
 | B3 | 反馈与浮层（Toast→Snackbar 36 / Dialog 18 / Sheet 10 / Loading 8 / PageMenu 6） | 未开始 |
 | B4 | 列表与设置行体系（Section 64 / Row 78 / Button 52 / Tile 15 / LeadingStyle 16 / TrailingValue 14 / StatusChip 9） | 未开始 |
@@ -45,6 +45,15 @@
 - **compileSdk 必须升到 37.2**：`miuix 0.9.5-rc08` 全部 AAR 的元数据要求编译期 API ≥ 37.2，写法为 `compileSdk { version = release(37) { minorApiLevel = 2 } }`；`targetSdk` 保持 35、`minSdk` 保持 26。
 - **miuix-blur 声明 minSdk 33**：通过清单 `<uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />` 放行；API 26–32 设备跳过玻璃模糊，走库内纯色/fallback（官方 glass 指南口径）。
 - B0 引入的临时物：`feature/spike/MiuixSpikeScreen.kt`（不接入产品 UI，B1 挂主题时删除）；`libs.versions.toml` 新增 `miuix` 版本与 5 个库（ui/preference/icons-symbol/glass/nav）。
+
+### B1 实测结论（2027-01-02，CI run 53187276107）
+
+- `RssTheme`：外层 `MiuixTheme(controller = ThemeController(ColorSchemeMode.System), textStyles = MiuixAppTextStyles)`，内层保留 `MochiIosTheme` 给未迁移组件兜底；spike 页已删除。
+- `MiuixAppTextStyles`（`defaultTextStyles()` 基础上 copy）：`body1` 15sp/20、`footnote1` 12sp/16、`subtitle` 13sp/18 SemiBold——用 miuix 表达「设置体系收紧一档」，B2/B4 迁过去的组件自动继承；Mochi 组件仍读 `CompactSettingsTextStyles`（B4 完成后删）。
+- `AppTones`：深浅判定改为 `MiuixTheme.colorScheme.background.luminance() < 0.5f`（miuix `Colors` 无 `isDark` 字段）；`surfaceVariantTint()` 改读 miuix `surfaceVariant`；10 个语义色值保留。
+- `ArticlePalette`：改为 `from(Colors)` 槽位派生（`of(isDark)` 走 miuix 默认浅/深色方案，带 lazy 缓存）；**底色保持浅白 `#FFFFFF`（light `background`）/ 深黑 `#000000`（dark `surface`）**，`--status-fade-end` 等零透明沿用旧格式 `rgba(...,0)`，既有 HTML/JS 断言全绿；`--accent` 变 miuix `primary`（浅 `#3482FF` / 深 `#277AF7`）；`--warn-*` 用 `error`；**唯一例外：`--ai-*` 紫色系固定（miuix 色板无紫槽），透明度深浅各一档**。
+- 新增单测 `ArticlePaletteTest`（3 条）：27 个变量名与顺序、CSS 颜色合法、浅白/深黑底 + primary 派生。
+- 遗留：`ArticleScreen` 仍从 `MochiTheme.colorScheme` 取 `isDark`（与 miuix 深浅同源），待 B5 壳层迁移时一并换；`--ai-btn-bg` 用 `onSurface` 透明度近似（原为灰蓝 rgba），真机复核观感。
 
 ## 4. 文档索引
 
