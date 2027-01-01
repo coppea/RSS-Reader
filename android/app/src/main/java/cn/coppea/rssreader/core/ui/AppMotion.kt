@@ -29,7 +29,7 @@ object AppMotion {
     fun spring(response: Float, damping: Float, visibilityThreshold: Float = 0.0005f): SpringSpec<Float> =
         token(response, damping, visibilityThreshold)
 
-    private fun token(response: Float, damping: Float, visibilityThreshold: Float): SpringSpec<Float> =
+    private fun token(response: Float, damping: Float, visibilityThreshold: Float = 0.0005f): SpringSpec<Float> =
         spring(dampingRatio = damping, stiffness = stiffnessFor(response), visibilityThreshold = visibilityThreshold)
 
     private fun stiffnessFor(response: Float): Float {

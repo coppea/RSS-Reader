@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppSheetState
+import cn.coppea.rssreader.core.ui.AppSuggestionField
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
@@ -31,7 +32,6 @@ import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
-import ui.feice.mochi.basic.MochiSuggestionField
 
 @Composable
 fun FeedEditorSheet(
@@ -172,7 +172,7 @@ fun FeedEditorSheet(
             }
 
             // 分组：可自由输入，也带出已有分组候选，避免手输误差产生重复分组。
-            MochiSuggestionField(
+            AppSuggestionField(
                 value = groupInput,
                 onValueChange = { groupInput = it },
                 suggestions = groupSuggestions,

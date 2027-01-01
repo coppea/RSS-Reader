@@ -32,8 +32,13 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.AppChip
+import cn.coppea.rssreader.core.ui.AppChipGroup
+import cn.coppea.rssreader.core.ui.AppEmptyState
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.LoadMoreEffect
+import cn.coppea.rssreader.core.ui.LoadMoreState
 import cn.coppea.rssreader.core.ui.MiuixButton
 import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
 import cn.coppea.rssreader.core.ui.MiuixListDefaults
@@ -49,11 +54,6 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import ui.feice.mochi.basic.MochiChip
-import ui.feice.mochi.basic.MochiChipGroup
-import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.list.MochiLoadMoreEffect
-import ui.feice.mochi.list.MochiLoadMoreState
 
 @Composable
 fun TimelineScreen(
@@ -124,9 +124,9 @@ fun TimelineScreen(
         hasMore = state.hasMore && state.error.isNullOrBlank() && state.entries.isNotEmpty(),
     )
 
-    MochiLoadMoreEffect(
+    LoadMoreEffect(
         listState = listState,
-        state = if (state.config.isReady) loadMoreState else MochiLoadMoreState.End,
+        state = if (state.config.isReady) loadMoreState else LoadMoreState.End,
         onLoadMore = { scope.launch { store.loadMore() } },
     )
 
@@ -186,7 +186,7 @@ fun TimelineScreen(
                     }
                 } else {
                     item(key = "unconfigured") {
-                        MochiEmptyState(
+                        AppEmptyState(
                             title = state.configError ?: "尚未连接 RSS 服务",
                             message = "配置服务器地址（如 https://rss.example.com）与 APP_TOKEN 后即可开始阅读。",
                             icon = { AppIcon("rss", size = 34.dp, tint = orange) },
@@ -344,7 +344,7 @@ fun TimelineScreen(
 
 /**
  * 阅读页标题区下的筛选行：最左是未读/全部图标开关（只放图标），后面是分组胶囊「全部分组」打头，
- * 再是各分组（未读数、横向可滑、选中自动滑入视野由 MochiChipGroup 负责）。
+ * 再是各分组（未读数、横向可滑、单行滚动；选中只由点按可见胶囊触发）。
  * 整行放在会随列表滚动滚走的头部槽位里，往下读文章时自动滚出视野；点胶囊切换筛选，
  * 长按任意一颗把该分组整体标为已读（「全部分组」= 全部标为已读），读屏用户可从操作菜单触发同一动作。
  */
@@ -384,7 +384,7 @@ private fun GroupFilterChipRow(
             )
         }
         // 标题区本身已带 16dp 页边距：contentPadding 归零，胶囊左缘才和下方卡片对齐
-        MochiChipGroup(
+        AppChipGroup(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(0.dp),
         ) {
@@ -407,7 +407,7 @@ private fun GroupFilterChipRow(
                             onMarkGroupRead(chip.group)
                         },
                     ) {
-                        MochiChip(
+                        AppChip(
                             label = "${chip.title} ${chip.unreadCount}",
                             selected = selectedGroup == chip.group,
                             onClick = { onSelect(chip.group) },

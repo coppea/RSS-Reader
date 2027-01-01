@@ -81,9 +81,12 @@ import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appIsDark
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppCapsuleShape
+import cn.coppea.rssreader.core.ui.AppEmptyState
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppIconSymbols
+import cn.coppea.rssreader.core.ui.AppLightbox
 import cn.coppea.rssreader.core.ui.AppMotion
+import cn.coppea.rssreader.core.ui.AppSegmentedControl
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
@@ -97,6 +100,7 @@ import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixSearchField
 import cn.coppea.rssreader.core.ui.MiuixSheet
 import cn.coppea.rssreader.core.ui.AppCapsuleSurface
+import cn.coppea.rssreader.core.ui.rememberAppLightboxState
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
 import coil.compose.AsyncImage
@@ -115,11 +119,6 @@ import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiLightbox
-import ui.feice.mochi.basic.MochiSegmentedControl
-import ui.feice.mochi.basic.MochiSegmentedDefaults
-import ui.feice.mochi.basic.rememberMochiLightboxState
 
 private const val LIGHTBOX_KEY = "article-image"
 
@@ -265,7 +264,7 @@ fun ArticleScreen(
     var translateJob by remember { mutableStateOf<Job?>(null) }
     var autoTrTriggered by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
 
-    val lightboxState = rememberMochiLightboxState()
+    val lightboxState = rememberAppLightboxState()
     var lightboxUrls by remember { mutableStateOf<List<String>>(emptyList()) }
     var lightboxIndex by remember { mutableIntStateOf(0) }
     var customVideoView by remember { mutableStateOf<View?>(null) }
@@ -944,7 +943,7 @@ fun ArticleScreen(
                 }
             }
         } else if (!loadError.isNullOrBlank() && detail == null) {
-            MochiEmptyState(
+            AppEmptyState(
                 title = "加载失败",
                 message = loadError,
                 icon = { SafeLucideIcon("circle-alert", "inbox", size = 34.dp, tint = cs.onSurfaceVariantSummary) },
@@ -1344,7 +1343,7 @@ fun ArticleScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
-                    MochiSegmentedControl(
+                    AppSegmentedControl(
                         selectedIndex = AiTranslateMode.entries.indexOf(translateMode),
                         onSelect = { idx ->
                             val target = AiTranslateMode.entries.getOrElse(idx) { AiTranslateMode.ORIGINAL }
@@ -1356,7 +1355,7 @@ fun ArticleScreen(
                             }
                         },
                         items = AiTranslateMode.entries.map { it.label }.toImmutableList(),
-                        behavior = MochiSegmentedDefaults.behavior(height = 32.dp),
+                        height = 32.dp,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1405,7 +1404,7 @@ fun ArticleScreen(
         )
     }
 
-    MochiLightbox(
+    AppLightbox(
         state = lightboxState,
         caption = {
             if (lightboxUrls.size > 1) {

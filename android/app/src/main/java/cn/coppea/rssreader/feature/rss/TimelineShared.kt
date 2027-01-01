@@ -9,8 +9,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import cn.coppea.rssreader.core.ui.AppEmptyState
 import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppLoadMore
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.LoadMoreState
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
@@ -25,9 +28,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.list.MochiLoadMore
-import ui.feice.mochi.list.MochiLoadMoreState
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
 
@@ -185,7 +185,7 @@ internal fun TimelineLoadingItem(orange: Color) {
 
 @Composable
 internal fun TimelineEmptyState(message: String, slate: Color) {
-    MochiEmptyState(
+    AppEmptyState(
         title = "暂无文章",
         message = message,
         icon = { AppIcon("inbox", size = 34.dp, tint = slate) },
@@ -214,7 +214,7 @@ internal fun LazyListScope.timelineEntriesSection(
     scope: CoroutineScope,
     store: RssStore,
     toast: AppToastState,
-    loadMoreState: MochiLoadMoreState,
+    loadMoreState: LoadMoreState,
     onLoadMore: () -> Unit,
     footer: String = TIMELINE_SWIPE_FOOTER,
 ) {
@@ -279,7 +279,7 @@ internal fun LazyListScope.timelineEntriesSection(
         }
 
         row(key = "load-more") {
-            MochiLoadMore(
+            AppLoadMore(
                 state = loadMoreState,
                 onLoadMore = onLoadMore,
                 retryText = "重试",

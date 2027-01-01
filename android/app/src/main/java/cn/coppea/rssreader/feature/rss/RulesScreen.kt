@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.AppEmptyState
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppPill
 import cn.coppea.rssreader.core.ui.AppToastState
@@ -38,7 +39,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
 
@@ -134,7 +134,7 @@ fun RulesScreen(
 
         if (rules.isEmpty()) {
             item(key = "empty") {
-                MochiEmptyState(
+                AppEmptyState(
                     title = "暂无规则",
                     message = "点击右上角加号新建规则，可按关键词、域名或单源自动隐藏、折叠、打标或内嵌原页。",
                     icon = { AppIcon("filter", size = 34.dp, tint = slate) },

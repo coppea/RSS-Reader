@@ -32,6 +32,7 @@ import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.AppEmptyState
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBarButton
@@ -60,7 +61,6 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
 
@@ -240,7 +240,7 @@ fun FeedsScreen(
                 }
             } else {
                 item(key = "unconfigured") {
-                    MochiEmptyState(
+                    AppEmptyState(
                         title = state.configError ?: "尚未连接 RSS 服务",
                         message = "配置服务器地址与 APP_TOKEN 后即可管理订阅源。",
                         icon = { AppIcon("rss", size = 34.dp, tint = orange) },
@@ -355,7 +355,7 @@ fun FeedsScreen(
 
         if (groupedFeeds.isEmpty()) {
             item(key = "empty-feeds") {
-                MochiEmptyState(
+                AppEmptyState(
                     title = "暂无订阅源",
                     message = "点击右上角加号添加订阅，或在「设置」的「OPML 订阅迁移」里导入 OPML 文件。",
                     icon = { AppIcon("rss", size = 34.dp, tint = slate) },

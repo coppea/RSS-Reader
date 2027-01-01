@@ -21,7 +21,9 @@ import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppSegmentedControl
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.LoadMoreEffect
 import cn.coppea.rssreader.core.ui.MiuixBackButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
 import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
@@ -37,9 +39,6 @@ import top.yukonga.miuix.kmp.basic.DropdownDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.menu.WindowIconDropdownMenu
-import ui.feice.mochi.basic.MochiSegmentedControl
-import ui.feice.mochi.basic.MochiSegmentedDefaults
-import ui.feice.mochi.list.MochiLoadMoreEffect
 
 private val SCOPED_FILTERS = listOf(EntryFilter.UNREAD, EntryFilter.ALL, EntryFilter.STARRED)
 private val SCOPED_FILTER_LABELS = persistentListOf("未读", "全部", "星标")
@@ -164,7 +163,7 @@ fun ScopedTimelineScreen(
         hasMore = hasMore && errorText.isNullOrBlank() && displayedEntries.isNotEmpty(),
     )
 
-    MochiLoadMoreEffect(
+    LoadMoreEffect(
         listState = listState,
         state = loadMoreState,
         onLoadMore = { scope.launch { loadPage(reset = false) } },
@@ -279,13 +278,13 @@ fun ScopedTimelineScreen(
     ) {
         if (!isLocked) {
             item(key = "filter-segment") {
-                MochiSegmentedControl(
+                AppSegmentedControl(
                     selectedIndex = selectedFilterIdx,
                     onSelect = { idx ->
                         activeFilter = SCOPED_FILTERS.getOrElse(idx) { EntryFilter.UNREAD }
                     },
                     items = SCOPED_FILTER_LABELS,
-                    behavior = MochiSegmentedDefaults.behavior(height = 34.dp),
+                    height = 34.dp,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

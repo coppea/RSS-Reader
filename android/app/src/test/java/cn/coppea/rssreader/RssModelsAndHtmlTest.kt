@@ -1,5 +1,6 @@
 package cn.coppea.rssreader
 
+import cn.coppea.rssreader.core.ui.LoadMoreState
 import cn.coppea.rssreader.feature.rss.AiEntryCacheResponseDto
 import cn.coppea.rssreader.feature.rss.AiSettingsPublicDto
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
@@ -18,7 +19,7 @@ import cn.coppea.rssreader.feature.rss.formatFindMatchCounter
 import cn.coppea.rssreader.feature.rss.resolveArticleBody
 import cn.coppea.rssreader.feature.rss.resolveArticleBodySource
 import cn.coppea.rssreader.feature.rss.resolveLoadMoreState
-import ui.feice.mochi.list.MochiLoadMoreState
+import ui.feice.mochi.list.LoadMoreState
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -319,11 +320,11 @@ class RssModelsAndHtmlTest {
 
     @Test
     fun resolveLoadMoreStateCoversAllStates() {
-        assertEquals(MochiLoadMoreState.Loading, resolveLoadMoreState(loadingFirstPage = true, loadingMore = false, loadMoreError = null, hasMore = true))
-        assertEquals(MochiLoadMoreState.Loading, resolveLoadMoreState(loadingFirstPage = false, loadingMore = true, loadMoreError = null, hasMore = true))
-        assertEquals(MochiLoadMoreState.Failed("boom"), resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = "boom", hasMore = true))
-        assertEquals(MochiLoadMoreState.Idle, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = null, hasMore = true))
-        assertEquals(MochiLoadMoreState.End, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = null, hasMore = false))
-        assertEquals(MochiLoadMoreState.End, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = "  ", hasMore = false))
+        assertEquals(LoadMoreState.Loading, resolveLoadMoreState(loadingFirstPage = true, loadingMore = false, loadMoreError = null, hasMore = true))
+        assertEquals(LoadMoreState.Loading, resolveLoadMoreState(loadingFirstPage = false, loadingMore = true, loadMoreError = null, hasMore = true))
+        assertEquals(LoadMoreState.Failed("boom"), resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = "boom", hasMore = true))
+        assertEquals(LoadMoreState.Idle, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = null, hasMore = true))
+        assertEquals(LoadMoreState.End, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = null, hasMore = false))
+        assertEquals(LoadMoreState.End, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = "  ", hasMore = false))
     }
 }
