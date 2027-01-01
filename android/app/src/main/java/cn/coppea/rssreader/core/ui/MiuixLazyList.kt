@@ -1,6 +1,5 @@
 package cn.coppea.rssreader.core.ui
 
-import android.annotation.SuppressLint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,7 +135,6 @@ private class MiuixSectionRows : MiuixListSectionScope {
     }
 }
 
-@SuppressLint("MochiCircularCorner")
 @Composable
 private fun MiuixSectionSegment(
     first: Boolean,

@@ -1,6 +1,5 @@
 package cn.coppea.rssreader.core.ui
 
-import android.annotation.SuppressLint
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -195,7 +194,6 @@ fun MiuixListButton(
 }
 
 /** 行首带底色的方形图标块（对应原 `MochiListIconTile`）：圆角比例沿用 0.2237，内容居中。 */
-@SuppressLint("MochiCircularCorner")
 @Composable
 fun MiuixListIconTile(
     containerColor: Color,
@@ -219,7 +217,6 @@ fun MiuixListIconTile(
 }
 
 /** 行内状态胶囊标签（原 `MochiListStatusChip`）：文字脚注半粗，底色/字色由调用点给。 */
-@SuppressLint("MochiCircularCorner")
 @Composable
 fun MiuixListStatusChip(
     text: String,

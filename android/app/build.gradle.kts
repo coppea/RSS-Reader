@@ -77,9 +77,7 @@ android {
         }
     }
 
-    // mochi-compose maps low-latency sound effects directly from uncompressed APK bytes
     androidResources {
-        noCompress += listOf("wav")
         localeFilters += listOf("zh", "zh-rCN", "en")
     }
 
@@ -117,22 +115,6 @@ android {
         sarifReport = false
         textReport = false
         abortOnError = true
-        error += setOf(
-            "MochiDefaultClickable",
-            "MochiDotJoinedText",
-            "MochiNestedCard",
-            "MochiMultipleHeroButtons",
-            "MochiGradientBackground",
-            "MochiEmojiText",
-            "MochiCircularCorner",
-            "MochiListRowPress",
-            "MochiUnauthorizedBorder",
-            "MochiUnauthorizedShadow",
-            "MochiHardcodedShadow",
-            "MochiInstantIcon",
-            "MochiInstantCounter",
-            "MochiDoubleSizeAnimation",
-        )
     }
 
     testOptions {
@@ -163,16 +145,10 @@ kotlin {
 }
 
 dependencies {
-    implementation(libs.mochi.compose)
-    implementation(libs.mochi.icons)
-    implementation(libs.mochi.ios)
-    implementation(libs.mochi.nav.typed)
-
-    // miuix（重构期与 mochi 并存，B0 spike 起）
+    // miuix（HyperOS 观感组件库）
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
     implementation(libs.miuix.icons.symbol)
-    implementation(libs.miuix.glass)
     implementation(libs.miuix.nav)
 
     implementation(platform(libs.androidx.compose.bom))
