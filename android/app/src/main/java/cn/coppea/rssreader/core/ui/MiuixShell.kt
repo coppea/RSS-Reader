@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -206,7 +207,7 @@ fun MiuixScrollScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cs = MiuixTheme.colorScheme
-    val behavior = remember { MiuixScrollBehavior() }
+    val behavior = MiuixScrollBehavior()
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -266,7 +267,7 @@ fun MiuixLazyScaffold(
     val cs = MiuixTheme.colorScheme
     // 有返回键的二级页用固定小标题；顶层 Tab 页用大标题并按滚动折叠（与 Folo / HyperOS 一致）。
     val largeTitle = navigationIcon == null
-    val behavior = remember { MiuixScrollBehavior() }
+    val behavior = MiuixScrollBehavior()
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     Box(
