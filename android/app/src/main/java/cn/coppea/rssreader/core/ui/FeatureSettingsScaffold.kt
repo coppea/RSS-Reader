@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
-import ui.feice.mochi.icons.MochiLucideIcon
+import cn.coppea.rssreader.core.ui.AppIcon
 
 /**
  * 设置体系的统一骨架：B5 起顶栏与滚动容器都换 miuix（[MiuixScrollScaffold]），
@@ -49,7 +49,7 @@ fun SettingsErrorRow(
             subtitle = message,
             leading = {
                 MiuixListIconTile(containerColor = orange, size = 30.dp) {
-                    MochiLucideIcon("refresh-cw", size = 14.dp)
+                    AppIcon("refresh-cw", size = 14.dp)
                 }
             },
             chevron = onRetry != null,

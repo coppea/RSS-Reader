@@ -15,6 +15,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.AppPill
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixDialog
@@ -25,13 +26,12 @@ import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
-import cn.coppea.rssreader.core.ui.MochiPill
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
-import ui.feice.mochi.basic.Text
-import ui.feice.mochi.theme.MochiTheme
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val RULE_SCOPES = listOf("global", "group", "feed")
 private val RULE_SCOPE_LABELS = persistentListOf("全局", "按分组", "按单源")
@@ -557,7 +557,7 @@ fun RuleEditorScreen(
                         MiuixListRow(
                             title = sample.title.ifBlank { "无标题" },
                             leading = {
-                                MochiPill(
+                                AppPill(
                                     text = sample.feedTitle.ifBlank { "订阅源" },
                                     tint = orange,
                                     maxWidth = 96.dp,
@@ -572,8 +572,8 @@ fun RuleEditorScreen(
         if (!errorText.isNullOrBlank()) {
             Text(
                 text = errorText.orEmpty(),
-                style = MochiTheme.textStyles.footnote,
-                color = MochiTheme.colorScheme.error,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.error,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }

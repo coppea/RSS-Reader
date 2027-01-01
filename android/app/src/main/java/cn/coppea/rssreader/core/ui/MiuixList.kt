@@ -36,8 +36,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import ui.feice.mochi.theme.LocalContentColor as MochiLocalContentColor
 
 /**
  * B4 列表与设置行体系：把原 `MochiList*` 七件套（Section / Row / Button / IconTile / StatusChip /
@@ -211,8 +211,8 @@ fun MiuixListIconTile(
             .background(containerColor, RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center,
     ) {
-        // 行内图标仍是 Mochi 的（B6 换 miuix 图标），这里沿用 Mochi 的 LocalContentColor 传色。
-        CompositionLocalProvider(MochiLocalContentColor provides contentColor) {
+        // B6 起行内图标 / 文字读 miuix 的 LocalContentColor，这里给它们传色。
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
             content()
         }
     }

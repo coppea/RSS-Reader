@@ -1,5 +1,6 @@
 package cn.coppea.rssreader.core.ui
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,20 +24,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.softTint
-import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glow.mochiPressIndication
-import ui.feice.mochi.shape.MochiCapsule
-import ui.feice.mochi.theme.LocalContentColor
-import ui.feice.mochi.theme.MochiTheme
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/**
+ * B6 自建缺口件（替代原 `MochiBadges.kt` 里的 `MochiCompactSurface` / `MochiPill`，只依赖 miuix 令牌）：
+ * - [AppCapsuleSurface]：可点的胶囊/圆角底块（倒计时浮钮、上下篇、灯箱翻页等）；
+ * - [AppPill]：静态/可点的语义色小胶囊（标签、规则摘要）。
+ */
 @Composable
-fun MochiCompactSurface(
+fun AppCapsuleSurface(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = MochiCapsule,
-    color: Color = MochiTheme.colorScheme.surface,
-    contentColor: Color = MochiTheme.colorScheme.onSurface,
+    shape: Shape = AppCapsuleShape,
+    color: Color = MiuixTheme.colorScheme.surface,
+    contentColor: Color = MiuixTheme.colorScheme.onSurface,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
@@ -50,7 +54,7 @@ fun MochiCompactSurface(
                 .background(color)
                 .clickable(
                     interactionSource = interactionSource,
-                    indication = mochiPressIndication(shape),
+                    indication = LocalIndication.current,
                     enabled = enabled,
                     role = Role.Button,
                     onClick = onClick,
@@ -63,7 +67,7 @@ fun MochiCompactSurface(
 }
 
 @Composable
-fun MochiPill(
+fun AppPill(
     text: String,
     tint: Color,
     modifier: Modifier = Modifier,
@@ -74,13 +78,13 @@ fun MochiPill(
     val bg = containerColor ?: softTint(tint)
     val boxModifier = modifier
         .let { base -> if (maxWidth != Dp.Unspecified) base.widthIn(max = maxWidth) else base }
-        .clip(MochiCapsule)
+        .clip(AppCapsuleShape)
         .background(bg)
         .then(
             if (onClick != null) {
                 Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = mochiPressIndication(MochiCapsule),
+                    indication = LocalIndication.current,
                     role = Role.Button,
                     onClick = onClick,
                 )
@@ -96,7 +100,7 @@ fun MochiPill(
     ) {
         Text(
             text = text,
-            style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
+            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
             color = tint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

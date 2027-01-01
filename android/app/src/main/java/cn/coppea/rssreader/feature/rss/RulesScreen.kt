@@ -20,6 +20,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppPill
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBackButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
@@ -30,15 +32,13 @@ import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
 import cn.coppea.rssreader.core.ui.MiuixListIconTile
 import cn.coppea.rssreader.core.ui.MiuixListRow
-import cn.coppea.rssreader.core.ui.MochiPill
 import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.rows
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.Text
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.Text
-import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
 
@@ -98,13 +98,13 @@ fun RulesScreen(
                 },
                 modifier = Modifier.semantics { contentDescription = "重新回放规则" },
             ) {
-                MochiLucideIcon("play", size = 19.dp)
+                AppIcon("play", size = 19.dp)
             }
             MiuixBarIconButton(
                 onClick = onCreateRule,
                 modifier = Modifier.semantics { contentDescription = "新建规则" },
             ) {
-                MochiLucideIcon("plus", size = 19.dp)
+                AppIcon("plus", size = 19.dp)
             }
         },
         onRefresh = { reload() },
@@ -123,7 +123,7 @@ fun RulesScreen(
                     subtitle = "检查被隐藏规则过滤掉的内容",
                     leading = {
                         MiuixListIconTile(containerColor = slate) {
-                            MochiLucideIcon("eye-off", size = 16.dp)
+                            AppIcon("eye-off", size = 16.dp)
                         }
                     },
                     chevron = true,
@@ -137,7 +137,7 @@ fun RulesScreen(
                 MochiEmptyState(
                     title = "暂无规则",
                     message = "点击右上角加号新建规则，可按关键词、域名或单源自动隐藏、折叠、打标或内嵌原页。",
-                    icon = { MochiLucideIcon("filter", size = 34.dp, tint = slate) },
+                    icon = { AppIcon("filter", size = 34.dp, tint = slate) },
                     action = {
                         MiuixButton(onClick = onCreateRule) {
                             Text("新建规则")
@@ -187,7 +187,7 @@ fun RulesScreen(
                     label = "删除",
                     color = red,
                     onClick = { pendingDelete = rule },
-                    icon = { tint -> MochiLucideIcon("trash-2", size = 18.dp, tint = tint) },
+                    icon = { tint -> AppIcon("trash-2", size = 18.dp, tint = tint) },
                 )
 
                 MochiSwipeRow(
@@ -207,9 +207,9 @@ fun RulesScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    MochiPill(text = scopeLabel, tint = blue, maxWidth = 100.dp)
+                                    AppPill(text = scopeLabel, tint = blue, maxWidth = 100.dp)
                                     actionTags.take(2).forEach { tag ->
-                                        MochiPill(text = tag, tint = purple)
+                                        AppPill(text = tag, tint = purple)
                                     }
                                 }
                                 Switch(

@@ -28,23 +28,23 @@ enum class AppTone(
 
 @Composable
 @ReadOnlyComposable
-private fun miuixIsDark(): Boolean = MiuixTheme.colorScheme.background.luminance() < 0.5f
+fun appIsDark(): Boolean = MiuixTheme.colorScheme.background.luminance() < 0.5f
 
 @Composable
 @ReadOnlyComposable
 fun appTone(tone: AppTone): Color =
-    if (miuixIsDark()) tone.dark else tone.light
+    if (appIsDark()) tone.dark else tone.light
 
 @Composable
 @ReadOnlyComposable
 fun softTint(color: Color): Color =
     color.copy(
-        alpha = if (miuixIsDark()) 0.20f else 0.12f,
+        alpha = if (appIsDark()) 0.20f else 0.12f,
     )
 
 @Composable
 @ReadOnlyComposable
 fun surfaceVariantTint(): Color =
     MiuixTheme.colorScheme.surfaceVariant.copy(
-        alpha = if (miuixIsDark()) 0.55f else 0.70f,
+        alpha = if (appIsDark()) 0.55f else 0.70f,
     )

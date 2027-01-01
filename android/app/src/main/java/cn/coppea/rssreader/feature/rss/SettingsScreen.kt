@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MiuixListIconTile
@@ -22,7 +23,6 @@ import cn.coppea.rssreader.core.ui.MiuixListStatusChip
 import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.feature.update.AppUpdater
 import kotlinx.coroutines.launch
-import ui.feice.mochi.icons.MochiLucideIcon
 
 @Composable
 private fun SettingsNavRow(
@@ -50,7 +50,7 @@ private fun SettingsNavRow(
         trailing = resolvedTrailing,
         leading = {
             MiuixListIconTile(containerColor = tone, size = 30.dp) {
-                MochiLucideIcon(icon, size = 14.dp)
+                AppIcon(icon, size = 14.dp)
             }
         },
         chevron = true,
@@ -176,7 +176,7 @@ fun SettingsScreen(
                     loading = refreshingSummary,
                     leading = {
                         MiuixListIconTile(containerColor = orange, size = 30.dp) {
-                            MochiLucideIcon("refresh-cw", size = 14.dp)
+                            AppIcon("refresh-cw", size = 14.dp)
                         }
                     },
                     onClick = if (!refreshingSummary) {

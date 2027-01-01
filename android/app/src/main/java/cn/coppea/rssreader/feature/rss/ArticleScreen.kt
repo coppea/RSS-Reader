@@ -19,7 +19,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -79,7 +78,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
+import cn.coppea.rssreader.core.theme.appIsDark
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.AppCapsuleShape
+import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppIconSymbols
+import cn.coppea.rssreader.core.ui.AppMotion
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
@@ -92,7 +96,7 @@ import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixSearchField
 import cn.coppea.rssreader.core.ui.MiuixSheet
-import cn.coppea.rssreader.core.ui.MochiCompactSurface
+import cn.coppea.rssreader.core.ui.AppCapsuleSurface
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
 import coil.compose.AsyncImage
@@ -108,18 +112,14 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import ui.feice.mochi.anim.MochiMotionTokens
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiLightbox
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
-import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiLightboxState
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.icons.rememberMochiLucideIcon
-import ui.feice.mochi.shape.MochiCapsule
-import ui.feice.mochi.theme.LocalContentColor
-import ui.feice.mochi.theme.MochiTheme
 
 private const val LIGHTBOX_KEY = "article-image"
 
@@ -204,8 +204,8 @@ fun ArticleScreen(
     val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val cs = MochiTheme.colorScheme
-    val isDark = cs.isDark
+    val cs = MiuixTheme.colorScheme
+    val isDark = appIsDark()
     val orange = appTone(AppTone.Orange)
     val amber = appTone(AppTone.Amber)
     val blue = appTone(AppTone.Blue)
@@ -938,8 +938,8 @@ fun ArticleScreen(
         )
                     Text(
                         text = if (extracting) "正在抓取原文…" else "加载中…",
-                        style = MochiTheme.textStyles.footnote,
-                        color = cs.onSurfaceVariant,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = cs.onSurfaceVariantSummary,
                     )
                 }
             }
@@ -947,7 +947,7 @@ fun ArticleScreen(
             MochiEmptyState(
                 title = "加载失败",
                 message = loadError,
-                icon = { SafeLucideIcon("circle-alert", "inbox", size = 34.dp, tint = cs.onSurfaceVariant) },
+                icon = { SafeLucideIcon("circle-alert", "inbox", size = 34.dp, tint = cs.onSurfaceVariantSummary) },
                 action = {
                     MiuixButton(onClick = { reloadNonce += 1 }) {
                         Text("重试")
@@ -985,7 +985,7 @@ fun ArticleScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(MochiCapsule)
+                            .clip(AppCapsuleShape)
                             .background(floatingChipBg),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -993,7 +993,7 @@ fun ArticleScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .clip(MochiCapsule)
+                            .clip(AppCapsuleShape)
                             .background(floatingChipBg),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1001,7 +1001,7 @@ fun ArticleScreen(
                             onClick = { readerHubSheet.show() },
                             modifier = Modifier.semantics { contentDescription = "更多操作" },
                         ) {
-                            MochiLucideIcon("ellipsis")
+                            AppIcon("ellipsis")
                         }
                     }
                 }
@@ -1035,8 +1035,8 @@ fun ArticleScreen(
                 if (findQuery.isNotBlank()) {
                     Text(
                         text = formatFindMatchCounter(findActiveOrdinal, findTotalMatches),
-                        style = MochiTheme.textStyles.footnote,
-                        color = cs.onSurfaceVariant,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = cs.onSurfaceVariantSummary,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 2.dp),
                     )
@@ -1052,7 +1052,7 @@ fun ArticleScreen(
                         enabled = findTotalMatches > 0,
                         modifier = Modifier.semantics { contentDescription = "下一个匹配" },
                     ) {
-                        MochiLucideIcon("chevron-down", size = 18.dp, tint = LocalContentColor.current)
+                        AppIcon("chevron-down", size = 18.dp, tint = LocalContentColor.current)
                     }
                 }
                 MiuixBarIconButton(
@@ -1062,7 +1062,7 @@ fun ArticleScreen(
                     },
                     modifier = Modifier.semantics { contentDescription = "关闭查找" },
                 ) {
-                    MochiLucideIcon("x", size = 18.dp, tint = LocalContentColor.current)
+                    AppIcon("x", size = 18.dp, tint = LocalContentColor.current)
                 }
             }
         }
@@ -1079,7 +1079,7 @@ fun ArticleScreen(
         ) {
             val toggleRotation by animateFloatAsState(
                 targetValue = if (railExpanded) 180f else 0f,
-                animationSpec = MochiMotionTokens.Pop,
+                animationSpec = AppMotion.Pop,
                 label = "capsuleToggleRotation",
             )
             Box(
@@ -1088,7 +1088,7 @@ fun ArticleScreen(
                         animationSpec = CapsuleExpandSpec,
                         alignment = Alignment.BottomCenter,
                     )
-                    .clip(MochiCapsule)
+                    .clip(AppCapsuleShape)
                     .background(capsuleBg),
                 contentAlignment = Alignment.BottomCenter,
             ) {
@@ -1109,7 +1109,7 @@ fun ArticleScreen(
                                     },
                                         modifier = Modifier.semantics { contentDescription = if (isStarred) "取消星标" else "星标" },
                                 ) {
-                                    MochiLucideIcon(
+                                    AppIcon(
                                         name = "star",
                                         size = 19.dp,
                                         tint = if (isStarred) amber else cs.onSurface,
@@ -1121,7 +1121,7 @@ fun ArticleScreen(
                                     onClick = shareArticle,
                                         modifier = Modifier.semantics { contentDescription = "分享" },
                                 ) {
-                                    MochiLucideIcon(name = "share-2", size = 18.dp, tint = cs.onSurface)
+                                    AppIcon(name = "share-2", size = 18.dp, tint = cs.onSurface)
                                 }
                             }
                             CapsuleStaggerItem(index = 1) {
@@ -1136,7 +1136,7 @@ fun ArticleScreen(
                                     },
                                         modifier = Modifier.semantics { contentDescription = "打开原文" },
                                 ) {
-                                    MochiLucideIcon(name = "globe", size = 19.dp, tint = cs.onSurface)
+                                    AppIcon(name = "globe", size = 19.dp, tint = cs.onSurface)
                                 }
                             }
                             CapsuleStaggerItem(index = 0) {
@@ -1148,7 +1148,7 @@ fun ArticleScreen(
                                     },
                                         modifier = Modifier.semantics { contentDescription = "页内查找" },
                                 ) {
-                                    MochiLucideIcon(name = "search", size = 19.dp, tint = cs.onSurface)
+                                    AppIcon(name = "search", size = 19.dp, tint = cs.onSurface)
                                 }
                             }
                         }
@@ -1161,7 +1161,7 @@ fun ArticleScreen(
                         },
                     ) {
                         Box(modifier = Modifier.rotate(toggleRotation)) {
-                            MochiLucideIcon(name = "chevron-up", size = 20.dp, tint = cs.onSurface)
+                            AppIcon(name = "chevron-up", size = 20.dp, tint = cs.onSurface)
                         }
                     }
                 }
@@ -1185,8 +1185,8 @@ fun ArticleScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (prevId != null) {
-                    MochiCompactSurface(
-                        shape = MochiCapsule,
+                    AppCapsuleSurface(
+                        shape = AppCapsuleShape,
                         color = cs.surfaceContainerHigh.copy(alpha = 0.86f),
                         contentColor = cs.onSurface,
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
@@ -1199,10 +1199,10 @@ fun ArticleScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            MochiLucideIcon("chevron-left", size = 18.dp)
+                            AppIcon("chevron-left", size = 18.dp)
                             Text(
                                 "上一篇",
-                                style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Medium),
+                                style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Medium),
                             )
                         }
                     }
@@ -1210,8 +1210,8 @@ fun ArticleScreen(
                     Spacer(Modifier.weight(1f))
                 }
                 if (nextId != null) {
-                    MochiCompactSurface(
-                        shape = MochiCapsule,
+                    AppCapsuleSurface(
+                        shape = AppCapsuleShape,
                         color = cs.surfaceContainerHigh.copy(alpha = 0.86f),
                         contentColor = cs.onSurface,
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
@@ -1226,9 +1226,9 @@ fun ArticleScreen(
                         ) {
                             Text(
                                 "下一篇",
-                                style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Medium),
+                                style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Medium),
                             )
-                            MochiLucideIcon("chevron-right", size = 18.dp)
+                            AppIcon("chevron-right", size = 18.dp)
                         }
                     }
                 } else {
@@ -1255,7 +1255,7 @@ fun ArticleScreen(
                 onClick = { readerHubSheet.hide() },
                 modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
-                MochiLucideIcon("x")
+                AppIcon("x")
             }
         },
         endAction = {
@@ -1268,7 +1268,7 @@ fun ArticleScreen(
                     },
                     modifier = Modifier.semantics { contentDescription = "编辑订阅源" },
                 ) {
-                    MochiLucideIcon("sliders-horizontal", size = 18.dp)
+                    AppIcon("sliders-horizontal", size = 18.dp)
                 }
             }
         },
@@ -1283,7 +1283,7 @@ fun ArticleScreen(
                     subtitle = sheetFeedHost.ifBlank { null },
                     leading = {
                         MiuixListIconTile(containerColor = orange) {
-                            MochiLucideIcon("rss", size = 16.dp)
+                            AppIcon("rss", size = 16.dp)
                         }
                     },
                     chevron = detail != null,
@@ -1311,7 +1311,7 @@ fun ArticleScreen(
                         translatedBlocks.isNotEmpty() -> "已翻译，可切换原文、双语或译文"
                         else -> "选择下方模式开始翻译"
                     },
-                    leading = { MochiLucideIcon("layers", size = 18.dp) },
+                    leading = { AppIcon("layers", size = 18.dp) },
                     trailing = {
                         if (translating) {
                             MiuixIconButton(
@@ -1322,7 +1322,7 @@ fun ArticleScreen(
                                 },
                                 modifier = Modifier.semantics { contentDescription = "停止翻译" },
                             ) {
-                                MochiLucideIcon("square", size = 15.dp, tint = cs.error)
+                                AppIcon("square", size = 15.dp, tint = cs.error)
                             }
                         } else if (translatedBlocks.isNotEmpty()) {
                             MiuixIconButton(
@@ -1334,7 +1334,7 @@ fun ArticleScreen(
                                 },
                                 modifier = Modifier.semantics { contentDescription = "重新翻译全文" },
                             ) {
-                                MochiLucideIcon("refresh-cw", size = 17.dp)
+                                AppIcon("refresh-cw", size = 17.dp)
                             }
                         }
                     },
@@ -1365,7 +1365,7 @@ fun ArticleScreen(
             if (!translateError.isNullOrBlank()) {
                 Text(
                     text = translateError.orEmpty(),
-                    style = MochiTheme.textStyles.footnote,
+                    style = MiuixTheme.textStyles.footnote1,
                     color = cs.error,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1379,7 +1379,7 @@ fun ArticleScreen(
                     title = if (isRead) "标为未读" else "标为已读",
                     leading = {
                         MiuixListIconTile(containerColor = blue) {
-                            MochiLucideIcon(if (isRead) "mail" else "check", size = 16.dp)
+                            AppIcon(if (isRead) "mail" else "check", size = 16.dp)
                         }
                     },
                     onClick = {
@@ -1414,8 +1414,8 @@ fun ArticleScreen(
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MochiCompactSurface(
-                        shape = MochiCapsule,
+                    AppCapsuleSurface(
+                        shape = AppCapsuleShape,
                         color = fg.copy(alpha = 0.16f),
                         contentColor = fg,
                         enabled = lightboxIndex > 0,
@@ -1424,15 +1424,15 @@ fun ArticleScreen(
                             .size(48.dp)
                             .semantics { contentDescription = "上一张" },
                     ) {
-                        MochiLucideIcon("chevron-left", size = 20.dp, tint = fg)
+                        AppIcon("chevron-left", size = 20.dp, tint = fg)
                     }
                     Text(
                         text = "${lightboxIndex + 1} / ${lightboxUrls.size}",
-                        style = MochiTheme.textStyles.footnote,
+                        style = MiuixTheme.textStyles.footnote1,
                         color = fg,
                     )
-                    MochiCompactSurface(
-                        shape = MochiCapsule,
+                    AppCapsuleSurface(
+                        shape = AppCapsuleShape,
                         color = fg.copy(alpha = 0.16f),
                         contentColor = fg,
                         enabled = lightboxIndex < lightboxUrls.lastIndex,
@@ -1441,7 +1441,7 @@ fun ArticleScreen(
                             .size(48.dp)
                             .semantics { contentDescription = "下一张" },
                     ) {
-                        MochiLucideIcon("chevron-right", size = 20.dp, tint = fg)
+                        AppIcon("chevron-right", size = 20.dp, tint = fg)
                     }
                 }
             }
@@ -1480,16 +1480,15 @@ fun ArticleScreen(
     }
 }
 
-// 胶囊展开 / 收起：对齐 mochi 底栏滚动收起的节奏（MochiMotionTokens.Present，response 0.42s、阻尼 0.86，尾部有极轻回弹），
+// 胶囊展开 / 收起：沿用原来的 AppMotion.Present 节奏（response 0.42s、阻尼 0.86，尾部有极轻回弹），
 // 按像素阈值换算成高度弹簧，点开和滚动收起都更慢、更软
-private val CapsuleExpandSpec: FiniteAnimationSpec<IntSize> =
-    (MochiMotionTokens.Present as? SpringSpec<Float>)?.let { present ->
-        spring<IntSize>(
-            dampingRatio = present.dampingRatio,
-            stiffness = present.stiffness,
-            visibilityThreshold = IntSize(1, 1),
-        )
-    } ?: spring<IntSize>(visibilityThreshold = IntSize(1, 1))
+private val CapsuleExpandSpec: FiniteAnimationSpec<IntSize> = AppMotion.Present.let { present ->
+    spring<IntSize>(
+        dampingRatio = present.dampingRatio,
+        stiffness = present.stiffness,
+        visibilityThreshold = IntSize(1, 1),
+    )
+}
 
 // 展开时上方操作由下往上错峰淡入：离底部把手最近的先出现，带回弹的短弹簧 + 轻微上浮
 @Composable
@@ -1500,7 +1499,7 @@ private fun CapsuleStaggerItem(
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(index * 45L)
-        progress.animateTo(1f, animationSpec = MochiMotionTokens.Pop)
+        progress.animateTo(1f, animationSpec = AppMotion.Pop)
     }
     Box(
         modifier = Modifier.graphicsLayer {
@@ -1523,9 +1522,8 @@ private fun SafeLucideIcon(
     size: androidx.compose.ui.unit.Dp,
     tint: Color,
 ) {
-    val resolvedVector = rememberMochiLucideIcon(iconName)
-    MochiLucideIcon(
-        name = if (resolvedVector != null) iconName else fallbackIconName,
+    AppIcon(
+        name = if (iconName in AppIconSymbols) iconName else fallbackIconName,
         size = size,
         tint = tint,
     )

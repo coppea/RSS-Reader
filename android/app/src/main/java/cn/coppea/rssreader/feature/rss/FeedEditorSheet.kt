@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppSheetState
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBarButton
@@ -31,7 +32,6 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
 import ui.feice.mochi.basic.MochiSuggestionField
-import ui.feice.mochi.icons.MochiLucideIcon
 
 @Composable
 fun FeedEditorSheet(
@@ -130,7 +130,7 @@ fun FeedEditorSheet(
                 onClick = { state.hide() },
                 modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
-                MochiLucideIcon("x")
+                AppIcon("x")
             }
         },
         endAction = {

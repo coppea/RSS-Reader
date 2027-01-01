@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBackButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
@@ -38,7 +39,6 @@ import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.menu.WindowIconDropdownMenu
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
-import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiLoadMoreEffect
 
 private val SCOPED_FILTERS = listOf(EntryFilter.UNREAD, EntryFilter.ALL, EntryFilter.STARRED)
@@ -178,7 +178,7 @@ fun ScopedTimelineScreen(
             val menuTint = DropdownDefaults.dropdownColors().contentColor
             fun item(text: String, icon: String, onClick: () -> Unit) = DropdownItem(
                 text = text,
-                icon = { _ -> MochiLucideIcon(icon, size = 18.dp, tint = menuTint) },
+                icon = { _ -> AppIcon(icon, size = 18.dp, tint = menuTint) },
                 onClick = onClick,
             )
             when {
@@ -214,7 +214,7 @@ fun ScopedTimelineScreen(
                         ),
                         modifier = Modifier.semantics { contentDescription = "订阅源操作" },
                     ) {
-                        MochiLucideIcon("ellipsis", size = 19.dp)
+                        AppIcon("ellipsis", size = 19.dp)
                     }
                 }
 
@@ -238,7 +238,7 @@ fun ScopedTimelineScreen(
                         ),
                         modifier = Modifier.semantics { contentDescription = "分组操作" },
                     ) {
-                        MochiLucideIcon("ellipsis", size = 19.dp)
+                        AppIcon("ellipsis", size = 19.dp)
                     }
                 }
 
@@ -257,7 +257,7 @@ fun ScopedTimelineScreen(
                         },
                         modifier = Modifier.semantics { contentDescription = "全部标为已读" },
                     ) {
-                        MochiLucideIcon("check-check", size = 19.dp)
+                        AppIcon("check-check", size = 19.dp)
                     }
                 }
             }

@@ -52,7 +52,6 @@ import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import ui.feice.mochi.theme.LocalContentColor as MochiLocalContentColor
 
 /*
  * B5 壳层：返回键 / 顶栏按钮 / 页面骨架（滚动版与懒加载版）全部换成 miuix 原语。
@@ -109,7 +108,6 @@ fun MiuixBarIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val color = LocalContentColor.current
     IconButton(
         onClick = onClick,
         modifier = modifier,
@@ -117,9 +115,7 @@ fun MiuixBarIconButton(
         minWidth = 44.dp,
         minHeight = 44.dp,
     ) {
-        CompositionLocalProvider(MochiLocalContentColor provides color) {
-            content()
-        }
+        content()
     }
 }
 
@@ -155,15 +151,12 @@ fun MiuixIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val color = LocalContentColor.current
     IconButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
     ) {
-        CompositionLocalProvider(MochiLocalContentColor provides color) {
-            content()
-        }
+        content()
     }
 }
 
@@ -181,11 +174,8 @@ fun MiuixButton(
         enabled = enabled,
         colors = ButtonDefaults.buttonColorsPrimary(),
     ) {
-        // 调用点按钮文字仍是 Mochi 的 Text（读 Mochi 的 LocalContentColor），这里把 miuix 的内容色转过去。
-        val color = LocalContentColor.current
-        CompositionLocalProvider(MochiLocalContentColor provides color) {
-            content()
-        }
+        // miuix `Button` 已在内部提供 `LocalContentColor`（按钮文字色），调用点文字/图标直接继承。
+        content()
     }
 }
 

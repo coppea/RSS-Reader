@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
@@ -25,7 +26,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiLoadMore
 import ui.feice.mochi.list.MochiLoadMoreState
 import ui.feice.mochi.list.MochiSwipeAction
@@ -79,7 +79,7 @@ internal fun buildTimelineReadAction(
         }
     },
     icon = { tint ->
-        MochiLucideIcon(
+        AppIcon(
             name = if (entry.read) "mail" else "check",
             size = 18.dp,
             tint = tint,
@@ -104,7 +104,7 @@ internal fun buildTimelineStarAction(
                 .onFailure { toast.show("更新失败", subtitle = it.message) }
         }
     },
-    icon = { tint -> MochiLucideIcon("star", size = 18.dp, tint = tint) },
+    icon = { tint -> AppIcon("star", size = 18.dp, tint = tint) },
 )
 
 /**
@@ -188,7 +188,7 @@ internal fun TimelineEmptyState(message: String, slate: Color) {
     MochiEmptyState(
         title = "暂无文章",
         message = message,
-        icon = { MochiLucideIcon("inbox", size = 34.dp, tint = slate) },
+        icon = { AppIcon("inbox", size = 34.dp, tint = slate) },
         modifier = Modifier.padding(top = 36.dp),
     )
 }

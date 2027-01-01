@@ -32,13 +32,14 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixButton
 import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
 import cn.coppea.rssreader.core.ui.MiuixListDefaults
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListStatusChip
-import cn.coppea.rssreader.core.ui.MochiCompactSurface
+import cn.coppea.rssreader.core.ui.AppCapsuleSurface
 import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
@@ -46,14 +47,13 @@ import coil.ImageLoader
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiChipGroup
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.Text
-import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiLoadMoreEffect
 import ui.feice.mochi.list.MochiLoadMoreState
-import ui.feice.mochi.theme.MochiTheme
 
 @Composable
 fun TimelineScreen(
@@ -67,7 +67,7 @@ fun TimelineScreen(
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val cs = MochiTheme.colorScheme
+    val cs = MiuixTheme.colorScheme
     // 分组胶囊：只在标题区内单独成行，不再与搜索框/未读分段挤在一起
     val groupChips = remember(state.feeds) { groupFilterChips(state.feeds) }
 
@@ -189,7 +189,7 @@ fun TimelineScreen(
                         MochiEmptyState(
                             title = state.configError ?: "尚未连接 RSS 服务",
                             message = "配置服务器地址（如 https://rss.example.com）与 APP_TOKEN 后即可开始阅读。",
-                            icon = { MochiLucideIcon("rss", size = 34.dp, tint = orange) },
+                            icon = { AppIcon("rss", size = 34.dp, tint = orange) },
                             action = {
                                 MiuixButton(onClick = onOpenServerSettings) {
                                     Text("前往配置服务器")
@@ -359,17 +359,17 @@ private fun GroupFilterChipRow(
     onMarkGroupRead: (String?) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val cs = MochiTheme.colorScheme
+    val cs = MiuixTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // 未读/全部：眼睛斜杠=只看未读（隐藏已读，浅蓝底 + 蓝图标），眼睛=显示全部（透明底 + 中性图标）
-        MochiCompactSurface(
+        AppCapsuleSurface(
             onClick = onToggleUnread,
             color = if (unreadOnly) softTint(accent) else Color.Transparent,
-            contentColor = if (unreadOnly) accent else cs.onSurfaceVariant,
+            contentColor = if (unreadOnly) accent else cs.onSurfaceVariantSummary,
             modifier = Modifier
                 .size(36.dp)
                 .semantics {
@@ -377,10 +377,10 @@ private fun GroupFilterChipRow(
                     stateDescription = if (unreadOnly) "只看未读" else "显示全部"
                 },
         ) {
-            MochiLucideIcon(
+            AppIcon(
                 name = if (unreadOnly) "eye-off" else "eye",
                 size = 18.dp,
-                tint = if (unreadOnly) accent else cs.onSurfaceVariant,
+                tint = if (unreadOnly) accent else cs.onSurfaceVariantSummary,
             )
         }
         // 标题区本身已带 16dp 页边距：contentPadding 归零，胶囊左缘才和下方卡片对齐

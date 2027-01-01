@@ -32,6 +32,7 @@ import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
@@ -48,7 +49,7 @@ import cn.coppea.rssreader.core.ui.MiuixListStatusChip
 import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixSheet
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
-import cn.coppea.rssreader.core.ui.MochiCompactSurface
+import cn.coppea.rssreader.core.ui.AppCapsuleSurface
 import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
@@ -57,12 +58,11 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.Text
-import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
-import ui.feice.mochi.theme.MochiTheme
 
 @Composable
 fun FeedsScreen(
@@ -98,7 +98,7 @@ fun FeedsScreen(
     var renamingGroup by remember { mutableStateOf(false) }
     var dissolveTargetGroup by remember { mutableStateOf<String?>(null) }
 
-    val cs = MochiTheme.colorScheme
+    val cs = MiuixTheme.colorScheme
     val orange = appTone(AppTone.Orange)
     val blue = appTone(AppTone.Blue)
     val amber = appTone(AppTone.Amber)
@@ -129,7 +129,7 @@ fun FeedsScreen(
             label = "删除",
             color = red,
             onClick = { pendingDeleteFeed = feed },
-            icon = { tint -> MochiLucideIcon("trash-2", size = 18.dp, tint = tint) },
+            icon = { tint -> AppIcon("trash-2", size = 18.dp, tint = tint) },
         )
         val editAction = MochiSwipeAction(
             label = "编辑",
@@ -138,7 +138,7 @@ fun FeedsScreen(
                 editingFeed = feed
                 editorSheet.show()
             },
-            icon = { tint -> MochiLucideIcon("pencil", size = 18.dp, tint = tint) },
+            icon = { tint -> AppIcon("pencil", size = 18.dp, tint = tint) },
         )
         val refreshAction = MochiSwipeAction(
             label = "刷新",
@@ -152,7 +152,7 @@ fun FeedsScreen(
                         .onFailure { toast.show("刷新失败", subtitle = it.message) }
                 }
             },
-            icon = { tint -> MochiLucideIcon("refresh-cw", size = 18.dp, tint = tint) },
+            icon = { tint -> AppIcon("refresh-cw", size = 18.dp, tint = tint) },
         )
         // 最危险的动作放最远：左滑先露出刷新，删除放最里侧。
         return listOf(refreshAction, editAction, deleteAction)
@@ -210,7 +210,7 @@ fun FeedsScreen(
                     },
                     modifier = Modifier.semantics { contentDescription = "添加订阅源" },
                 ) {
-                    MochiLucideIcon("plus", size = 19.dp)
+                    AppIcon("plus", size = 19.dp)
                 }
             }
         },
@@ -243,7 +243,7 @@ fun FeedsScreen(
                     MochiEmptyState(
                         title = state.configError ?: "尚未连接 RSS 服务",
                         message = "配置服务器地址与 APP_TOKEN 后即可管理订阅源。",
-                        icon = { MochiLucideIcon("rss", size = 34.dp, tint = orange) },
+                        icon = { AppIcon("rss", size = 34.dp, tint = orange) },
                         action = {
                             MiuixButton(onClick = onOpenServerSettings) {
                                 Text("前往配置服务器")
@@ -262,7 +262,7 @@ fun FeedsScreen(
                     title = "星标文章",
                     leading = {
                         MiuixListIconTile(containerColor = amber) {
-                            MochiLucideIcon("star", size = 16.dp)
+                            AppIcon("star", size = 16.dp)
                         }
                     },
                     chevron = true,
@@ -281,7 +281,7 @@ fun FeedsScreen(
                     title = "搜索文章",
                     leading = {
                         MiuixListIconTile(containerColor = blue) {
-                            MochiLucideIcon("search", size = 16.dp)
+                            AppIcon("search", size = 16.dp)
                         }
                     },
                     chevron = true,
@@ -303,14 +303,14 @@ fun FeedsScreen(
                             subtitle = if (errorSectionExpanded) "点此收起" else "有订阅源更新异常，点此展开",
                             leading = {
                                 MiuixListIconTile(containerColor = red) {
-                                    MochiLucideIcon("info", size = 16.dp)
+                                    AppIcon("info", size = 16.dp)
                                 }
                             },
                             trailing = {
-                                MochiLucideIcon(
+                                AppIcon(
                                     name = "chevron-right",
                                     size = 16.dp,
-                                    tint = cs.onSurfaceVariant,
+                                    tint = cs.onSurfaceVariantSummary,
                                     modifier = Modifier.rotate(errorChevron),
                                 )
                             },
@@ -358,7 +358,7 @@ fun FeedsScreen(
                 MochiEmptyState(
                     title = "暂无订阅源",
                     message = "点击右上角加号添加订阅，或在「设置」的「OPML 订阅迁移」里导入 OPML 文件。",
-                    icon = { MochiLucideIcon("rss", size = 34.dp, tint = slate) },
+                    icon = { AppIcon("rss", size = 34.dp, tint = slate) },
                     action = {
                         MiuixButton(
                             onClick = {
@@ -417,7 +417,7 @@ fun FeedsScreen(
                                 },
                                 leading = {
                                     MiuixListIconTile(containerColor = blue) {
-                                        MochiLucideIcon("folder", size = 16.dp)
+                                        AppIcon("folder", size = 16.dp)
                                     }
                                 },
                                 trailing = {
@@ -428,20 +428,20 @@ fun FeedsScreen(
                                         if (groupUnread > 0) {
                                             MiuixListTrailingValue("$groupUnread 未读")
                                         }
-                                        MochiCompactSurface(
+                                        AppCapsuleSurface(
                                             color = Color.Transparent,
-                                            contentColor = cs.onSurfaceVariant,
+                                            contentColor = cs.onSurfaceVariantSummary,
                                             onClick = { openGroupActions(groupName) },
                                             modifier = Modifier
                                                 .size(44.dp)
                                                 .semantics { contentDescription = "分组操作" },
                                         ) {
-                                            MochiLucideIcon("ellipsis", size = 18.dp, tint = cs.onSurfaceVariant)
+                                            AppIcon("ellipsis", size = 18.dp, tint = cs.onSurfaceVariantSummary)
                                         }
-                                        MochiLucideIcon(
+                                        AppIcon(
                                             name = "chevron-right",
                                             size = 16.dp,
-                                            tint = cs.onSurfaceVariant,
+                                            tint = cs.onSurfaceVariantSummary,
                                             modifier = Modifier.rotate(chevronRotation),
                                         )
                                     }
@@ -463,7 +463,7 @@ fun FeedsScreen(
                                 title = "查看全部文章",
                                 chevron = true,
                                 leading = {
-                                    MochiLucideIcon("layers", size = 17.dp)
+                                    AppIcon("layers", size = 17.dp)
                                 },
                                 onClick = {
                                     onOpenScopedTimeline(
@@ -546,7 +546,7 @@ fun FeedsScreen(
                 onClick = { feedActionSheet.hide() },
                 modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
-                MochiLucideIcon("x")
+                AppIcon("x")
             }
         },
     ) {
@@ -635,7 +635,7 @@ fun FeedsScreen(
                 onClick = { groupActionSheet.hide() },
                 modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
-                MochiLucideIcon("x")
+                AppIcon("x")
             }
         },
     ) {
@@ -729,7 +729,7 @@ fun FeedsScreen(
                 onClick = { renameSheet.hide() },
                 modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
-                MochiLucideIcon("x")
+                AppIcon("x")
             }
         },
         endAction = {
