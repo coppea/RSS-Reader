@@ -10,7 +10,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -138,7 +137,7 @@ internal fun FeedDrawer(
             exit = slideOutHorizontally(tween(200)) { -it } + fadeOut(tween(140)),
             modifier = Modifier.align(Alignment.CenterStart),
         ) {
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(DrawerWidthFraction),
