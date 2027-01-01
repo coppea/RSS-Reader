@@ -82,9 +82,8 @@ data class RssUiState(
     val hasMore: Boolean = false,
     val filter: EntryFilter = EntryFilter.UNREAD,
     val selectedLabel: String? = null,
-    // 阅读页分组筛选：null = 「全部」；与 filter / selectedLabel / searchQuery 同时生效（服务端独立 AND）
+    // 阅读页分组筛选：null = 「全部」；与 filter / selectedLabel 同时生效（服务端独立 AND）
     val selectedGroup: String? = null,
-    val searchQuery: String = "",
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
     val loadMoreError: String? = null,
@@ -507,10 +506,9 @@ class RssStore(
                 val offlineState = _state.value
                 val cached = withContext(ioDispatcher) {
                     storage.queryTimeline(
-                        filter = offlineState.effectiveTimelineFilter(),
-                        group = offlineState.effectiveTimelineGroup(),
-                        label = offlineState.effectiveTimelineLabel(),
-                        query = offlineState.searchQuery,
+                        filter = offlineState.filter,
+                        group = offlineState.selectedGroup,
+                        label = offlineState.selectedLabel,
                         limit = 30,
                         offset = 0,
                     )
@@ -545,29 +543,24 @@ class RssStore(
                 entryStateOverrides = emptyMap(),
             )
         }
-        if (current.searchQuery.isBlank()) {
-            val localPage = withContext(ioDispatcher) {
-                storage.queryTimeline(
-                    filter = current.filter,
-                    group = nextGroup,
-                    label = current.selectedLabel,
-                    query = "",
-                    limit = 30,
-                    offset = 0,
-                )
-            }
-            _state.update {
-                it.copy(
-                    entries = localPage.items,
-                    unreadTotal = lastPage.unreadTotal,
-                    nextCursor = localPage.nextCursor?.let { off -> "local:$off" },
-                    hasMore = localPage.hasMore,
-                    loading = false,
-                    loadMoreError = null,
-                )
-            }
-        } else {
-            reloadTimeline(showSpinner = false)
+        val localPage = withContext(ioDispatcher) {
+            storage.queryTimeline(
+                filter = current.filter,
+                group = nextGroup,
+                label = current.selectedLabel,
+                limit = 30,
+                offset = 0,
+            )
+        }
+        _state.update {
+            it.copy(
+                entries = localPage.items,
+                unreadTotal = lastPage.unreadTotal,
+                nextCursor = localPage.nextCursor?.let { off -> "local:$off" },
+                hasMore = localPage.hasMore,
+                loading = false,
+                loadMoreError = null,
+            )
         }
         refreshCacheStats()
         Result.success(lastPage)
@@ -610,10 +603,9 @@ class RssStore(
         val res = api.getTimeline(
             base = cfg.normalizedBase,
             token = cfg.apiToken,
-            filter = st.effectiveTimelineFilter(),
-            group = st.effectiveTimelineGroup(),
-            label = st.effectiveTimelineLabel(),
-            query = st.searchQuery,
+            filter = st.filter,
+            group = st.selectedGroup,
+            label = st.selectedLabel,
             cursor = null,
             limit = 30,
         )
@@ -636,10 +628,9 @@ class RssStore(
             if (!isOfflineError(err)) throw err
             val cached = withContext(ioDispatcher) {
                 storage.queryTimeline(
-                    filter = st.effectiveTimelineFilter(),
-                    group = st.effectiveTimelineGroup(),
-                    label = st.effectiveTimelineLabel(),
-                    query = st.searchQuery,
+                    filter = st.filter,
+                    group = st.selectedGroup,
+                    label = st.selectedLabel,
                     limit = 30,
                     offset = 0,
                 )
@@ -672,10 +663,9 @@ class RssStore(
             val cached = withContext(ioDispatcher) {
                 runCatching {
                     storage.queryTimeline(
-                        filter = st.effectiveTimelineFilter(),
-                        group = st.effectiveTimelineGroup(),
-                        label = st.effectiveTimelineLabel(),
-                        query = st.searchQuery,
+                        filter = st.filter,
+                        group = st.selectedGroup,
+                        label = st.selectedLabel,
                         limit = 30,
                         offset = offset,
                     )
@@ -703,10 +693,9 @@ class RssStore(
         api.getTimeline(
             base = cfg.normalizedBase,
             token = cfg.apiToken,
-            filter = st.effectiveTimelineFilter(),
-            group = st.effectiveTimelineGroup(),
-            label = st.effectiveTimelineLabel(),
-            query = st.searchQuery,
+            filter = st.filter,
+            group = st.selectedGroup,
+            label = st.selectedLabel,
             cursor = st.nextCursor,
             limit = 30,
         ).onSuccess { res ->
@@ -1119,13 +1108,6 @@ class RssStore(
         if (_state.value.selectedGroup == clean) return
         _state.update { it.copy(selectedGroup = clean, nextCursor = null, hasMore = false, loadMoreError = null) }
         reloadTimeline(showSpinner = true)
-    }
-
-    suspend fun applySearchQuery(query: String) {
-        val clean = query.trim()
-        if (_state.value.searchQuery == clean) return
-        _state.update { it.copy(searchQuery = clean, nextCursor = null, hasMore = false, loadMoreError = null) }
-        reloadTimeline(showSpinner = false)
     }
 
     private fun putEntryInMemoryCache(detail: EntryDetailDto) {
@@ -1659,13 +1641,3 @@ class RssStore(
         const val MAX_ENTRY_CACHE = 24
     }
 }
-
-// 搜索态（searchQuery 非空）下忽略未读/分组/标签筛选，直接搜全部文章；清空搜索后按原筛选恢复
-private fun RssUiState.effectiveTimelineFilter(): EntryFilter =
-    if (searchQuery.isNotBlank()) EntryFilter.ALL else filter
-
-private fun RssUiState.effectiveTimelineGroup(): String? =
-    if (searchQuery.isNotBlank()) null else selectedGroup
-
-private fun RssUiState.effectiveTimelineLabel(): String? =
-    if (searchQuery.isNotBlank()) null else selectedLabel

@@ -1,7 +1,9 @@
 package cn.coppea.rssreader.feature.rss
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,7 +17,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +35,6 @@ import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import coil.ImageLoader
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarIconButton
@@ -42,7 +42,6 @@ import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiChipGroup
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
@@ -72,11 +71,6 @@ fun TimelineScreen(
     // 分组胶囊：只在标题区内单独成行，不再与搜索框/未读分段挤在一起
     val groupChips = remember(state.feeds) { groupFilterChips(state.feeds) }
 
-    var searchInput by rememberSaveable { mutableStateOf("") }
-    // 搜索态：标题栏右侧放大镜进入，标题行下出现搜索框（MochiSearchBar 自带取消），筛选行隐藏，只留结果
-    var searchActive by rememberSaveable { mutableStateOf(false) }
-    var savedScrollIndex by remember { mutableStateOf(0) }
-    var savedScrollOffset by remember { mutableStateOf(0) }
     var expandedCollapsedIds by remember(state.filter) { mutableStateOf(setOf<Long>()) }
     var actionEntry by remember { mutableStateOf<EntrySummaryDto?>(null) }
     val actionSheet = rememberSaveableMochiSheetState()
@@ -90,30 +84,6 @@ fun TimelineScreen(
     LaunchedEffect(state.filter) {
         if (state.filter == EntryFilter.HIDDEN) {
             store.selectFilter(EntryFilter.UNREAD)
-        }
-    }
-
-    LaunchedEffect(searchInput, searchActive, state.config.isReady) {
-        if (!searchActive || !state.config.isReady) return@LaunchedEffect
-        delay(350L)
-        store.applySearchQuery(searchInput)
-        if (searchInput.isNotBlank()) {
-            // 新查询结果从顶部看起；退出搜索时再滚回进入前的阅读位置
-            listState.scrollToItem(0)
-        }
-    }
-
-    val openSearch: () -> Unit = {
-        savedScrollIndex = listState.firstVisibleItemIndex
-        savedScrollOffset = listState.firstVisibleItemScrollOffset
-        searchActive = true
-    }
-    val closeSearch: () -> Unit = {
-        searchActive = false
-        searchInput = ""
-        scope.launch {
-            store.applySearchQuery("")
-            runCatching { listState.scrollToItem(savedScrollIndex, savedScrollOffset) }
         }
     }
 
@@ -164,80 +134,36 @@ fun TimelineScreen(
     val unreadOnly = state.filter == EntryFilter.UNREAD
 
     MochiLazyCompactTitleScaffold(
-        title = if (searchActive) "搜索" else "阅读",
+        title = "阅读",
         listState = listState,
-        // 有分组胶囊时：标题区到胶囊收紧为 12dp，胶囊到首卡不再叠默认区块间距；搜索态无胶囊，回到默认节奏
-        contentSpacing = if (groupChips.isEmpty() || searchActive) MochiListDefaults.SectionSpacing else 12.dp,
-        navigationIcon = if (state.config.isReady && !searchActive) {
+        // 有分组胶囊时：标题区到胶囊收紧为 12dp，胶囊到首卡不再叠默认区块间距；没有胶囊时回到 mochi 默认节奏
+        contentSpacing = if (groupChips.isEmpty()) MochiListDefaults.SectionSpacing else 12.dp,
+        // 未读开关放进会随列表滚动滚走的筛选行，标题栏右侧留空后没有任何常驻按钮抢注意力
+        searchBar = if (state.config.isReady && groupChips.isNotEmpty()) {
             {
-                MochiCompactSurface(
-                    onClick = {
+                GroupFilterChipRow(
+                    chips = groupChips,
+                    selectedGroup = state.selectedGroup,
+                    unreadOnly = unreadOnly,
+                    accent = blue,
+                    onToggleUnread = {
                         scope.launch {
                             store.selectFilter(if (unreadOnly) EntryFilter.ALL else EntryFilter.UNREAD)
                         }
                     },
-                    color = if (unreadOnly) softTint(blue) else Color.Transparent,
-                    contentColor = if (unreadOnly) blue else cs.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .semantics {
-                            contentDescription = if (unreadOnly) "只看未读，点击显示全部" else "显示全部，点击只看未读"
-                            stateDescription = if (unreadOnly) "只看未读" else "显示全部"
-                        },
-                ) {
-                    MochiLucideIcon(
-                        name = if (unreadOnly) "eye-off" else "eye",
-                        size = 19.dp,
-                        tint = if (unreadOnly) blue else cs.onSurfaceVariant,
-                    )
-                }
+                    onSelect = { group ->
+                        scope.launch {
+                            store.selectGroup(group)
+                            listState.scrollToItem(0)
+                        }
+                    },
+                    onMarkGroupRead = markGroupRead,
+                )
             }
         } else {
             null
         },
-        actions = {
-            if (state.config.isReady && !searchActive) {
-                MochiBarIconButton(
-                    onClick = openSearch,
-                    navId = "timeline.search",
-                    contentKey = "search",
-                    modifier = Modifier.semantics { contentDescription = "搜索文章" },
-                ) {
-                    MochiLucideIcon("search", size = 19.dp)
-                }
-            }
-        },
-        searchBar = when {
-            !state.config.isReady -> null
-            searchActive -> {
-                {
-                    MochiSearchBar(
-                        query = searchInput,
-                        onQueryChange = { searchInput = it },
-                        placeholder = "搜索标题或正文",
-                        cancelText = "取消",
-                        onCancel = closeSearch,
-                    )
-                }
-            }
-            groupChips.isNotEmpty() -> {
-                {
-                    GroupFilterChipRow(
-                        chips = groupChips,
-                        selectedGroup = state.selectedGroup,
-                        onSelect = { group ->
-                            scope.launch {
-                                store.selectGroup(group)
-                                listState.scrollToItem(0)
-                            }
-                        },
-                        onMarkGroupRead = markGroupRead,
-                    )
-                }
-            }
-            else -> null
-        },
-        onRefresh = if (state.config.isReady && !searchActive) {
+        onRefresh = if (state.config.isReady) {
             { performRefresh() }
         } else {
             null
@@ -303,7 +229,7 @@ fun TimelineScreen(
                 }
             }
 
-            if (!searchActive && !state.selectedLabel.isNullOrBlank()) {
+            if (!state.selectedLabel.isNullOrBlank()) {
                 mochiListSection(key = "label-filter") {
                     row(key = "label-filter-row") {
                         MochiListRow(
@@ -334,11 +260,10 @@ fun TimelineScreen(
                     item(key = "empty") {
                         val selectedGroup = state.selectedGroup
                         val emptyMsg = when {
-                            searchActive -> "没找到相关文章，换个关键词试试。"
                             state.filter == EntryFilter.UNREAD -> if (selectedGroup == null) {
-                                "未读已读完，点左上角眼睛图标可看已读文章。"
+                                "未读已读完，点上方胶囊行最左的眼睛图标可看已读文章。"
                             } else {
-                                "「$selectedGroup」的未读已读完，点左上角眼睛图标看已读文章。"
+                                "「$selectedGroup」的未读已读完，点上方胶囊行最左的眼睛图标看已读文章。"
                             }
                             else -> if (selectedGroup == null) {
                                 "下拉刷新，或前往「订阅」页添加订阅源。"
@@ -390,7 +315,7 @@ fun TimelineScreen(
                         toast = toast,
                         loadMoreState = loadMoreState,
                         onLoadMore = { scope.launch { store.loadMore() } },
-                        footer = if (groupChips.isEmpty() || searchActive) {
+                        footer = if (groupChips.isEmpty()) {
                             TIMELINE_SWIPE_FOOTER
                         } else {
                             "右滑星标，左滑标为已读/未读，长按文章批量标为已读，长按上方分组胶囊整组标为已读。"
@@ -415,55 +340,85 @@ fun TimelineScreen(
 }
 
 /**
- * 阅读页标题区下的分组筛选胶囊行：「全部分组」打头，后面是各分组（未读数、横向可滑、选中自动滑入视野由 MochiChipGroup 负责）。
- * 点一颗切换筛选；长按任意一颗把该分组整体标为已读（「全部分组」= 全部标为已读），读屏用户可从操作菜单触发同一动作。
+ * 阅读页标题区下的筛选行：最左是未读/全部图标开关（只放图标），后面是分组胶囊「全部分组」打头，
+ * 再是各分组（未读数、横向可滑、选中自动滑入视野由 MochiChipGroup 负责）。
+ * 整行放在会随列表滚动滚走的头部槽位里，往下读文章时自动滚出视野；点胶囊切换筛选，
+ * 长按任意一颗把该分组整体标为已读（「全部分组」= 全部标为已读），读屏用户可从操作菜单触发同一动作。
  */
 @Composable
 private fun GroupFilterChipRow(
     chips: List<GroupFilterChip>,
     selectedGroup: String?,
+    unreadOnly: Boolean,
+    accent: Color,
+    onToggleUnread: () -> Unit,
     onSelect: (String?) -> Unit,
     onMarkGroupRead: (String?) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    // 标题区本身已带 16dp 页边距：contentPadding 归零，胶囊左缘才和搜索框、下方卡片对齐
-    MochiChipGroup(
+    val cs = MochiTheme.colorScheme
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        chips.forEach { chip ->
-            val chipKey = chip.group ?: "all"
-            key(chipKey) {
-                val description = if (chip.group == null) {
-                    "全部分组，未读 ${chip.unreadCount} 篇"
-                } else {
-                    "分组 ${chip.title}，未读 ${chip.unreadCount} 篇"
-                }
-                val markReadLabel = if (chip.group == null) {
-                    "把全部文章标为已读"
-                } else {
-                    "把「${chip.title}」分组标为已读"
-                }
-                Box(
-                    modifier = Modifier.onLongPressOverlay("group-chip-$chipKey") {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onMarkGroupRead(chip.group)
-                    },
-                ) {
-                    MochiChip(
-                        label = "${chip.title} ${chip.unreadCount}",
-                        selected = selectedGroup == chip.group,
-                        onClick = { onSelect(chip.group) },
-                        modifier = Modifier.semantics {
-                            contentDescription = description
-                            customActions = listOf(
-                                CustomAccessibilityAction(markReadLabel) {
-                                    onMarkGroupRead(chip.group)
-                                    true
-                                },
-                            )
+        // 未读/全部：眼睛斜杠=只看未读（隐藏已读，浅蓝底 + 蓝图标），眼睛=显示全部（透明底 + 中性图标）
+        MochiCompactSurface(
+            onClick = onToggleUnread,
+            color = if (unreadOnly) softTint(accent) else Color.Transparent,
+            contentColor = if (unreadOnly) accent else cs.onSurfaceVariant,
+            modifier = Modifier
+                .size(36.dp)
+                .semantics {
+                    contentDescription = if (unreadOnly) "只看未读，点击显示全部" else "显示全部，点击只看未读"
+                    stateDescription = if (unreadOnly) "只看未读" else "显示全部"
+                },
+        ) {
+            MochiLucideIcon(
+                name = if (unreadOnly) "eye-off" else "eye",
+                size = 18.dp,
+                tint = if (unreadOnly) accent else cs.onSurfaceVariant,
+            )
+        }
+        // 标题区本身已带 16dp 页边距：contentPadding 归零，胶囊左缘才和下方卡片对齐
+        MochiChipGroup(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            chips.forEach { chip ->
+                val chipKey = chip.group ?: "all"
+                key(chipKey) {
+                    val description = if (chip.group == null) {
+                        "全部分组，未读 ${chip.unreadCount} 篇"
+                    } else {
+                        "分组 ${chip.title}，未读 ${chip.unreadCount} 篇"
+                    }
+                    val markReadLabel = if (chip.group == null) {
+                        "把全部文章标为已读"
+                    } else {
+                        "把「${chip.title}」分组标为已读"
+                    }
+                    Box(
+                        modifier = Modifier.onLongPressOverlay("group-chip-$chipKey") {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onMarkGroupRead(chip.group)
                         },
-                    )
+                    ) {
+                        MochiChip(
+                            label = "${chip.title} ${chip.unreadCount}",
+                            selected = selectedGroup == chip.group,
+                            onClick = { onSelect(chip.group) },
+                            modifier = Modifier.semantics {
+                                contentDescription = description
+                                customActions = listOf(
+                                    CustomAccessibilityAction(markReadLabel) {
+                                        onMarkGroupRead(chip.group)
+                                        true
+                                    },
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }

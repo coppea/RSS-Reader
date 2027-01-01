@@ -23,6 +23,7 @@ import cn.coppea.rssreader.feature.rss.RssUiState
 import cn.coppea.rssreader.feature.rss.RuleEditorScreen
 import cn.coppea.rssreader.feature.rss.RulesScreen
 import cn.coppea.rssreader.feature.rss.ScopedTimelineScreen
+import cn.coppea.rssreader.feature.rss.SearchScreen
 import cn.coppea.rssreader.feature.rss.ServerSettingsScreen
 import cn.coppea.rssreader.feature.rss.SettingsScreen
 import cn.coppea.rssreader.feature.rss.TimelineScreen
@@ -86,6 +87,7 @@ fun RssReaderApp(container: AppContainer) {
                     else -> "阅读"
                 }
                 is AppRoute.ScopedTimeline -> decoded.title
+                is AppRoute.Search -> "搜索文章"
                 is AppRoute.Article -> "正文"
                 is AppRoute.ServerSettings -> "服务器连接"
                 is AppRoute.ReadingSettings -> "阅读与交互"
@@ -182,6 +184,7 @@ fun RssReaderApp(container: AppContainer) {
                                 toast = toast,
                                 listState = feedsListState,
                                 onOpenScopedTimeline = { route -> pushFromHome(route) },
+                                onOpenSearch = { pushFromHome(AppRoute.Search) },
                                 onOpenServerSettings = { pushFromHome(AppRoute.ServerSettings) },
                                 onCreateRuleForFeed = { feedId ->
                                     pushFromHome(AppRoute.RuleEditor(presetFeedId = feedId))
@@ -225,6 +228,16 @@ fun RssReaderApp(container: AppContainer) {
                         },
                         onOpenRules = { nav.push(AppRoute.Rules) },
                         onFeedDeleted = { nav.pop() },
+                    )
+                }
+
+                entry<AppRoute.Search> {
+                    SearchScreen(
+                        store = container.rssStore,
+                        imageLoader = container.imageLoader,
+                        toast = toast,
+                        backTitle = backTitle,
+                        onOpenArticle = { id -> nav.push(AppRoute.Article(id)) },
                     )
                 }
 

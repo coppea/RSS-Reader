@@ -46,7 +46,6 @@ import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiPageMenuHost
-import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiListTextFieldRow
@@ -73,6 +72,7 @@ fun FeedsScreen(
     store: RssStore,
     toast: MochiToastState,
     onOpenScopedTimeline: (AppRoute.ScopedTimeline) -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenServerSettings: () -> Unit,
     onCreateRuleForFeed: (Long) -> Unit = {},
     onCreateRuleForGroup: (String) -> Unit = {},
@@ -83,7 +83,6 @@ fun FeedsScreen(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
-    var feedSearch by rememberSaveable { mutableStateOf("") }
     var editingFeed by remember { mutableStateOf<FeedDto?>(null) }
     var actionFeed by remember { mutableStateOf<FeedDto?>(null) }
     var actionGroup by remember { mutableStateOf<String?>(null) }
@@ -114,25 +113,6 @@ fun FeedsScreen(
 
     val errorFeeds = remember(regularFeeds) {
         regularFeeds.filter { !it.lastError.isNullOrBlank() }
-    }
-
-    val trimmedQuery = feedSearch.trim()
-    val filteredGroupedFeeds = remember(groupedFeeds, trimmedQuery) {
-        if (trimmedQuery.isEmpty()) {
-            groupedFeeds
-        } else {
-            val q = trimmedQuery.lowercase()
-            groupedFeeds.mapNotNull { (group, feeds) ->
-                if (group.lowercase().contains(q)) {
-                    group to feeds
-                } else {
-                    val matched = feeds.filter { f ->
-                        f.title.lowercase().contains(q) || f.url.lowercase().contains(q)
-                    }
-                    if (matched.isNotEmpty()) group to matched else null
-                }
-            }.toMap(sortedMapOf())
-        }
     }
 
     fun openFeedActions(feed: FeedDto) {
@@ -240,17 +220,6 @@ fun FeedsScreen(
                     }
                 }
             },
-            searchBar = if (state.config.isReady) {
-                {
-                    MochiSearchBar(
-                        query = feedSearch,
-                        onQueryChange = { feedSearch = it },
-                        placeholder = "搜索订阅源或分组",
-                    )
-                }
-            } else {
-                null
-            },
             onRefresh = if (state.config.isReady) {
                 {
                     store.pullRefresh()
@@ -290,31 +259,43 @@ fun FeedsScreen(
                 return@MochiLazyCompactTitleScaffold
             }
 
-            if (trimmedQuery.isEmpty()) {
-                mochiListSection(key = "starred-entry") {
-                    row(key = "starred-entry-row") {
-                        MochiListRow(
-                            title = "星标文章",
-                            leadingStyle = MochiListLeadingStyle.Tile,
-                            leading = {
-                                MochiListIconTile(containerColor = amber) {
-                                    MochiLucideIcon("star", size = 16.dp)
-                                }
-                            },
-                            chevron = true,
-                            onClick = {
-                                onOpenScopedTimeline(
-                                    AppRoute.ScopedTimeline(
-                                        filterWire = EntryFilter.STARRED.wire,
-                                        title = "星标文章",
-                                    ),
-                                )
-                            },
-                        )
-                    }
+            mochiListSection(key = "starred-entry") {
+                row(key = "starred-entry-row") {
+                    MochiListRow(
+                        title = "星标文章",
+                        leadingStyle = MochiListLeadingStyle.Tile,
+                        leading = {
+                            MochiListIconTile(containerColor = amber) {
+                                MochiLucideIcon("star", size = 16.dp)
+                            }
+                        },
+                        chevron = true,
+                        onClick = {
+                            onOpenScopedTimeline(
+                                AppRoute.ScopedTimeline(
+                                    filterWire = EntryFilter.STARRED.wire,
+                                    title = "星标文章",
+                                ),
+                            )
+                        },
+                    )
                 }
+                row(key = "search-entry-row") {
+                    MochiListRow(
+                        title = "搜索文章",
+                        leadingStyle = MochiListLeadingStyle.Tile,
+                        leading = {
+                            MochiListIconTile(containerColor = blue) {
+                                MochiLucideIcon("search", size = 16.dp)
+                            }
+                        },
+                        chevron = true,
+                        onClick = onOpenSearch,
+                    )
+                }
+            }
 
-                if (errorFeeds.isNotEmpty()) {
+            if (errorFeeds.isNotEmpty()) {
                     // 顶部只做一行汇总，默认收起；展开后才列出异常源，避免与下方分组里的同一订阅源重复出现。
                     mochiListSection(key = "error-feeds") {
                         row(key = "error-feeds-summary") {
@@ -377,19 +358,14 @@ fun FeedsScreen(
                         }
                     }
                 }
-            }
 
-            if (filteredGroupedFeeds.isEmpty()) {
+            if (groupedFeeds.isEmpty()) {
                 item(key = "empty-feeds") {
                     MochiEmptyState(
-                        title = if (trimmedQuery.isNotEmpty()) "未找到匹配的订阅源" else "暂无订阅源",
-                        message = if (trimmedQuery.isNotEmpty()) {
-                            "换个名称、域名或分组关键词试试。"
-                        } else {
-                            "点击右上角加号添加订阅，或在「设置」的「OPML 订阅迁移」里导入 OPML 文件。"
-                        },
+                        title = "暂无订阅源",
+                        message = "点击右上角加号添加订阅，或在「设置」的「OPML 订阅迁移」里导入 OPML 文件。",
                         icon = { MochiLucideIcon("rss", size = 34.dp, tint = slate) },
-                        action = if (trimmedQuery.isEmpty()) {
+                        action = {
                             {
                                 MochiButton(
                                     onClick = {
@@ -414,20 +390,18 @@ fun FeedsScreen(
                                     Text(if (seedingSample) "正在导入示例源…" else "导入示例订阅源")
                                 }
                             }
-                        } else {
-                            null
                         },
                         modifier = Modifier.padding(top = 36.dp),
                     )
                 }
             } else {
-                filteredGroupedFeeds.forEach { (groupName, feeds) ->
-                    val isExpanded = trimmedQuery.isNotEmpty() || groupName !in collapsedGroups
+                groupedFeeds.forEach { (groupName, feeds) ->
+                    val isExpanded = groupName !in collapsedGroups
                     val groupUnread = feeds.sumOf { it.unreadCount }
 
                     mochiListSection(
                         key = "group-$groupName",
-                        footer = if (groupName == filteredGroupedFeeds.keys.lastOrNull()) {
+                        footer = if (groupName == groupedFeeds.keys.lastOrNull()) {
                             "左滑订阅源可刷新、编辑、删除；长按订阅源或分组、或点分组右侧菜单可查看更多操作。"
                         } else {
                             null
@@ -482,12 +456,10 @@ fun FeedsScreen(
                                         }
                                     },
                                     onClick = {
-                                        if (trimmedQuery.isEmpty()) {
-                                            collapsedGroups = if (groupName in collapsedGroups) {
-                                                collapsedGroups - groupName
-                                            } else {
-                                                collapsedGroups + groupName
-                                            }
+                                        collapsedGroups = if (groupName in collapsedGroups) {
+                                            collapsedGroups - groupName
+                                        } else {
+                                            collapsedGroups + groupName
                                         }
                                     },
                                 )
@@ -495,22 +467,20 @@ fun FeedsScreen(
                         }
 
                         if (isExpanded) {
-                            if (trimmedQuery.isEmpty()) {
-                                row(key = "all-$groupName") {
-                                    MochiListRow(
-                                        title = "查看全部文章",
-                                        chevron = true,
-                                        leadingStyle = MochiListLeadingStyle.Symbol,
-                                        leading = {
-                                            MochiLucideIcon("layers", size = 17.dp)
-                                        },
-                                        onClick = {
-                                            onOpenScopedTimeline(
-                                                AppRoute.ScopedTimeline(group = groupName, title = groupName),
-                                            )
-                                        },
-                                    )
-                                }
+                            row(key = "all-$groupName") {
+                                MochiListRow(
+                                    title = "查看全部文章",
+                                    chevron = true,
+                                    leadingStyle = MochiListLeadingStyle.Symbol,
+                                    leading = {
+                                        MochiLucideIcon("layers", size = 17.dp)
+                                    },
+                                    onClick = {
+                                        onOpenScopedTimeline(
+                                            AppRoute.ScopedTimeline(group = groupName, title = groupName),
+                                        )
+                                    },
+                                )
                             }
 
                             rows(feeds, key = { it.id }) { feed ->

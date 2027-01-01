@@ -460,35 +460,4 @@ class RssStoreTest {
         assertEquals(2, timelineQueries.size)
         assertFalse(timelineQueries.last().contains("group="))
     }
-
-    @Test
-    fun searchQueryIgnoresUnreadFilterAndSelectedGroupThenRestoresOnClear() = runBlocking {
-        seedTwoUnreadInMemoryAndStorage()
-        val timelineQueries = mutableListOf<String>()
-        handler = { ex ->
-            when (ex.requestURI.path) {
-                "/api/timeline" -> {
-                    timelineQueries.add(ex.requestURI.query.orEmpty())
-                    respond(ex, 200, """{"items":[],"nextCursor":null,"hasMore":false,"unreadTotal":2}""")
-                }
-                else -> respond(ex, 404, """{"error":"not found"}""")
-            }
-        }
-
-        store.selectGroup("新闻")
-        store.applySearchQuery("kotlin")
-
-        val searchQuery = timelineQueries.last()
-        assertTrue(searchQuery.contains("q=kotlin"))
-        assertFalse(searchQuery.contains("group="))
-        assertTrue(searchQuery.contains("filter=all"))
-        // 搜索不改写用户原先的筛选选择，取消搜索后能原样恢复
-        assertEquals("新闻", store.state.value.selectedGroup)
-
-        timelineQueries.clear()
-        store.applySearchQuery("")
-        val restored = timelineQueries.single()
-        assertTrue(restored.contains("group=新闻"))
-        assertTrue(restored.contains("filter=unread"))
-    }
 }

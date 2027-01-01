@@ -23,6 +23,10 @@ sealed interface AppRoute {
     data class Article(val entryId: Long) : AppRoute
 
     @Serializable
+    @SerialName("search")
+    data object Search : AppRoute
+
+    @Serializable
     @SerialName("server_settings")
     data object ServerSettings : AppRoute
 
