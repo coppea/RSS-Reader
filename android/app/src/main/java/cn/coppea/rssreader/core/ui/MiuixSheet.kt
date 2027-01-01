@@ -23,6 +23,9 @@ class AppSheetState internal constructor(initialVisible: Boolean = false) {
     var visible by mutableStateOf(initialVisible)
         private set
 
+    /** 与旧 `MochiSheetState` 同名只读属性：调用点用它做 remember 键与条件判断。 */
+    val isVisible: Boolean get() = visible
+
     fun show() {
         visible = true
     }
