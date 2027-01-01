@@ -34,7 +34,9 @@
 | B3 | 反馈与浮层（toast.show 94 + showUndo 3 / MochiDialog 9 / MochiSheet 6 / 加载指示 4 / 页面菜单 3 宿主 + 2 个下拉） | **完成**（997e88b + 8d289da + 34c7d0e，CI run 53190720340 全绿） |
 | B4 | 列表与设置行体系（Section 32 / Row 60 / Button 36 / IconTile 10 / Disclosure 1 / TrailingValue 7 / StatusChip 6，共 152 处调用点） | **完成**（1d40415 + c4f9f63，CI run 53192482565 全绿） |
 | B5 | 壳层（BackButton 11 / BarIconButton 15 / BarButton 5 / IconButton 7 / Button 5 / 顶栏骨架 2＋懒加载骨架 5 / 底栏 Tab / 懒加载分组 DSL 11 处 / 下拉刷新 4 处） | **完成**（cddc50c + 99d05e8，CI run 53194321253 全绿） |
-| B6 | 缺口自建 + 图标（SwipeRow 7 / EmptyState 11 / LoadMore / Lightbox 2 / Segmented 4 / ChipGroup 3 / Capsule+Pill+CompactSurface 24；Lucide 83 → MiuixIcons） | 未开始 |
+| B6a | 图标与主题读取（`MochiLucideIcon` 70 → `AppIcon`；`MochiTheme` → `MiuixTheme`；`Text` 导入换 miuix；`MochiCapsule`/`MochiRoundedRectangle` → `AppCapsuleShape`/`appRoundedShape`；`MochiBadges.kt` → `AppCapsule.kt`；`MochiMotionTokens` → `AppMotion`） | **完成**（db23858，CI run 53196608221 全绿） |
+| B6b | 缺口自建（`AppEmptyState` 5 处 / `LoadMoreState`+`AppLoadMore`+`LoadMoreEffect` / `AppSegmentedControl` 2 处 / `AppChip`+`AppChipGroup` / `AppLightbox` / `AppSuggestionField`） | **完成**（89b6191，CI run 53196608221 全绿） |
+| B6c | 自研滑动操作行（`AppSwipeRow`/`AppSwipeAction`，方案 C；时间线/订阅/规则 3 处 + `TimelineSwipeLogicTest` 13 条） | **完成**（37b63ba + 89c3dd6，CI run 53196608221 全绿） |
 | B7 | 收尾（删 mochi 依赖、14 条 `Mochi*` lint、`wav` noCompress、`AGENTS.md` 第 6 条、`android.yml` job 名） | 未开始 |
 
 调用点计数为 `grep` 实测（`main@e003dd7`，29 个文件、~898 处 Mochi 引用）。
@@ -104,6 +106,28 @@
 - **本批未覆盖 / 留到后续**：
   - `MochiTheme`（32 处颜色/文字读取）、`MochiLucideIcon`（68 处图标）、`MochiCapsule`/`MochiPill`/`MochiCompactSurface`/`MochiRoundedRectangle`、`MochiSwipeRow`/`MochiSwipeAction`、`MochiEmptyState`、`MochiLoadMore*`、`MochiSegmentedControl`、`MochiChip*`、`MochiLightbox`、`MochiSuggestionField`、`MochiMotionTokens`、`mochiPressIndication` → B6（缺口自建 + 图标映射），`MochiIosTheme` 嵌套与 `mochiEnableEdgeToEdge` 留到 B7 收尾。
   - 真机观感未验证：大标题折叠与底栏隐藏是否同步、`PullToRefresh` 指示器在顶栏下的位置、`NavigationBar` 顶部分割线、懒加载分组卡片的分段圆角与缝隙。
+
+### B6 实测结论（2027-01-02，CI run 53196608221）
+
+- **范围**：B6 按依赖拆成 B6a/B6b/B6c 三条提交推进（先图标+主题读取，再缺口组件，最后滑动行）；编译、单测、`lintRelease`、`assembleRelease`（R8）全绿。`main` 里除 B7 项外已无 mochi 引用（`MochiIosTheme` 兜底主题、`mochiEnableEdgeToEdge`、`mochi-nav-typed` 导航）。B6a 首次提交因 `AppMotion.token` 缺默认参数编译失败，B6b 提交内一并修复；B6b 首跑因 `RssModels` 残留一条 `ui.feice.mochi.list.LoadMoreState` 旧 import 失败，B6c 提交内删除。
+- **图标（B6a）**：新增 `core/ui/AppIcon.kt`：`AppIcon(name, modifier, size = 22.dp, tint = LocalContentColor.current, contentDescription)` → miuix `Icon` + `rememberSymbolPainter(MiuixIcons.Symbol.*, weight = SymbolWeights.Regular)`；调用点保留原 Lucide 语义名，映射集中在 `AppIconSymbols`：`x`→Close、`rss`→Messages、`refresh-cw`→Refresh、`ellipsis`→More、`star`→Star、`star-filled`→StarFill、`trash-2`→Delete、`search`→Search、`plus`→Add、`layers`→Layers、`chevron-left/right/up/down`→ChevronBackward/ChevronForward/ExpandLess/ExpandMore、`square`→Stop、`sliders-horizontal`→Tune、`share-2`→Share、`play`→Play、`pencil`→Edit、`info`→Info、`inbox`→NoContent、`globe`→OpenWithOtherApp、`folder`→Folder、`filter`→Filter、`eye-off`/`eye`→Hide/Show、`check-check`→MarkAllAsRead、`mail`/`check`→MarkAsUnread/MarkAsRead、`server`→CloudService、`sparkles`→Ai、`database`→Data、`circle-alert`→Error。**HyperOS 符号没有 RSS 字形，`rss` 暂用 `Messages`**；`SafeLucideIcon` 改为 `AppIconSymbols` 查表回退。
+- **主题与文字（B6a）**：`MochiTheme.colorScheme` → `MiuixTheme.colorScheme`；`cs.onSurfaceVariant`（miuix 无此槽）→ `onSurfaceVariantSummary`；`cs.isDark` → 新增 `AppTones.appIsDark()`；`MochiTheme.textStyles.footnote` → `MiuixTheme.textStyles.footnote1`（13sp→12sp）、`.body` → `.body1`（17sp→15sp），**字号随设置体系收紧一档**；7 个页面的 `Text` 导入由 mochi 换 miuix；`MiuixShell`/`MiuixList` 里给 Mochi `LocalContentColor` 转色的包装删除（新图标/文字直接读 miuix `LocalContentColor`）。
+- **形状 / 动效 / 胶囊件（B6a）**：`MochiCapsule` → `AppCapsuleShape`、`MochiRoundedRectangle(r)` → `appRoundedShape(r)`（`core/ui/AppShapes.kt`，函数上 `@SuppressLint("MochiCircularCorner")` 过渡到 B7 删规则）；`MochiMotionTokens` → `AppMotion`（Present/Pop/Control/Settle/Pulse，同一组弹簧参数 `stiffness = (2π/response)²`）。`core/ui/MochiBadges.kt` 改名 `AppCapsule.kt`：`MochiCompactSurface` → `AppCapsuleSurface`、`MochiPill` → `AppPill`，点击反馈由 `mochiPressIndication` 换 `LocalIndication.current`（miuix 按压指示）。
+- **缺口组件（B6b）**：均放 `core/ui/`、只用 miuix 令牌：
+  - `AppEmptyState`（`AppEmptyState.kt`）：图标区 56dp、左右 32dp、上下 24dp、间距 6dp；标题 `title3` 加粗居中，说明 `body1` 居中。
+  - `LoadMoreState`/`AppLoadMore`/`LoadMoreEffect`（`AppLoadMore.kt`）：四态同旧；保留 300ms 延迟出转圈 + 500ms 最短停留；失败 `liveRegion = Polite`；重试/加载按钮用 miuix `TextButton`；`RssModels.resolveLoadMoreState` 返回类型改 `LoadMoreState`（同步改 `RssModelsAndHtmlTest` 导入与断言）。
+  - `AppSegmentedControl`（`AppSegmentedControl.kt`）：`surfaceContainerHigh` 轨道 + `surfaceContainer` 选中块，各项等宽点按切换；**不做**拖拽选中块 / 果冻变形 / 触感；调用点用 `height = 32.dp / 34.dp` 替代旧 `MochiSegmentedDefaults.behavior(height = …)`。
+  - `AppChip`/`AppChipGroup`（`AppChip.kt`）：未选中 `onSurfaceVariantSummary` 透明底（深 0.18 / 浅 0.10）+ `onSurface` 文字，选中 `primary` 底 + `onPrimary` 文字；组为单行 `horizontalScroll`，**去掉**两端渐隐遮罩与选中自动滚入视野（选中只由点按当前可见胶囊触发）。
+  - `AppLightbox`/`AppLightboxState`/`rememberAppLightboxState`（`AppLightbox.kt`）：全屏黑底 + 右上关闭按钮 + 系统返回 + 底部 `caption` 槽位，内部 `LocalContentColor` 固定白色。**未迁移**旧灯箱的缩略图共享元素放大 / 拖拽下滑关闭 / 双击缩放。
+  - `AppSuggestionField`（`AppSuggestionField.kt`）：miuix 胶囊 `TextField`（`placeholder` 作占位）+ 聚焦且候选非空时下方 `Card` 候选行（`BasicComponent`）；**未迁移**旧组件的键盘上下键 / Esc 高亮选择。
+- **自研滑动行（B6c）**：`core/ui/AppSwipeRow.kt` 实现方案 C：`AppSwipeAction(label, color, onTrigger, contentColor, icon)` 与 `AppSwipeRow(actions, modifier, leadingActions, fullSwipe, fullSwipeFraction, actionWidth, content)`。
+  - `fire()` 同一回调内完成「触感 Confirm → 脉冲 → 启动收回动画 → `onTrigger()`」，旧库 120ms 定格去除；重入用 `busy` 挡住直到收回动画结束。
+  - 手势状态机 / 夹取 / 橡皮筋 / 松手判定逐条移植并抽为顶层纯函数：`swipeArmThreshold`、`disarmThreshold`、`effectiveOpenPx`、`clampSwipeOffset`、`resolveSwipeRelease`、`swipeActionRect`、`rubberBand`、`SwipeGroup`；`TimelineSwipeLogicTest` 13 条 JVM 单测。
+  - 多动作（订阅页刷新/编辑/删除 3 个）平分露出空间；`fullSwipe = true`（时间线）武装时首个动作拉满、其余收成 0；`fullSwipe = false`（订阅/规则）超槽位走橡皮筋不触发。
+  - 动作按钮：胶囊（`AppCapsuleShape`）+ 图标/文字随露出淡入放大，触发时脉冲缩放 1 + 0.03p；**未迁移**旧库的毛玻璃文字切换（`MochiBlurText`）、按压形变 / 辉光、`removesRow` 删除收起行高（本项目三处均未使用）。
+  - 触感：`GestureThresholdActivate`（过阈值）/ `Confirm`（执行）；无障碍自定义操作改用 `CustomAccessibilityAction` 每项一个。
+  - 调用点：`TimelineShared` 两个 builder 返回 `AppSwipeAction`（`onClick` 改名 `onTrigger`）；`FeedsScreen`（2 处 3 动作行）与 `RulesScreen`（1 处删除行）由 `MochiSwipeRow` 换 `AppSwipeRow`，`fullSwipe = false`、动作顺序、点击后弹确认框的行为不变。
+- **已知行为差异 / 真机待验（K90 394×853 @3.25x）**：图标替换后的辨识度（`rss`→Messages、`globe`→OpenWithOtherApp、`sparkles`→Ai 最没把握）；字号收紧（脚注 12sp、正文 15sp）在时间线 / 文章页的可读性；分段控件与筛选胶囊的观感；灯箱翻页 / 关闭；滑动行在时间线（左右两侧、武装拉满）、订阅页（3 动作）、规则页（单删除）的手感与卡片圆角；`AppLoadMore` 的延迟转圈 / 停留；建议输入框展开候选的位置。
 
 ## 4. 文档索引
 

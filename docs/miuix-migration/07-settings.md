@@ -1,6 +1,6 @@
 # 07 设置体系
 
-> 锚定 `main@e003dd7`｜状态：已冻结（2027-01-02 确认）｜迁移状态：B1/B2/B3/B4/B5 全部已迁移（`defaultTextStyles` 挂根；文本行 / 选择行 / Switch；Toast / 确认弹窗 / 加载指示；列表分组 / 行 / 按钮 / 图标块 / 状态标签；顶栏返回与页面骨架；`CompactSettingsTextStyles` 已删）；仅剩 B6 的图标与 `MochiEmptyState` 等缺口
+> 锚定 `main@e003dd7`｜状态：已冻结（2027-01-02 确认）｜迁移状态：B1/B2/B3/B4/B5 全部已迁移（`defaultTextStyles` 挂根；文本行 / 选择行 / Switch；Toast / 确认弹窗 / 加载指示；列表分组 / 行 / 按钮 / 图标块 / 状态标签；顶栏返回与页面骨架；`CompactSettingsTextStyles` 已删）；B6 图标已迁移（`AppIcon`；`AppEmptyState` 本页未用）；仅剩 B7 收尾
 
 设置首页 + 7 个设置子页（服务器连接 / 阅读与交互 / AI 总结与翻译 / 离线缓存与同步 / 文章留存与清理 / OPML 订阅迁移 / 版本与更新），另有规则列表与规则编辑页（见 `06-rules-engine.md`）。「版本与更新」细节见 `09-updater.md`。
 
