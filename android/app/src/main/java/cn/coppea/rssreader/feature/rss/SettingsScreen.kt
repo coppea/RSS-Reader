@@ -129,6 +129,14 @@ fun SettingsScreen(
         RssFormatters.formatBytes(state.localCacheStats.dbSizeBytes)
     }
 
+    val readingValue = remember(state.prefs.defaultFilter) {
+        if (state.prefs.defaultFilter == EntryFilter.ALL) "默认全部" else "默认未读"
+    }
+
+    val opmlValue = remember(state.feeds.size) {
+        if (state.feeds.isEmpty()) "暂无订阅源" else "${state.feeds.size} 个订阅源"
+    }
+
     FeatureSettingsScaffold(title = "设置") {
         MochiListSection(header = "连接") {
             SettingsNavRow(
@@ -203,6 +211,7 @@ fun SettingsScreen(
                 title = "阅读与交互",
                 icon = "sliders-horizontal",
                 tone = blue,
+                value = readingValue,
                 onClick = onOpenReadingSettings,
             )
             if (state.config.isReady) {
@@ -254,6 +263,7 @@ fun SettingsScreen(
                     title = "OPML 订阅迁移",
                     icon = "folder",
                     tone = pink,
+                    value = opmlValue,
                     onClick = onOpenOpmlSettings,
                 )
             }
