@@ -22,9 +22,9 @@ import cn.coppea.rssreader.feature.rss.RetentionSettingsScreen
 import cn.coppea.rssreader.feature.rss.RssUiState
 import cn.coppea.rssreader.feature.rss.RuleEditorScreen
 import cn.coppea.rssreader.feature.rss.RulesScreen
+import cn.coppea.rssreader.feature.rss.ScopedTimelineScreen
 import cn.coppea.rssreader.feature.rss.ServerSettingsScreen
 import cn.coppea.rssreader.feature.rss.SettingsScreen
-import cn.coppea.rssreader.feature.rss.TimelineScope
 import cn.coppea.rssreader.feature.rss.TimelineScreen
 import cn.coppea.rssreader.feature.rss.UpdateSettingsScreen
 import kotlinx.collections.immutable.persistentListOf
@@ -210,14 +210,13 @@ fun RssReaderApp(container: AppContainer) {
                 }
 
                 entry<AppRoute.ScopedTimeline> { route ->
-                    TimelineScreen(
+                    ScopedTimelineScreen(
+                        route = route,
                         store = container.rssStore,
                         imageLoader = container.imageLoader,
                         toast = toast,
-                        onOpenArticle = { id -> nav.push(AppRoute.Article(id)) },
-                        onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
-                        timelineScope = TimelineScope.Scoped(route),
                         backTitle = backTitle,
+                        onOpenArticle = { id -> nav.push(AppRoute.Article(id)) },
                         onCreateRuleForFeed = { feedId ->
                             nav.push(AppRoute.RuleEditor(presetFeedId = feedId))
                         },
