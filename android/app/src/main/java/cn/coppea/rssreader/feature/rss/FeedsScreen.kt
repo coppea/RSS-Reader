@@ -357,7 +357,7 @@ fun FeedsScreen(
                                         MochiListRow(
                                             title = feedTitle,
                                             subtitle = feed.lastError.orEmpty(),
-                                            status = {
+                                            trailing = {
                                                 MochiListStatusChip(
                                                     text = "异常",
                                                     containerColor = softTint(red),
@@ -531,21 +531,34 @@ fun FeedsScreen(
                                             openFeedActions(feed)
                                         },
                                     ) {
+                                        // 双行行（带 subtitle）的右侧内容统一走 trailing 才能相对整行垂直居中；
+                                        // value / status 槽位会贴标题基线或副标题行。
+                                        val hasError = !feed.lastError.isNullOrBlank()
+                                        val trailingContent: (@Composable () -> Unit)? = if (hasError || feed.unreadCount > 0) {
+                                            {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    if (hasError) {
+                                                        MochiListStatusChip(
+                                                            text = "异常",
+                                                            containerColor = softTint(red),
+                                                            contentColor = red,
+                                                        )
+                                                    }
+                                                    if (feed.unreadCount > 0) {
+                                                        MochiListTrailingValue("${feed.unreadCount} 未读")
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            null
+                                        }
                                         MochiListRow(
                                             title = feedTitle,
                                             subtitle = subtitleText,
-                                            value = if (feed.unreadCount > 0) "${feed.unreadCount} 未读" else null,
-                                            status = if (!feed.lastError.isNullOrBlank()) {
-                                                {
-                                                    MochiListStatusChip(
-                                                        text = "异常",
-                                                        containerColor = softTint(red),
-                                                        contentColor = red,
-                                                    )
-                                                }
-                                            } else {
-                                                null
-                                            },
+                                            trailing = trailingContent,
                                             chevron = true,
                                             onClick = {
                                                 onOpenScopedTimeline(

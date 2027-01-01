@@ -3,6 +3,7 @@ package cn.coppea.rssreader.feature.rss
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -201,30 +203,34 @@ fun RulesScreen(
                     MochiListRow(
                         title = rule.name,
                         subtitle = condSummary,
-                        status = {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                MochiPill(text = scopeLabel, tint = blue, maxWidth = 100.dp)
-                                actionTags.take(2).forEach { tag ->
-                                    MochiPill(text = tag, tint = purple)
-                                }
-                            }
-                        },
                         trailing = {
-                            MochiSwitch(
-                                checked = rule.enabled,
-                                onCheckedChange = { checked ->
-                                    scope.launch {
-                                        store.toggleRuleEnabled(rule.id, checked)
-                                            .onSuccess {
-                                                toast.show(if (checked) "已启用并回放" else "已停用并回放")
-                                            }
-                                            .onFailure { toast.show("更新失败", subtitle = it.message) }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FlowRow(
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    MochiPill(text = scopeLabel, tint = blue, maxWidth = 100.dp)
+                                    actionTags.take(2).forEach { tag ->
+                                        MochiPill(text = tag, tint = purple)
                                     }
-                                },
-                            )
+                                }
+                                MochiSwitch(
+                                    checked = rule.enabled,
+                                    onCheckedChange = { checked ->
+                                        scope.launch {
+                                            store.toggleRuleEnabled(rule.id, checked)
+                                                .onSuccess {
+                                                    toast.show(if (checked) "已启用并回放" else "已停用并回放")
+                                                }
+                                                .onFailure { toast.show("更新失败", subtitle = it.message) }
+                                        }
+                                    },
+                                )
+                            }
                         },
                         onClick = { onEditRule(rule.id) },
                     )
