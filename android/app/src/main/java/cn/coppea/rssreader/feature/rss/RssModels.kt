@@ -630,7 +630,7 @@ fun groupFilterChips(feeds: List<FeedDto>): List<GroupFilterChip> {
     if (names.size < 2) return emptyList()
     val unreadByGroup = feeds.groupBy(::feedGroupKey).mapValues { (_, list) -> list.sumOf { it.unreadCount } }
     return buildList {
-        add(GroupFilterChip(group = null, title = "全部", unreadCount = unreadByGroup.values.sum()))
+        add(GroupFilterChip(group = null, title = "全部分组", unreadCount = unreadByGroup.values.sum()))
         for (name in names) {
             add(GroupFilterChip(group = name, title = name, unreadCount = unreadByGroup[name] ?: 0))
         }

@@ -504,12 +504,13 @@ class RssStore(
         if (lastPage == null) {
             val err = lastError ?: IllegalStateException("同步失败")
             if (isOfflineError(err)) {
+                val offlineState = _state.value
                 val cached = withContext(ioDispatcher) {
                     storage.queryTimeline(
-                        filter = _state.value.filter,
-                        group = _state.value.selectedGroup,
-                        label = _state.value.selectedLabel,
-                        query = _state.value.searchQuery,
+                        filter = offlineState.effectiveTimelineFilter(),
+                        group = offlineState.effectiveTimelineGroup(),
+                        label = offlineState.effectiveTimelineLabel(),
+                        query = offlineState.searchQuery,
                         limit = 30,
                         offset = 0,
                     )
@@ -609,9 +610,9 @@ class RssStore(
         val res = api.getTimeline(
             base = cfg.normalizedBase,
             token = cfg.apiToken,
-            filter = st.filter,
-            group = st.selectedGroup,
-            label = st.selectedLabel,
+            filter = st.effectiveTimelineFilter(),
+            group = st.effectiveTimelineGroup(),
+            label = st.effectiveTimelineLabel(),
             query = st.searchQuery,
             cursor = null,
             limit = 30,
@@ -635,9 +636,9 @@ class RssStore(
             if (!isOfflineError(err)) throw err
             val cached = withContext(ioDispatcher) {
                 storage.queryTimeline(
-                    filter = st.filter,
-                    group = st.selectedGroup,
-                    label = st.selectedLabel,
+                    filter = st.effectiveTimelineFilter(),
+                    group = st.effectiveTimelineGroup(),
+                    label = st.effectiveTimelineLabel(),
                     query = st.searchQuery,
                     limit = 30,
                     offset = 0,
@@ -671,9 +672,9 @@ class RssStore(
             val cached = withContext(ioDispatcher) {
                 runCatching {
                     storage.queryTimeline(
-                        filter = st.filter,
-                        group = st.selectedGroup,
-                        label = st.selectedLabel,
+                        filter = st.effectiveTimelineFilter(),
+                        group = st.effectiveTimelineGroup(),
+                        label = st.effectiveTimelineLabel(),
                         query = st.searchQuery,
                         limit = 30,
                         offset = offset,
@@ -702,9 +703,9 @@ class RssStore(
         api.getTimeline(
             base = cfg.normalizedBase,
             token = cfg.apiToken,
-            filter = st.filter,
-            group = st.selectedGroup,
-            label = st.selectedLabel,
+            filter = st.effectiveTimelineFilter(),
+            group = st.effectiveTimelineGroup(),
+            label = st.effectiveTimelineLabel(),
             query = st.searchQuery,
             cursor = st.nextCursor,
             limit = 30,
@@ -1658,3 +1659,13 @@ class RssStore(
         const val MAX_ENTRY_CACHE = 24
     }
 }
+
+// 搜索态（searchQuery 非空）下忽略未读/分组/标签筛选，直接搜全部文章；清空搜索后按原筛选恢复
+private fun RssUiState.effectiveTimelineFilter(): EntryFilter =
+    if (searchQuery.isNotBlank()) EntryFilter.ALL else filter
+
+private fun RssUiState.effectiveTimelineGroup(): String? =
+    if (searchQuery.isNotBlank()) null else selectedGroup
+
+private fun RssUiState.effectiveTimelineLabel(): String? =
+    if (searchQuery.isNotBlank()) null else selectedLabel

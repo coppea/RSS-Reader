@@ -53,10 +53,10 @@ class FeedGroupingTest {
             feed(4, "源4", "博客").copy(unreadCount = 9),
         )
         val chips = groupFilterChips(feeds)
-        assertEquals(listOf("全部", "博客", "新闻", "默认"), chips.map { it.title })
+        assertEquals(listOf("全部分组", "博客", "新闻", "默认"), chips.map { it.title })
         assertEquals(listOf(null, "博客", "新闻", "默认"), chips.map { it.group })
         assertEquals(listOf(128, 9, 23, 96), chips.map { it.unreadCount })
-        // 「全部」恒等于各分组之和（阅读页用这个保证胶囊数字对得上账）
+        // 「全部分组」恒等于各分组之和（阅读页用这个保证胶囊数字对得上账）
         assertEquals(chips.first().unreadCount, chips.drop(1).sumOf { it.unreadCount })
     }
 
@@ -67,7 +67,7 @@ class FeedGroupingTest {
         assertTrue(groupFilterChips(listOf(feed(1, "a", "博客"))).isEmpty())
 
         val twoGroups = groupFilterChips(listOf(feed(1, "a", ""), feed(2, "b", "博客").copy(unreadCount = 4)))
-        assertEquals(listOf("全部", "博客", "默认"), twoGroups.map { it.title })
+        assertEquals(listOf("全部分组", "博客", "默认"), twoGroups.map { it.title })
         assertEquals(listOf(4, 4, 0), twoGroups.map { it.unreadCount })
     }
 }
