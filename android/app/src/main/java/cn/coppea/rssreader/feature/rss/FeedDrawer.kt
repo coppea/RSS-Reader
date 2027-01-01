@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -49,6 +47,8 @@ import cn.coppea.rssreader.core.ui.MochiCompactSurface
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
+import ui.feice.mochi.shape.MochiCapsule
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
 
 // 抽屉体量与 Inoreader 对齐：宽约屏宽 78%，导航行 46dp，订阅源头像 26dp，名称 14sp，分组标题 12sp。
@@ -278,7 +278,7 @@ private fun DrawerFeedRow(
             Box(
                 modifier = Modifier
                     .size(DrawerAvatarSize)
-                    .clip(CircleShape)
+                    .clip(MochiCapsule)
                     .background(tone),
                 contentAlignment = Alignment.Center,
             ) {
@@ -319,7 +319,7 @@ private fun DrawerGroupRow(
     ) {
         MochiCompactSurface(
             onClick = onClick,
-            shape = RoundedCornerShape(8.dp),
+            shape = MochiRoundedRectangle(8.dp),
             color = if (selected) softTint(blue) else Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
@@ -395,7 +395,7 @@ private fun DrawerRowFrame(
     val content: @Composable () -> Unit = {
         MochiCompactSurface(
             onClick = onClick,
-            shape = RoundedCornerShape(10.dp),
+            shape = MochiRoundedRectangle(10.dp),
             color = if (selected) softTint(blue) else Color.Transparent,
             contentColor = if (selected) blue else cs.onSurface,
             modifier = rowModifier,
