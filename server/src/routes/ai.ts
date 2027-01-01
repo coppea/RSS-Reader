@@ -48,7 +48,8 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
   });
 
   app.post('/api/ai/test', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { channel?: 'summary' | 'translate' };
+    const parsed = (await c.req.json().catch(() => null)) as { channel?: 'summary' | 'translate' } | null;
+    const body = parsed && typeof parsed === 'object' ? parsed : {};
     const channel = body.channel === 'translate' ? 'translate' : 'summary';
     return c.json(await testAiChannel(db, config, channel));
   });
@@ -68,11 +69,12 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
     const id = Number(c.req.param('id'));
     if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
 
-    const body = (await c.req.json().catch(() => ({}))) as {
+    const parsed = (await c.req.json().catch(() => null)) as {
       sourceMode?: 'feed' | 'extracted';
-      lang?: string;
+      lang?: unknown;
       force?: boolean;
-    };
+    } | null;
+    const body = parsed && typeof parsed === 'object' ? parsed : {};
     const sourceMode: 'feed' | 'extracted' = body.sourceMode === 'extracted' ? 'extracted' : 'feed';
     const force = Boolean(body.force);
 
@@ -89,7 +91,10 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
     if (!row) return c.json({ error: 'Entry not found' }, 404);
 
     const settings = loadEffectiveAiSettings(db, config);
-    const lang = (body.lang || settings.targetLang || 'zh-CN').trim();
+    const lang =
+      typeof body.lang === 'string' && body.lang.trim()
+        ? body.lang.trim()
+        : (settings.targetLang || 'zh-CN');
     const title = String(row.title || '');
     const sourceText =
       sourceMode === 'extracted' && row.extracted_html
@@ -193,7 +198,7 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
 
     const body = (await c.req.json().catch(() => null)) as {
       sourceMode?: 'feed' | 'extracted';
-      lang?: string;
+      lang?: unknown;
       force?: boolean;
       title?: string;
       blocks?: Array<{ id: string; text: string }>;
@@ -209,7 +214,10 @@ export function registerAiRoutes(app: Hono, db: RssDatabase, config: AppConfig):
     const sourceMode: 'feed' | 'extracted' = body.sourceMode === 'extracted' ? 'extracted' : 'feed';
     const force = Boolean(body.force);
     const settings = loadEffectiveAiSettings(db, config);
-    const lang = (body.lang || settings.targetLang || 'zh-CN').trim();
+    const lang =
+      typeof body.lang === 'string' && body.lang.trim()
+        ? body.lang.trim()
+        : (settings.targetLang || 'zh-CN');
     const rawTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 500) : '';
     const blocks = body.blocks
       .filter((b) => b && typeof b.id === 'string' && typeof b.text === 'string' && b.text.trim().length > 0)

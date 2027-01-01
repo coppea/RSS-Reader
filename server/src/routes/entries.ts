@@ -27,7 +27,8 @@ export function registerEntryRoutes(app: Hono, db: RssDatabase, config: AppConfi
     const filter = (c.req.query('filter') || 'all') as EntryFilter;
     const q = (c.req.query('q') || '').trim();
     const cursor = parseCursor(c.req.query('cursor'));
-    const limit = Math.max(1, Math.min(100, Number(c.req.query('limit') || 30)));
+    const rawLimit = Number(c.req.query('limit') || 30);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.trunc(rawLimit))) : 30;
 
     const where: string[] = [filter === 'hidden' ? "e.rule_state = 'hidden'" : "e.rule_state != 'hidden'"];
     const params: (string | number)[] = [];
@@ -206,15 +207,22 @@ export function registerEntryRoutes(app: Hono, db: RssDatabase, config: AppConfi
   });
 
   app.post('/api/entries/mark-all-read', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { feedId?: number; group?: string };
+    const raw = (await c.req.json().catch(() => null)) as { feedId?: unknown; group?: unknown } | null;
+    const body = raw && typeof raw === 'object' ? raw : {};
     const now = Date.now();
     let res;
-    if (body.feedId && Number.isFinite(Number(body.feedId))) {
+    if (body.feedId !== undefined && body.feedId !== null) {
+      const feedId = Number(body.feedId);
+      if (!Number.isFinite(feedId) || feedId <= 0) {
+        return c.json({ error: '无效的订阅源 ID' }, 400);
+      }
       res = db.prepare('UPDATE entries SET read = 1, updated_at = ? WHERE feed_id = ? AND read = 0').run(
         now,
-        Number(body.feedId)
+        feedId
       );
-    } else if (body.group && body.group.trim()) {
+    } else if (body.group !== undefined && body.group !== null && typeof body.group !== 'string') {
+      return c.json({ error: '无效的分组名称' }, 400);
+    } else if (typeof body.group === 'string' && body.group.trim()) {
       res = db.prepare(`
         UPDATE entries SET read = 1, updated_at = ?
         WHERE read = 0 AND feed_id IN (SELECT id FROM feeds WHERE group_name = ?)
@@ -226,8 +234,8 @@ export function registerEntryRoutes(app: Hono, db: RssDatabase, config: AppConfi
   });
 
   app.post('/api/img-hosts/report', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { host?: string } | null;
-    const host = body?.host?.trim().toLowerCase();
+    const body = (await c.req.json().catch(() => null)) as { host?: unknown } | null;
+    const host = typeof body?.host === 'string' ? body.host.trim().toLowerCase() : '';
     if (!host) return c.json({ error: 'Missing host' }, 400);
     reportHostNeedsProxy(db, host);
     return c.json({ ok: true, host });

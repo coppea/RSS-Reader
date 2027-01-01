@@ -102,7 +102,6 @@ describe('pure rule engine', () => {
       validateRuleDefinition(
         'global',
         { mode: 'all', conditions: [{ field: 'title', op: 'regex', value: '(a+)+$' }] },
-        {}
       ).ok
     ).toBe(false);
 
@@ -110,7 +109,6 @@ describe('pure rule engine', () => {
       validateRuleDefinition(
         'global',
         { mode: 'all', conditions: [{ field: 'title', op: 'regex', value: '[unclosed' }] },
-        {}
       ).ok
     ).toBe(false);
 
@@ -118,7 +116,6 @@ describe('pure rule engine', () => {
       validateRuleDefinition(
         'global',
         { mode: 'all', conditions: [{ field: 'title', op: 'regex', value: '第\\s*\\d+\\s*期' }] },
-        {}
       ).ok
     ).toBe(true);
   });

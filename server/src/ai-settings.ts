@@ -132,7 +132,7 @@ export function saveAiSettings(
   }
   if (patch.clearSummaryApiKey) {
     next.summaryApiKey = '';
-  } else if (patch.summaryApiKey !== undefined && patch.summaryApiKey.trim()) {
+  } else if (typeof patch.summaryApiKey === 'string' && patch.summaryApiKey.trim()) {
     next.summaryApiKey = patch.summaryApiKey.trim();
   }
 
@@ -147,11 +147,11 @@ export function saveAiSettings(
   }
   if (patch.clearTranslateApiKey) {
     next.translateApiKey = '';
-  } else if (patch.translateApiKey !== undefined && patch.translateApiKey.trim()) {
+  } else if (typeof patch.translateApiKey === 'string' && patch.translateApiKey.trim()) {
     next.translateApiKey = patch.translateApiKey.trim();
   }
 
-  if (patch.targetLang !== undefined && patch.targetLang.trim()) {
+  if (typeof patch.targetLang === 'string' && patch.targetLang.trim()) {
     next.targetLang = patch.targetLang.trim();
   }
   if (patch.defaultTranslateDisplay !== undefined) {

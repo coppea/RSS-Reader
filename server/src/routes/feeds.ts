@@ -19,12 +19,12 @@ export function registerFeedRoutes(
 
   app.post('/api/feeds', async (c) => {
     const body = (await c.req.json().catch(() => null)) as CreateFeedInput | null;
-    const url = body?.url?.trim();
+    const url = typeof body?.url === 'string' ? body.url.trim() : '';
     if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
       return c.json({ error: '请输入有效的 http/https 订阅源地址' }, 400);
     }
 
-    let fallbackTitle = body?.title?.trim() || '';
+    let fallbackTitle = typeof body?.title === 'string' ? body.title.trim() : '';
     if (!fallbackTitle) {
       try {
         fallbackTitle = new URL(url).hostname;
@@ -33,6 +33,9 @@ export function registerFeedRoutes(
       }
     }
 
+    const rawPollInterval = Number(body?.poll_interval_sec ?? 1800);
+    const pollInterval = Number.isFinite(rawPollInterval) ? Math.max(300, Math.trunc(rawPollInterval)) : 1800;
+    const groupName = typeof body?.group_name === 'string' ? body.group_name.trim() || '默认' : '默认';
     const now = Date.now();
     try {
       const res = db.prepare(`
@@ -41,8 +44,8 @@ export function registerFeedRoutes(
       `).run(
         url,
         fallbackTitle,
-        body?.group_name?.trim() || '默认',
-        Math.max(300, Number(body?.poll_interval_sec ?? 1800)),
+        groupName,
+        Math.trunc(pollInterval),
         body?.fetch_fulltext_on_ingest ? 1 : 0,
         body?.use_proxy ? 1 : 0,
         now
@@ -71,19 +74,39 @@ export function registerFeedRoutes(
       | undefined;
     if (!existing) return c.json({ error: 'Feed not found' }, 404);
 
-    if (body.title !== undefined) {
-      const trimmedTitle = body.title.trim();
-      if (!trimmedTitle) return c.json({ error: '订阅名称不能为空' }, 400);
-      db.prepare('UPDATE feeds SET title = ? WHERE id = ?').run(trimmedTitle, id);
+    const nextTitle = body.title !== undefined
+      ? (typeof body.title === 'string' ? body.title.trim() : '')
+      : null;
+    if (nextTitle !== null && !nextTitle) {
+      return c.json({ error: '订阅名称不能为空' }, 400);
     }
+    let nextGroupName: string | null = null;
     if (body.group_name !== undefined) {
-      db.prepare('UPDATE feeds SET group_name = ? WHERE id = ?').run(body.group_name.trim() || '默认', id);
+      if (typeof body.group_name !== 'string') {
+        return c.json({ error: '分组名称无效' }, 400);
+      }
+      nextGroupName = body.group_name.trim() || '默认';
+    }
+    let nextPollInterval: number | null = null;
+    if (body.poll_interval_sec !== undefined) {
+      const rawPollInterval = Number(body.poll_interval_sec);
+      if (!Number.isFinite(rawPollInterval)) {
+        return c.json({ error: '轮询间隔无效' }, 400);
+      }
+      nextPollInterval = Math.max(300, Math.trunc(rawPollInterval));
+    }
+
+    if (nextTitle !== null) {
+      db.prepare('UPDATE feeds SET title = ? WHERE id = ?').run(nextTitle, id);
+    }
+    if (nextGroupName !== null) {
+      db.prepare('UPDATE feeds SET group_name = ? WHERE id = ?').run(nextGroupName, id);
     }
     if (body.enabled !== undefined) {
       db.prepare('UPDATE feeds SET enabled = ? WHERE id = ?').run(body.enabled ? 1 : 0, id);
     }
-    if (body.poll_interval_sec !== undefined) {
-      db.prepare('UPDATE feeds SET poll_interval_sec = ? WHERE id = ?').run(Math.max(300, Number(body.poll_interval_sec)), id);
+    if (nextPollInterval !== null) {
+      db.prepare('UPDATE feeds SET poll_interval_sec = ? WHERE id = ?').run(nextPollInterval, id);
     }
     if (body.fetch_fulltext_on_ingest !== undefined) {
       db.prepare('UPDATE feeds SET fetch_fulltext_on_ingest = ? WHERE id = ?').run(body.fetch_fulltext_on_ingest ? 1 : 0, id);
@@ -127,8 +150,8 @@ export function registerFeedRoutes(
   });
 
   app.post('/api/feeds/import-opml', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { xml?: string } | null;
-    const xml = body?.xml || '';
+    const body = (await c.req.json().catch(() => null)) as { xml?: unknown } | null;
+    const xml = typeof body?.xml === 'string' ? body.xml : '';
     if (!xml.trim()) return c.json({ error: 'OPML 内容为空' }, 400);
 
     let parsed;
@@ -193,7 +216,8 @@ export function registerFeedRoutes(
   });
 
   app.post('/api/maintenance/purge', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { retentionDays?: number };
+    const raw = (await c.req.json().catch(() => null)) as { retentionDays?: number } | null;
+    const body = raw && typeof raw === 'object' ? raw : {};
     return c.json(purgeExpiredEntries(db, body.retentionDays));
   });
 }

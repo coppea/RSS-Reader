@@ -64,8 +64,7 @@ export function isUnsafeRegex(pattern: string): string | null {
 
 export function validateRuleDefinition(
   scope: RuleScope,
-  match: RuleMatch,
-  _actions: RuleActions
+  match: RuleMatch
 ): { ok: true } | { ok: false; error: string } {
   if (!VALID_SCOPES.has(scope)) {
     return { ok: false, error: `无效的作用域：${scope}` };
@@ -74,6 +73,9 @@ export function validateRuleDefinition(
     return { ok: false, error: '无效的条件结构' };
   }
   for (const cond of match.conditions) {
+    if (!cond || typeof cond !== 'object') {
+      return { ok: false, error: '无效的条件结构' };
+    }
     if (!VALID_FIELDS.has(cond.field)) {
       return { ok: false, error: `无效的匹配字段：${cond.field}` };
     }
