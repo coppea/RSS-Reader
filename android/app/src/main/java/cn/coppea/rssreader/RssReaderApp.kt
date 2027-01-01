@@ -71,7 +71,8 @@ fun RssReaderApp(container: AppContainer) {
                 .map(::homeTabChromeFor)
                 .distinctUntilChanged()
         }
-        val chrome by chromeFlow.collectAsState(initial = homeTabChromeFor(container.rssStore.state.value))
+        // StateFlow 订阅后会立即发出当前值，初值用空壳即可，避免在组合期直接读 .value
+        val chrome by chromeFlow.collectAsState(initial = HomeTabChrome())
         val appScope = rememberCoroutineScope()
         val timelineListState = rememberLazyListState()
         val feedsListState = rememberLazyListState()
