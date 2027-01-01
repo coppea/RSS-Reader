@@ -1,7 +1,11 @@
 package cn.coppea.rssreader.feature.rss
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -66,6 +70,8 @@ fun TimelineScreen(
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    // 分组胶囊：与搜索框同处标题区（搜索框下 10dp），不再作为独立列表项，避免上下各吃一段 28dp 的区块间距
+    val groupChips = remember(state.feeds) { groupFilterChips(state.feeds) }
 
     var searchInput by rememberSaveable { mutableStateOf(state.searchQuery) }
     var expandedCollapsedIds by remember(state.filter) { mutableStateOf(setOf<Long>()) }
@@ -152,11 +158,27 @@ fun TimelineScreen(
         },
         searchBar = if (state.config.isReady) {
             {
-                MochiSearchBar(
-                    query = searchInput,
-                    onQueryChange = { searchInput = it },
-                    placeholder = "搜索标题或正文",
-                )
+                Column {
+                    MochiSearchBar(
+                        query = searchInput,
+                        onQueryChange = { searchInput = it },
+                        placeholder = "搜索标题或正文",
+                    )
+                    if (groupChips.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        GroupFilterChipRow(
+                            chips = groupChips,
+                            selectedGroup = state.selectedGroup,
+                            onSelect = { group ->
+                                scope.launch {
+                                    store.selectGroup(group)
+                                    listState.scrollToItem(0)
+                                }
+                            },
+                            onMarkGroupRead = markGroupRead,
+                        )
+                    }
+                }
             }
         } else {
             null
@@ -195,23 +217,6 @@ fun TimelineScreen(
                     }
                 }
                 return@MochiLazyCompactTitleScaffold
-            }
-
-            val groupChips = groupFilterChips(state.feeds)
-            if (groupChips.isNotEmpty()) {
-                item(key = "group-chips") {
-                    GroupFilterChipRow(
-                        chips = groupChips,
-                        selectedGroup = state.selectedGroup,
-                        onSelect = { group ->
-                            scope.launch {
-                                store.selectGroup(group)
-                                listState.scrollToItem(0)
-                            }
-                        },
-                        onMarkGroupRead = markGroupRead,
-                    )
-                }
             }
 
             if (state.isOffline || state.pendingSyncCount > 0) {
@@ -371,7 +376,11 @@ private fun GroupFilterChipRow(
     onMarkGroupRead: (String?) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    MochiChipGroup(modifier = Modifier.fillMaxWidth()) {
+    // 标题区本身已带 16dp 页边距：contentPadding 归零，胶囊左缘才和搜索框、下方卡片对齐
+    MochiChipGroup(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(0.dp),
+    ) {
         chips.forEach { chip ->
             val chipKey = chip.group ?: "all"
             key(chipKey) {
