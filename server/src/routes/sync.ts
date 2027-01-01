@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import type { AppConfig } from '../config.js';
-import { syncEntryMediaMeta, type RssDatabase } from '../db.js';
+import { syncEntriesMediaMeta, type RssDatabase } from '../db.js';
 import type { BatchEntryContentsInput, SyncResponse } from '../types.js';
 import {
   getUnreadTotal,
@@ -46,15 +46,7 @@ export function registerSyncRoutes(app: Hono, db: RssDatabase, config: AppConfig
 
     const hasMore = rows.length > limitRaw;
     const sliced = hasMore ? rows.slice(0, limitRaw) : rows;
-    for (const r of sliced) {
-      if (Number(r.media_meta_synced) !== 1) {
-        const synced = syncEntryMediaMeta(db, Number(r.id));
-        r.has_video = synced.has_video;
-        r.thumbnail_raw_url = synced.thumbnail_raw_url;
-        r.extraction_status = synced.extraction_status;
-        r.media_meta_synced = 1;
-      }
-    }
+    syncEntriesMediaMeta(db, sliced);
 
     const entries = sliced.map((r) => mapEntrySummary(r, db, config.hmacSecret).summary);
     const last = entries[entries.length - 1];

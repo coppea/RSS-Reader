@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { invalidateImgPolicyCache } from '../src/img-proxy.js';
 import { loadConfig } from '../src/config.js';
-import { initSchema, openDatabase, syncEntryMediaMeta } from '../src/db.js';
+import { initSchema, openDatabase, syncEntriesMediaMeta, syncEntryMediaMeta } from '../src/db.js';
 import { computeEntryMediaMeta, detectHasVideo, extractFirstThumbnailUrl } from '../src/media-meta.js';
 import { FeedScheduler } from '../src/scheduler.js';
 
@@ -220,5 +220,111 @@ describe('precomputed entry media metadata', () => {
     };
     expect(body2.items[0].thumbnail_url).toContain('/img?');
     expect(body2.items[0].thumbnail_proxy_url).toBeNull();
+  });
+
+  it('batch-syncs unsynced rows from contents in one pass and handles rows without contents', () => {
+    const db = openDatabase(':memory:');
+    const now = Date.now();
+    const feedId = Number(
+      db.prepare("INSERT INTO feeds (url, site_url, title, created_at) VALUES ('https://b.example/rss', 'https://b.example/', '批量源', ?)").run(now)
+        .lastInsertRowid
+    );
+    const e1 = Number(
+      db.prepare("INSERT INTO entries (feed_id, guid, url, title, published_at, fetched_at, updated_at, content_hash) VALUES (?, 'b1', 'https://b.example/1', '图文', ?, ?, ?, 'hb1')")
+        .run(feedId, now, now, now).lastInsertRowid
+    );
+    const e2 = Number(
+      db.prepare("INSERT INTO entries (feed_id, guid, url, title, published_at, fetched_at, updated_at, content_hash) VALUES (?, 'b2', 'https://b.example/2', '无正文', ?, ?, ?, 'hb2')")
+        .run(feedId, now - 1, now, now).lastInsertRowid
+    );
+    db.prepare(
+      "INSERT INTO contents (entry_id, feed_html, extracted_html, plain_text, extraction_status, updated_at) VALUES (?, '<p>x</p>', '<img src=\"https://cdn.example/b.jpg\"><a href=\"https://youtu.be/bv1\">v</a>', 'text', 'ok', ?)"
+    ).run(e1, now);
+
+    const rows = db
+      .prepare('SELECT id, media_meta_synced FROM entries WHERE id IN (?, ?) ORDER BY id')
+      .all(e1, e2) as Array<Record<string, unknown>>;
+    syncEntriesMediaMeta(db, rows);
+
+    expect(rows[0]).toMatchObject({
+      has_video: 1,
+      thumbnail_raw_url: 'https://cdn.example/b.jpg',
+      extraction_status: 'ok',
+      media_meta_synced: 1
+    });
+    expect(rows[1]).toMatchObject({
+      has_video: 0,
+      thumbnail_raw_url: null,
+      extraction_status: 'none',
+      media_meta_synced: 1
+    });
+    const stored = db
+      .prepare('SELECT has_video, thumbnail_raw_url, extraction_status, media_meta_synced FROM entries WHERE id = ?')
+      .get(e1) as Record<string, unknown>;
+    expect(stored).toEqual({
+      has_video: 1,
+      thumbnail_raw_url: 'https://cdn.example/b.jpg',
+      extraction_status: 'ok',
+      media_meta_synced: 1
+    });
+
+    // Second call is a no-op (already synced) and must not throw
+    const again = db.prepare('SELECT id, media_meta_synced FROM entries WHERE id = ?').all(e1) as Array<Record<string, unknown>>;
+    expect(() => syncEntriesMediaMeta(db, again)).not.toThrow();
+  });
+
+  it('recovers media metadata on timeline and sync fallbacks for unsynced rows', async () => {
+    const config = loadConfig({
+      dbPath: ':memory:',
+      appToken: 'tok2',
+      hmacSecret: 'hmac-secret'
+    });
+    const db = openDatabase(':memory:');
+    const app = createApp(db, config, new FeedScheduler(db, config));
+    const now = Date.now();
+    const headers = { Authorization: 'Bearer tok2' };
+
+    const feedId = Number(
+      db.prepare("INSERT INTO feeds (url, site_url, title, created_at) VALUES ('https://f.example/rss', 'https://f.example/', '回退源', ?)").run(now)
+        .lastInsertRowid
+    );
+    const insertUnsynced = (guid: string, ts: number, html: string) => {
+      const id = Number(
+        db.prepare("INSERT INTO entries (feed_id, guid, url, title, published_at, fetched_at, updated_at, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(feedId, guid, `https://f.example/${guid}`, guid, ts, ts, ts, `hash-${guid}`).lastInsertRowid
+      );
+      db.prepare(
+        "INSERT INTO contents (entry_id, feed_html, extracted_html, plain_text, extraction_status, updated_at) VALUES (?, ?, NULL, '', 'ok', ?)"
+      ).run(id, html, ts);
+      return id;
+    };
+
+    const timelineId = insertUnsynced('tl', now, '<video src="https://cdn.example/v.mp4"></video><img src="https://cdn.example/t.jpg">');
+    const timelineRes = await app.request('/api/timeline', { headers });
+    expect(timelineRes.status).toBe(200);
+    const timelineBody = (await timelineRes.json()) as {
+      items: Array<{ id: number; has_video: boolean; thumbnail_url: string | null; extraction_status: string }>;
+    };
+    const item = timelineBody.items.find((it) => it.id === timelineId);
+    expect(item).toMatchObject({
+      has_video: true,
+      thumbnail_url: 'https://cdn.example/t.jpg',
+      extraction_status: 'ok'
+    });
+    const row = db.prepare('SELECT media_meta_synced FROM entries WHERE id = ?').get(timelineId) as { media_meta_synced: number };
+    expect(row.media_meta_synced).toBe(1);
+
+    // Sync fallback: another unsynced row is recovered too
+    const syncId = insertUnsynced('sy', now + 10, '<a href="https://www.bilibili.com/video/BV1xy">bv</a><img src="https://cdn.example/s.jpg">');
+    const syncRes = await app.request('/api/sync?since_ts=0&since_id=0', { headers });
+    expect(syncRes.status).toBe(200);
+    const syncBody = (await syncRes.json()) as {
+      entries: Array<{ id: number; has_video: boolean; thumbnail_url: string | null }>;
+    };
+    const syncItem = syncBody.entries.find((it) => it.id === syncId);
+    expect(syncItem).toMatchObject({
+      has_video: true,
+      thumbnail_url: 'https://cdn.example/s.jpg'
+    });
   });
 });

@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import type { AppConfig } from '../config.js';
-import { syncEntryMediaMeta, type RssDatabase } from '../db.js';
+import { syncEntriesMediaMeta, type RssDatabase } from '../db.js';
 import { extractFullArticle } from '../extractor.js';
 import { getOrigin, reportHostNeedsProxy, rewriteHtmlImages } from '../img-proxy.js';
 import type {
@@ -84,15 +84,7 @@ export function registerEntryRoutes(app: Hono, db: RssDatabase, config: AppConfi
     const rows = db.prepare(sql).all(...params, limit + 1) as Record<string, unknown>[];
     const hasMore = rows.length > limit;
     const sliced = hasMore ? rows.slice(0, limit) : rows;
-    for (const r of sliced) {
-      if (Number(r.media_meta_synced) !== 1) {
-        const synced = syncEntryMediaMeta(db, Number(r.id));
-        r.has_video = synced.has_video;
-        r.thumbnail_raw_url = synced.thumbnail_raw_url;
-        r.extraction_status = synced.extraction_status;
-        r.media_meta_synced = 1;
-      }
-    }
+    syncEntriesMediaMeta(db, sliced);
     const items = sliced.map((r) => mapEntrySummary(r, db, config.hmacSecret).summary);
     const last = items[items.length - 1];
     const nextCursor = hasMore && last ? `${last.published_at}:${last.id}` : null;

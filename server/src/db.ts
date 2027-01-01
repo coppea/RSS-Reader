@@ -259,6 +259,69 @@ export function syncEntryMediaMeta(
   };
 }
 
+/**
+ * 批量补算尚未同步的行（列表/同步接口的兜底路径）：
+ * 一次取回所有待补行的 contents，同一事务内只预编译一次 UPDATE，
+ * 并把结果回写到传入的查询行，供后续 mapEntrySummary 直接使用。
+ */
+export function syncEntriesMediaMeta(db: RssDatabase, rows: Record<string, unknown>[]): void {
+  const pending = rows.filter((r) => Number(r.media_meta_synced) !== 1);
+  if (pending.length === 0) return;
+
+  const ids = Array.from(new Set(pending.map((r) => Number(r.id))));
+  const contents = new Map<
+    number,
+    { feed_html: string | null; extracted_html: string | null; extraction_status: string | null }
+  >();
+  const CHUNK_SIZE = 500;
+  for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+    const chunk = ids.slice(i, i + CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const contentRows = db
+      .prepare(
+        `SELECT entry_id, feed_html, extracted_html, extraction_status FROM contents WHERE entry_id IN (${placeholders})`
+      )
+      .all(...chunk) as Array<{
+      entry_id: number;
+      feed_html: string | null;
+      extracted_html: string | null;
+      extraction_status: string | null;
+    }>;
+    for (const c of contentRows) contents.set(Number(c.entry_id), c);
+  }
+
+  const updateStmt = db.prepare(`
+    UPDATE entries
+    SET has_video = ?,
+        thumbnail_raw_url = ?,
+        extraction_status = ?,
+        media_meta_synced = 1
+    WHERE id = ?
+  `);
+
+  db.exec('BEGIN');
+  try {
+    for (const row of pending) {
+      const id = Number(row.id);
+      const content = contents.get(id);
+      const { hasVideo, thumbnailRawUrl } = computeEntryMediaMeta(
+        content?.feed_html ?? '',
+        content?.extracted_html ?? null
+      );
+      const extractionStatus = content?.extraction_status ?? 'none';
+      updateStmt.run(hasVideo, thumbnailRawUrl, extractionStatus, id);
+      row.has_video = hasVideo;
+      row.thumbnail_raw_url = thumbnailRawUrl;
+      row.extraction_status = extractionStatus;
+      row.media_meta_synced = 1;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 export function backfillEntryMediaMeta(db: RssDatabase): number {
   const rows = db
     .prepare(`
