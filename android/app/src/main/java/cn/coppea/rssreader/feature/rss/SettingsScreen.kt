@@ -51,10 +51,10 @@ private fun SettingsNavRow(
         value = if (trailingValue != null) null else value,
         trailing = resolvedTrailing,
         leadingStyle = MochiListLeadingStyle.Tile,
-        leadingSize = 36.dp,
+        leadingSize = 30.dp,
         leading = {
-            MochiListIconTile(containerColor = tone, size = 36.dp) {
-                MochiLucideIcon(icon, size = 16.dp)
+            MochiListIconTile(containerColor = tone, size = 30.dp) {
+                MochiLucideIcon(icon, size = 14.dp)
             }
         },
         chevron = true,
@@ -183,10 +183,10 @@ fun SettingsScreen(
                     subtitle = state.settingsSummaryError,
                     loading = refreshingSummary,
                     leadingStyle = MochiListLeadingStyle.Tile,
-                    leadingSize = 36.dp,
+                    leadingSize = 30.dp,
                     leading = {
-                        MochiListIconTile(containerColor = orange, size = 36.dp) {
-                            MochiLucideIcon("refresh-cw", size = 16.dp)
+                        MochiListIconTile(containerColor = orange, size = 30.dp) {
+                            MochiLucideIcon("refresh-cw", size = 14.dp)
                         }
                     },
                     onClick = if (!refreshingSummary) {
