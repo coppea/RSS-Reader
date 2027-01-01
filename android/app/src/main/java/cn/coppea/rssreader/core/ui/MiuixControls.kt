@@ -1,0 +1,119 @@
+package cn.coppea.rssreader.core.ui
+
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import top.yukonga.miuix.kmp.basic.InputField
+import top.yukonga.miuix.kmp.preference.SecureTextFieldPreference
+import top.yukonga.miuix.kmp.preference.TextFieldPreference
+import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+
+/**
+ * B2（开关与输入）迁到 miuix 的三个薄封装。
+ *
+ * 这三处不是「加一层抽象」的爱好，而是各有必须收口的转换：
+ * - 文本行：miuix 用 `TextFieldState`（新状态式输入），这里把外部的 `value/onValueChange` 与它双向同步；
+ * - 选择行：用 `WindowDropdownPreference`（窗口级渲染，不依赖 miuix `Scaffold` 的 popup host）。
+ *   `Overlay*Preference` 需要 `Scaffold` 祖先提供 `MiuixPopupHost`，B5 壳层迁移前各页还是 Mochi 脚手架，
+ *   用 Overlay 变体弹出内容不会渲染；
+ * - 搜索框：`InputField` 的展开态需要外部持有，这里收成「常驻可见」的搜索框。
+ */
+
+/** 文本输入行：`value` 为真源，输入框内改动实时回写 `onValueChange`；`secure = true` 时走密码框。 */
+@Composable
+fun MiuixTextFieldRow(
+    title: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    enabled: Boolean = true,
+    secure: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    val state = rememberTextFieldState(initialText = value)
+    val currentValue by rememberUpdatedState(value)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+
+    // 外部值 → 输入框（异步加载、保存后回写、过滤后的修正值等）。
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) {
+            state.edit { replace(0, length, value) }
+        }
+    }
+    // 输入框 → 外部值。
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { text ->
+            if (text != currentValue) currentOnValueChange(text)
+        }
+    }
+
+    if (secure) {
+        SecureTextFieldPreference(
+            state = state,
+            title = title,
+            modifier = modifier,
+            placeholder = placeholder,
+            enabled = enabled,
+            keyboardOptions = keyboardOptions,
+        )
+    } else {
+        TextFieldPreference(
+            state = state,
+            title = title,
+            modifier = modifier,
+            placeholder = placeholder,
+            enabled = enabled,
+            keyboardOptions = keyboardOptions,
+        )
+    }
+}
+
+/** 下拉选择行：点按在窗口级弹出选项列表，选中回调下标。 */
+@Composable
+fun MiuixPickerRow(
+    title: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    WindowDropdownPreference(
+        items = options,
+        selectedIndex = selectedIndex,
+        title = title,
+        modifier = modifier,
+        enabled = enabled,
+        onSelectedIndexChange = onSelect,
+    )
+}
+
+/** 常驻搜索框：胶囊输入框 + 清除按钮；展开态由内部持有，点击聚焦即展开，不自动抢焦点。 */
+@Composable
+fun MiuixSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    onSearch: (String) -> Unit = {},
+) {
+    var expanded by remember { mutableStateOf(false) }
+    InputField(
+        query = query,
+        onQueryChange = onQueryChange,
+        onSearch = onSearch,
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = modifier,
+        label = placeholder,
+    )
+}

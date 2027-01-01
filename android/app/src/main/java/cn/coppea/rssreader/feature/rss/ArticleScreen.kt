@@ -82,19 +82,20 @@ import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
+import cn.coppea.rssreader.core.ui.MiuixSearchField
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
 import coil.ImageLoader
 import coil.compose.AsyncImage
+import kotlin.math.roundToInt
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlin.math.roundToInt
 import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarIconButton
@@ -104,15 +105,14 @@ import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.MochiLightbox
-import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.basic.rememberMochiLightboxState
 import ui.feice.mochi.basic.Text
+import ui.feice.mochi.basic.rememberMochiLightboxState
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.icons.rememberMochiLucideIcon
@@ -1033,7 +1033,7 @@ fun ArticleScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MochiSearchBar(
+                MiuixSearchField(
                     query = findQuery,
                     onQueryChange = { findQuery = it },
                     placeholder = "页内查找",

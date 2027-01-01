@@ -32,6 +32,7 @@ import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
 import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
@@ -48,7 +49,6 @@ import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiPageMenuHost
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
-import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
@@ -761,8 +761,8 @@ fun FeedsScreen(
                 modifier = Modifier.padding(bottom = 18.dp),
             ) {
                 MochiListSection {
-                    MochiListTextFieldRow(
-                        label = "名称",
+                    MiuixTextFieldRow(
+                        title = "名称",
                         value = renameGroupInput,
                         onValueChange = {
                             renameGroupInput = it

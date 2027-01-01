@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
@@ -17,7 +18,6 @@ import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
@@ -67,7 +67,7 @@ fun RetentionSettingsScreen(
                     null
                 },
             )
-            MochiListPickerRow(
+            MiuixPickerRow(
                 title = "文章保留天数",
                 options = RETENTION_LABELS,
                 selectedIndex = selectedRetIdx,

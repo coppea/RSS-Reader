@@ -12,11 +12,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import cn.coppea.rssreader.feature.update.AppUpdater
 import cn.coppea.rssreader.feature.update.UpdatePhase
-import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
@@ -115,8 +115,8 @@ fun UpdateSettingsScreen(
             header = "下载线路",
             footer = "可选：填写 GitHub 代理前缀（如 https://gh-proxy.com/），留空直连。仅影响安装包下载，检查更新始终直连 GitHub API。",
         ) {
-            MochiListTextFieldRow(
-                label = "下载代理前缀",
+            MiuixTextFieldRow(
+                title = "下载代理前缀",
                 value = proxyInput,
                 onValueChange = {
                     proxyInput = it

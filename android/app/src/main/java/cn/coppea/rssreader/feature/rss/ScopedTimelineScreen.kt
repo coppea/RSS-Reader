@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.MiuixSearchField
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
@@ -28,7 +29,6 @@ import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiBarIconDropdown
 import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiPageMenuHost
-import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.MochiToastState
@@ -315,7 +315,7 @@ fun ScopedTimelineScreen(
                 }
             },
             searchBar = {
-                MochiSearchBar(
+                MiuixSearchField(
                     query = searchInput,
                     onQueryChange = { searchInput = it },
                     placeholder = "搜索当前列表",

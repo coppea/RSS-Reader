@@ -23,13 +23,13 @@ import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.MochiPill
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Switch
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
@@ -218,7 +218,7 @@ fun RulesScreen(
                                         MochiPill(text = tag, tint = purple)
                                     }
                                 }
-                                MochiSwitch(
+                                Switch(
                                     checked = rule.enabled,
                                     onCheckedChange = { checked ->
                                         scope.launch {

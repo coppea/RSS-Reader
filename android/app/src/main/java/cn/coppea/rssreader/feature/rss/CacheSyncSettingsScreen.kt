@@ -9,17 +9,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Switch
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
@@ -69,7 +69,7 @@ fun CacheSyncSettingsScreen(
                 title = "本地数据库大小",
                 value = RssFormatters.formatBytes(cacheStats.dbSizeBytes),
             )
-            MochiListPickerRow(
+            MiuixPickerRow(
                 title = "后台同步频率",
                 options = syncLabels,
                 selectedIndex = selectedSyncIdx,
@@ -78,7 +78,7 @@ fun CacheSyncSettingsScreen(
                     store.updatePrefs { it.copy(bgSyncIntervalHours = hours) }
                 },
             )
-            MochiListPickerRow(
+            MiuixPickerRow(
                 title = "正文缓存上限",
                 options = maxLabels,
                 selectedIndex = selectedMaxIdx,
@@ -90,7 +90,7 @@ fun CacheSyncSettingsScreen(
             MochiListRow(
                 title = "仅 Wi-Fi 后台预缓存",
                 trailing = {
-                    MochiSwitch(
+                    Switch(
                         checked = state.prefs.offlineWifiOnly,
                         onCheckedChange = { checked ->
                             store.updatePrefs { it.copy(offlineWifiOnly = checked) }

@@ -9,17 +9,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
+import cn.coppea.rssreader.core.ui.MiuixPickerRow
+import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Switch
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.basic.MochiListTextFieldRow
-import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 
@@ -181,15 +181,15 @@ fun AiSettingsScreen(
             header = "总结通道（OpenAI 兼容）",
             footer = "多个模型可用英文逗号分隔，调用失败时服务端会自动顺延回退。",
         ) {
-            MochiListTextFieldRow(
-                label = "接口",
+            MiuixTextFieldRow(
+                title = "接口",
                 value = summaryBaseUrl,
                 onValueChange = { summaryBaseUrl = it },
                 placeholder = "https://api.openai.com/v1",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
-            MochiListTextFieldRow(
-                label = "Key",
+            MiuixTextFieldRow(
+                title = "Key",
                 value = summaryApiKey,
                 onValueChange = {
                     summaryApiKey = it
@@ -202,14 +202,14 @@ fun AiSettingsScreen(
                 },
                 secure = true,
             )
-            MochiListTextFieldRow(
-                label = "模型",
+            MiuixTextFieldRow(
+                title = "模型",
                 value = summaryModels,
                 onValueChange = { summaryModels = it },
                 placeholder = "gpt-4o-mini, deepseek-chat",
             )
-            MochiListTextFieldRow(
-                label = "提示词",
+            MiuixTextFieldRow(
+                title = "提示词",
                 value = summaryPromptExtra,
                 onValueChange = { summaryPromptExtra = it },
                 placeholder = "可选附加总结要求",
@@ -218,7 +218,7 @@ fun AiSettingsScreen(
                 title = "摘要补充背景知识",
                 subtitle = "在摘要与作者立场后另附一行模型常识背景，可能不准确，默认关闭",
                 trailing = {
-                    MochiSwitch(
+                    Switch(
                         checked = summaryBackground,
                         onCheckedChange = { summaryBackground = it },
                     )
@@ -272,7 +272,7 @@ fun AiSettingsScreen(
             header = "翻译通道",
             footer = "默认使用 B 站免费 Index-Translate-9B 接口，无需 API Key。",
         ) {
-            MochiListPickerRow(
+            MiuixPickerRow(
                 title = "服务来源",
                 options = TRANSLATE_PROVIDER_LABELS,
                 selectedIndex = TRANSLATE_PROVIDERS.indexOf(translateProvider).coerceAtLeast(0),
@@ -288,7 +288,7 @@ fun AiSettingsScreen(
                 },
             )
             if (translateProvider == "bilibili") {
-                MochiListPickerRow(
+                MiuixPickerRow(
                     title = "翻译模型",
                     options = BILI_MODEL_LABELS,
                     selectedIndex = BILI_MODELS.indexOf(translateModel).takeIf { it >= 0 } ?: 0,
@@ -296,15 +296,15 @@ fun AiSettingsScreen(
                 )
             }
             if (translateProvider == "custom") {
-                MochiListTextFieldRow(
-                    label = "接口",
+                MiuixTextFieldRow(
+                    title = "接口",
                     value = translateBaseUrl,
                     onValueChange = { translateBaseUrl = it },
                     placeholder = "https://example.com/v1",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
-                MochiListTextFieldRow(
-                    label = "Key",
+                MiuixTextFieldRow(
+                    title = "Key",
                     value = translateApiKey,
                     onValueChange = {
                         translateApiKey = it
@@ -317,20 +317,20 @@ fun AiSettingsScreen(
                     },
                     secure = true,
                 )
-                MochiListTextFieldRow(
-                    label = "模型",
+                MiuixTextFieldRow(
+                    title = "模型",
                     value = translateModel,
                     onValueChange = { translateModel = it },
                     placeholder = "Index-Translate-9B",
                 )
             }
-            MochiListPickerRow(
+            MiuixPickerRow(
                 title = "目标语言",
                 options = TARGET_LANG_LABELS,
                 selectedIndex = TARGET_LANGS.indexOf(targetLang).coerceAtLeast(0),
                 onSelect = { idx -> targetLang = TARGET_LANGS.getOrElse(idx) { "zh-CN" } },
             )
-            MochiListPickerRow(
+            MiuixPickerRow(
                 title = "默认样式",
                 options = DISPLAY_MODE_LABELS,
                 selectedIndex = DISPLAY_MODES.indexOf(defaultDisplay).coerceAtLeast(0),

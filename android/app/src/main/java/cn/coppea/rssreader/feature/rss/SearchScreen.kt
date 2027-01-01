@@ -14,11 +14,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.MiuixSearchField
 import coil.ImageLoader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiPageMenuHost
-import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.list.MochiLoadMoreEffect
@@ -150,7 +150,7 @@ fun SearchScreen(
             listState = listState,
             navigationIcon = { MochiBackButton(history = backTitle) },
             searchBar = {
-                MochiSearchBar(
+                MiuixSearchField(
                     query = searchInput,
                     onQueryChange = { searchInput = it },
                     placeholder = "搜索标题或正文",

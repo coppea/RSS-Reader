@@ -17,17 +17,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Switch
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.MochiSheetState
 import ui.feice.mochi.basic.MochiSuggestionField
-import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListButton
@@ -151,8 +151,8 @@ fun FeedEditorSheet(
             ) {
                 MochiListSection(header = "基本信息") {
                     if (isNew) {
-                        MochiListTextFieldRow(
-                            label = "地址",
+                        MiuixTextFieldRow(
+                            title = "地址",
                             value = urlInput,
                             onValueChange = {
                                 urlInput = it
@@ -167,8 +167,8 @@ fun FeedEditorSheet(
                             subtitle = editingFeed.url,
                         )
                     }
-                    MochiListTextFieldRow(
-                        label = "名称",
+                    MiuixTextFieldRow(
+                        title = "名称",
                         value = titleInput,
                         onValueChange = { titleInput = it },
                         placeholder = if (isNew) "留空自动读取" else "订阅源备注名称",
@@ -205,7 +205,7 @@ fun FeedEditorSheet(
                             title = "走海外代理/中继",
                             subtitle = "适用于国内直连超时的源",
                             trailing = {
-                                MochiSwitch(
+                                Switch(
                                     checked = useProxy,
                                     onCheckedChange = { useProxy = it },
                                 )
@@ -215,7 +215,7 @@ fun FeedEditorSheet(
                             title = "自动抓取原文",
                             subtitle = "新文章入库时提前抓取正文，只对之后入库的文章生效",
                             trailing = {
-                                MochiSwitch(
+                                Switch(
                                     checked = fetchFulltext,
                                     onCheckedChange = { fetchFulltext = it },
                                 )
@@ -225,7 +225,7 @@ fun FeedEditorSheet(
                             MochiListRow(
                                 title = "启用定时更新",
                                 trailing = {
-                                    MochiSwitch(
+                                    Switch(
                                         checked = enabled,
                                         onCheckedChange = { enabled = it },
                                     )

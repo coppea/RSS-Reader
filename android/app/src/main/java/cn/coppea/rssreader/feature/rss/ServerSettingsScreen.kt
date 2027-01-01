@@ -9,13 +9,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
+import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListSection
@@ -102,8 +102,8 @@ fun ServerSettingsScreen(
             header = "服务配置",
             footer = "公网地址仅支持 https://，本机或内网可使用 http://。Token 仅加密保存在本机 Android Keystore 中。",
         ) {
-            MochiListTextFieldRow(
-                label = "地址",
+            MiuixTextFieldRow(
+                title = "地址",
                 value = baseInput,
                 onValueChange = {
                     baseInput = it
@@ -112,8 +112,8 @@ fun ServerSettingsScreen(
                 placeholder = "https://rss.example.com",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
-            MochiListTextFieldRow(
-                label = "Token",
+            MiuixTextFieldRow(
+                title = "Token",
                 value = tokenInput,
                 onValueChange = {
                     tokenInput = it
