@@ -366,29 +366,27 @@ fun FeedsScreen(
                         message = "点击右上角加号添加订阅，或在「设置」的「OPML 订阅迁移」里导入 OPML 文件。",
                         icon = { MochiLucideIcon("rss", size = 34.dp, tint = slate) },
                         action = {
-                            {
-                                MochiButton(
-                                    onClick = {
-                                        if (seedingSample) return@MochiButton
-                                        seedingSample = true
-                                        scope.launch {
-                                            try {
-                                                store.seedDefaultFeeds()
-                                                    .onSuccess { res ->
-                                                        toast.show(
-                                                            "示例源已导入",
-                                                            subtitle = "新增 ${res.added} 个，跳过 ${res.skipped} 个",
-                                                        )
-                                                    }
-                                                    .onFailure { toast.show("导入失败", subtitle = it.message) }
-                                            } finally {
-                                                seedingSample = false
-                                            }
+                            MochiButton(
+                                onClick = {
+                                    if (seedingSample) return@MochiButton
+                                    seedingSample = true
+                                    scope.launch {
+                                        try {
+                                            store.seedDefaultFeeds()
+                                                .onSuccess { res ->
+                                                    toast.show(
+                                                        "示例源已导入",
+                                                        subtitle = "新增 ${res.added} 个，跳过 ${res.skipped} 个",
+                                                    )
+                                                }
+                                                .onFailure { toast.show("导入失败", subtitle = it.message) }
+                                        } finally {
+                                            seedingSample = false
                                         }
-                                    },
-                                ) {
-                                    Text(if (seedingSample) "正在导入示例源…" else "导入示例订阅源")
-                                }
+                                    }
+                                },
+                            ) {
+                                Text(if (seedingSample) "正在导入示例源…" else "导入示例订阅源")
                             }
                         },
                         modifier = Modifier.padding(top = 36.dp),
