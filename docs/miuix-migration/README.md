@@ -1,6 +1,6 @@
 # miuix 迁移 · 功能基线文档
 
-> 锚定：`main@e003dd7`（2027-01-02）｜分支：`refactor/miuix`｜状态：**草案（待逐篇确认）**
+> 锚定：`main@e003dd7`（2027-01-02）｜分支：`refactor/miuix`｜状态：**已冻结（2027-01-02 确认）**
 >
 > 本目录是「用 compose-miuix-ui/miuix 重构 Android 客户端」的**行为验收基线**，不是重写规格。
 > 迁移时业务逻辑（store / client / storage / prefs / WebView 契约）一行不动，只替换 UI 组件调用点；本文档回答的是「哪些行为不许改变」。
@@ -28,7 +28,7 @@
 
 | 批 | 内容 | 状态 |
 |---|---|---|
-| B0 | spike：Kotlin 2.5.0 + `miuix 0.9.5-rc08` + 最小 `MiuixTheme` 页 + 单测/lint/assembleRelease(R8) | 未开始 |
+| B0 | spike：Kotlin 2.5.0 + `miuix 0.9.5-rc08` + 最小 `MiuixTheme` 页 + 单测/lint/assembleRelease(R8) | 进行中（CI 验证） |
 | B1 | 主题挂根（`RssTheme → MiuixTheme`；AppTones isDark 来源；`ArticlePalette` 改派生；`defaultTextStyles`） | 未开始 |
 | B2 | 开关与输入（Switch 25 / TextFieldRow 23 / Picker 19 / SearchBar 6） | 未开始 |
 | B3 | 反馈与浮层（Toast→Snackbar 36 / Dialog 18 / Sheet 10 / Loading 8 / PageMenu 6） | 未开始 |

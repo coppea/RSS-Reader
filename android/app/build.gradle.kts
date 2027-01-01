@@ -162,6 +162,13 @@ dependencies {
     implementation(libs.mochi.ios)
     implementation(libs.mochi.nav.typed)
 
+    // miuix（重构期与 mochi 并存，B0 spike 起）
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
+    implementation(libs.miuix.icons.symbol)
+    implementation(libs.miuix.glass)
+    implementation(libs.miuix.nav)
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
