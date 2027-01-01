@@ -49,7 +49,6 @@ fun ScopedTimelineScreen(
     store: RssStore,
     imageLoader: ImageLoader,
     toast: AppToastState,
-    backTitle: (String) -> String,
     onOpenArticle: (Long) -> Unit,
     onCreateRuleForFeed: (Long) -> Unit = {},
     onCreateRuleForGroup: (String) -> Unit = {},
@@ -172,7 +171,7 @@ fun ScopedTimelineScreen(
     MiuixLazyScaffold(
         title = screenTitle,
         listState = listState,
-        navigationIcon = { MiuixBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
         actions = {
             val menuTint = DropdownDefaults.dropdownColors().contentColor
             fun item(text: String, icon: String, onClick: () -> Unit) = DropdownItem(

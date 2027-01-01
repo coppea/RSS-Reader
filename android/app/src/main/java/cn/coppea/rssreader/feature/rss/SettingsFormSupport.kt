@@ -47,7 +47,6 @@ internal fun rememberSettingsFormState(): SettingsFormState = remember { Setting
 internal fun SettingsFormScaffold(
     title: String,
     dirty: Boolean,
-    backTitle: (String) -> String,
     form: SettingsFormState,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
@@ -57,7 +56,6 @@ internal fun SettingsFormScaffold(
         modifier = if (dirty) Modifier.blockSwipeBack() else Modifier,
         navigationIcon = {
             MiuixBackButton(
-                history = if (dirty) null else backTitle,
                 onClick = if (dirty) form::requestLeave else null,
             )
         },

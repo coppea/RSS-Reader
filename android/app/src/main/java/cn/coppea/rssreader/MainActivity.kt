@@ -4,7 +4,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import ui.feice.mochi.utils.mochiEnableEdgeToEdge
+import androidx.activity.enableEdgeToEdge
 
 class MainActivity : ComponentActivity() {
     private val container: AppContainer
@@ -12,7 +12,7 @@ class MainActivity : ComponentActivity() {
     private var volumeKeyConsumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        mochiEnableEdgeToEdge()
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             RssReaderApp(container = container)

@@ -47,7 +47,6 @@ import top.yukonga.miuix.kmp.basic.Text
 fun RulesScreen(
     store: RssStore,
     toast: AppToastState,
-    backTitle: (String) -> String,
     onCreateRule: () -> Unit,
     onEditRule: (Long) -> Unit,
     onOpenHidden: () -> Unit = {},
@@ -78,7 +77,7 @@ fun RulesScreen(
 
     MiuixLazyScaffold(
         title = "内容规则",
-        navigationIcon = { MiuixBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
         actions = {
             MiuixBarIconButton(
                 onClick = {

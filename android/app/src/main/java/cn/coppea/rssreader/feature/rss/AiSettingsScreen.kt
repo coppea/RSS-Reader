@@ -40,7 +40,6 @@ private val DISPLAY_MODE_LABELS = persistentListOf("双语对照", "仅译文")
 fun AiSettingsScreen(
     store: RssStore,
     toast: AppToastState,
-    backTitle: (String) -> String,
     onSaved: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -159,7 +158,6 @@ fun AiSettingsScreen(
     SettingsFormScaffold(
         title = "AI 总结与翻译",
         dirty = dirty,
-        backTitle = backTitle,
         form = form,
         actions = {
             MiuixBarButton(

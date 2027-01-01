@@ -28,7 +28,6 @@ fun UpdateSettingsScreen(
     store: RssStore,
     updater: AppUpdater,
     toast: AppToastState,
-    backTitle: (String) -> String,
 ) {
     val state by store.state.collectAsState()
     val phase by updater.phase.collectAsState()
@@ -64,7 +63,7 @@ fun UpdateSettingsScreen(
 
     FeatureSettingsScaffold(
         title = "版本与更新",
-        navigationIcon = { MiuixBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
     ) {
         MiuixListSection(header = "版本信息") {
             MiuixListRow(

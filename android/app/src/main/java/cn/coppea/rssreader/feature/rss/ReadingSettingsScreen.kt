@@ -15,7 +15,6 @@ import top.yukonga.miuix.kmp.basic.Switch
 @Composable
 fun ReadingSettingsScreen(
     store: RssStore,
-    backTitle: (String) -> String,
 ) {
     val state by store.state.collectAsState()
     val defaultFilterOptions = remember { persistentListOf("未读", "全部") }
@@ -23,7 +22,7 @@ fun ReadingSettingsScreen(
 
     FeatureSettingsScaffold(
         title = "阅读与交互",
-        navigationIcon = { MiuixBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
     ) {
         MiuixListSection(
             header = "列表与交互",

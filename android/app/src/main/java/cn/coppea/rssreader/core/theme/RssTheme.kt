@@ -8,15 +8,6 @@ import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.theme.defaultTextStyles as miuixDefaultTextStyles
-import ui.feice.mochi.ios.MochiIosTheme
-import ui.feice.mochi.theme.defaultTextStyles
-
-// Mochi 侧的文字（仅给尚未迁移的 Mochi 组件用）：副标题从默认 15sp/20 调到 13sp/18。
-private val RssTextStyles = defaultTextStyles().let { base ->
-    base.copy(
-        subhead = base.subhead.copy(fontSize = 13.sp, lineHeight = 18.sp),
-    )
-}
 
 // miuix 侧的文字阶梯：用 miuix 的 textStyles 表达「设置体系收紧一档」。
 // B4 起设置行是 miuix `BasicComponent`：行标题取 headline1 字号（15sp，Medium 由组件自带）、
@@ -32,8 +23,8 @@ internal val MiuixAppTextStyles = miuixDefaultTextStyles().let { base ->
 }
 
 /**
- * B1 起的外层主题：miuix（HyperOS 观感；ColorSchemeMode.System 跟随系统深色，不启用 Monet；primary 用 miuix 默认蓝）。
- * 内层保留 MochiIosTheme 给尚未迁移的 Mochi 组件兜底，B7 删 Mochi 时一起移除。
+ * 主题：miuix（HyperOS 观感；ColorSchemeMode.System 跟随系统深色，不启用 Monet；primary 用 miuix 默认蓝）。
+ * B7 起不再包 MochiIosTheme 兜底——所有界面已全部走 miuix 组件与令牌。
  */
 @Composable
 fun RssTheme(
@@ -44,12 +35,6 @@ fun RssTheme(
         controller = themeController,
         textStyles = MiuixAppTextStyles,
     ) {
-        MochiIosTheme(
-            pureBlackDark = true,
-            glass = true,
-            blur = true,
-            textStyles = RssTextStyles,
-            content = content,
-        )
+        content()
     }
 }

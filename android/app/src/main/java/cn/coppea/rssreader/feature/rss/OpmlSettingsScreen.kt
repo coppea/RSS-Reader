@@ -18,7 +18,6 @@ import kotlinx.coroutines.withContext
 fun OpmlSettingsScreen(
     store: RssStore,
     toast: AppToastState,
-    backTitle: (String) -> String,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -67,7 +66,7 @@ fun OpmlSettingsScreen(
 
     FeatureSettingsScaffold(
         title = "OPML 订阅迁移",
-        navigationIcon = { MiuixBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
     ) {
         MiuixListSection(
             header = "OPML 订阅迁移",

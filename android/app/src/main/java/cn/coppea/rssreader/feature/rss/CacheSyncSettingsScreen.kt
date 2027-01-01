@@ -28,7 +28,6 @@ import top.yukonga.miuix.kmp.basic.Switch
 fun CacheSyncSettingsScreen(
     store: RssStore,
     toast: AppToastState,
-    backTitle: (String) -> String,
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -48,7 +47,7 @@ fun CacheSyncSettingsScreen(
 
     FeatureSettingsScaffold(
         title = "离线缓存与同步",
-        navigationIcon = { MiuixBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
     ) {
         MiuixListSection(
             header = "离线缓存与同步",

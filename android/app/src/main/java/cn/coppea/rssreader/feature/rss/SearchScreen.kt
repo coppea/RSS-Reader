@@ -35,7 +35,6 @@ fun SearchScreen(
     store: RssStore,
     imageLoader: ImageLoader,
     toast: AppToastState,
-    backTitle: (String) -> String,
     onOpenArticle: (Long) -> Unit,
 ) {
     val state by store.state.collectAsState()
@@ -146,7 +145,7 @@ fun SearchScreen(
     MiuixLazyScaffold(
         title = "搜索文章",
         listState = listState,
-        navigationIcon = { MiuixBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
         searchBar = {
             MiuixSearchField(
                 query = searchInput,

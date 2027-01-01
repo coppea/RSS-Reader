@@ -24,7 +24,6 @@ import kotlinx.coroutines.launch
 fun ServerSettingsScreen(
     store: RssStore,
     toast: AppToastState,
-    backTitle: (String) -> String,
     onSaved: () -> Unit,
 ) {
     val state by store.state.collectAsState()
@@ -87,7 +86,6 @@ fun ServerSettingsScreen(
     SettingsFormScaffold(
         title = "服务器连接",
         dirty = dirty,
-        backTitle = backTitle,
         form = form,
         actions = {
             MiuixBarButton(

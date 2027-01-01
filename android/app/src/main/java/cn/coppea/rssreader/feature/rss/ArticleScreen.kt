@@ -191,7 +191,6 @@ fun ArticleScreen(
     imageLoader: ImageLoader,
     clipboardHelper: ClipboardHelper,
     toast: AppToastState,
-    backTitle: (String) -> String,
     onOpenAiSettings: () -> Unit = {},
     onOpenFeed: (AppRoute.ScopedTimeline) -> Unit = {},
     onCreateRuleForFeed: (Long) -> Unit = {},
@@ -988,7 +987,7 @@ fun ArticleScreen(
                             .background(floatingChipBg),
                         contentAlignment = Alignment.Center,
                     ) {
-                        MiuixBackButton(history = backTitle)
+                        MiuixBackButton()
                     }
                     Box(
                         modifier = Modifier

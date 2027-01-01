@@ -63,7 +63,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * - 底部留白按 [appContentBottomPadding]（无底栏 = 导航栏 + 40dp；有底栏 = max(导航栏 + 40dp, 底栏 + 16dp)）。
  */
 
-/** 根部提供的返回动作（当前是 Mochi 导航栈 `pop`，栈空时交给系统返回）；未提供时点击无操作。 */
+/** 根部提供的返回动作（当前是 miuix-nav 返回栈 `pop`，栈空时交给系统返回）；未提供时点击无操作。 */
 val LocalAppBack: ProvidableCompositionLocal<() -> Unit> = compositionLocalOf { {} }
 
 /** 底部标签栏实际高度（含系统导航栏），由 `HomeTabHost` 量出后提供；页面底部留白用它，显隐时不跳动。 */
@@ -79,12 +79,11 @@ fun appContentBottomPadding(): Dp {
 
 /**
  * 返回按钮（对应旧 `MochiBackButton`）：点击调用 `onClick`，没有时走 [LocalAppBack]。
- * `history` 为兼容旧调用点保留（长按返回历史菜单属于旧导航壳能力，未迁移）。
+ * 旧导航壳的长按返回历史菜单未迁移（B7 一并去掉了只为它服务的 `history` 参数）。
  */
 @Composable
 fun MiuixBackButton(
     modifier: Modifier = Modifier,
-    history: ((String) -> String)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val back = LocalAppBack.current

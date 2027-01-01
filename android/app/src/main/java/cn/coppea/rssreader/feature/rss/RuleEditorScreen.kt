@@ -80,7 +80,6 @@ fun RuleEditorScreen(
     presetGroup: String? = null,
     store: RssStore,
     toast: AppToastState,
-    backTitle: (String) -> String,
     onDone: () -> Unit,
 ) {
     val state by store.state.collectAsState()
@@ -313,7 +312,6 @@ fun RuleEditorScreen(
     SettingsFormScaffold(
         title = if (isNew) "新建规则" else "编辑规则",
         dirty = dirty,
-        backTitle = backTitle,
         form = form,
         actions = {
             MiuixBarButton(

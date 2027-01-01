@@ -29,7 +29,6 @@ private val RETENTION_LABELS = persistentListOf("保留 30 天", "保留 60 天"
 fun RetentionSettingsScreen(
     store: RssStore,
     toast: AppToastState,
-    backTitle: (String) -> String,
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -52,7 +51,7 @@ fun RetentionSettingsScreen(
 
     FeatureSettingsScaffold(
         title = "文章留存与清理",
-        navigationIcon = { MiuixBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
     ) {
         MiuixListSection(
             header = "文章留存与清理",
