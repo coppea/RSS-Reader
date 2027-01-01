@@ -3,9 +3,7 @@ package cn.coppea.rssreader
 import cn.coppea.rssreader.core.security.SecretStore
 import cn.coppea.rssreader.feature.rss.EntryFilter
 import cn.coppea.rssreader.feature.rss.RssClient
-import cn.coppea.rssreader.feature.rss.RssServerConfig
 import cn.coppea.rssreader.feature.rss.RssStore
-import cn.coppea.rssreader.feature.rss.RssUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -24,17 +22,6 @@ class StartupConfigTest {
     private fun newClient(): RssClient {
         val http = OkHttpClient.Builder().build()
         return RssClient(http, http)
-    }
-
-    @Test
-    fun homeTabChromeOnlyDependsOnUnreadBadge() {
-        val notReady = RssUiState(unreadTotal = 8)
-        assertNull(homeTabChromeFor(notReady).unreadBadge)
-
-        val ready = RssServerConfig(base = "https://rss.example.com", apiToken = "t")
-        assertNull(homeTabChromeFor(RssUiState(config = ready, unreadTotal = 0)).unreadBadge)
-        assertEquals("5", homeTabChromeFor(RssUiState(config = ready, unreadTotal = 5)).unreadBadge)
-        assertEquals("99+", homeTabChromeFor(RssUiState(config = ready, unreadTotal = 120)).unreadBadge)
     }
 
     @Test

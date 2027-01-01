@@ -1,14 +1,7 @@
 package cn.coppea.rssreader
 
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.RssTheme
@@ -19,7 +12,6 @@ import cn.coppea.rssreader.feature.rss.FeedsScreen
 import cn.coppea.rssreader.feature.rss.OpmlSettingsScreen
 import cn.coppea.rssreader.feature.rss.ReadingSettingsScreen
 import cn.coppea.rssreader.feature.rss.RetentionSettingsScreen
-import cn.coppea.rssreader.feature.rss.RssUiState
 import cn.coppea.rssreader.feature.rss.RuleEditorScreen
 import cn.coppea.rssreader.feature.rss.RulesScreen
 import cn.coppea.rssreader.feature.rss.ScopedTimelineScreen
@@ -28,61 +20,27 @@ import cn.coppea.rssreader.feature.rss.ServerSettingsScreen
 import cn.coppea.rssreader.feature.rss.SettingsScreen
 import cn.coppea.rssreader.feature.rss.TimelineScreen
 import cn.coppea.rssreader.feature.rss.UpdateSettingsScreen
-import kotlinx.collections.immutable.persistentListOf
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
-import ui.feice.mochi.icons.MochiIconStyle
-import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiCompactTitleScaffold
-import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 import ui.feice.mochi.navigation.typed.MochiTypedNavHost
 import ui.feice.mochi.navigation.typed.rememberMochiTypedNavigator
-
-/** 根导航壳只关心未读角标；其余状态变化不应触发整棵根树重组。 */
-internal data class HomeTabChrome(
-    val unreadBadge: String? = null,
-)
-
-internal fun homeTabChromeFor(state: RssUiState): HomeTabChrome = HomeTabChrome(
-    unreadBadge = when {
-        !state.config.isReady || state.unreadTotal <= 0 -> null
-        state.unreadTotal > 99 -> "99+"
-        else -> "${state.unreadTotal}"
-    },
-)
 
 @Composable
 fun RssReaderApp(container: AppContainer) {
     RssTheme {
         val nav = rememberMochiTypedNavigator(AppRoute.Home)
-        val tabState = rememberMochiTabScaffoldState()
         val toast = rememberMochiToastState()
-        val chromeFlow = remember(container.rssStore) {
-            container.rssStore.state
-                .map(::homeTabChromeFor)
-                .distinctUntilChanged()
-        }
-        // StateFlow 订阅后会立即发出当前值，初值用空壳即可，避免在组合期直接读 .value
-        val chrome by chromeFlow.collectAsState(initial = HomeTabChrome())
-        val appScope = rememberCoroutineScope()
-        val timelineListState = rememberLazyListState()
-        var homeBarRevealTick by remember { mutableIntStateOf(0) }
 
         val backTitle: (String) -> String = { route ->
             when (val decoded = nav.decodeRoute(route)) {
-                is AppRoute.Home -> when (tabState.selectedIndex) {
-                    1 -> "设置"
-                    else -> "阅读"
-                }
+                is AppRoute.Home -> "阅读"
                 is AppRoute.Feeds -> "订阅"
+                is AppRoute.Settings -> "设置"
                 is AppRoute.ScopedTimeline -> decoded.title
                 is AppRoute.Search -> "搜索文章"
                 is AppRoute.Article -> "正文"
@@ -97,32 +55,6 @@ fun RssReaderApp(container: AppContainer) {
                 is AppRoute.RuleEditor -> if (decoded.ruleId == null) "新建规则" else "编辑规则"
                 else -> "返回"
             }
-        }
-
-        val unreadBadge = chrome.unreadBadge
-
-        // 第 2 期删掉「订阅」Tab（订阅管理改为从抽屉进入的二级路由 AppRoute.Feeds）；
-        // 第 3 期会再删「设置」Tab，届时这里整段移除，只剩阅读页 + 抽屉。
-        val tabs = remember(unreadBadge) {
-            persistentListOf(
-                MochiTabItem(
-                    label = "阅读",
-                    selectedIcon = { tint ->
-                        MochiLucideIcon("newspaper", tint = tint, style = MochiIconStyle.Filled)
-                    },
-                    badge = unreadBadge,
-                ) { tint ->
-                    MochiLucideIcon("newspaper", tint = tint)
-                },
-                MochiTabItem(
-                    label = "设置",
-                    selectedIcon = { tint ->
-                        MochiLucideIcon("settings", tint = tint, style = MochiIconStyle.Filled)
-                    },
-                ) { tint ->
-                    MochiLucideIcon("settings", tint = tint)
-                },
-            )
         }
 
         ProvideMochiOverscroll {
@@ -140,52 +72,21 @@ fun RssReaderApp(container: AppContainer) {
                     }
                 },
             ) {
+                // 底部 Tab 已全部移除：冷启动落在阅读页，其余入口全部通过左侧抽屉进入
                 entry<AppRoute.Home> {
-                    val pushFromHome: (AppRoute) -> Unit = { route ->
-                        homeBarRevealTick += 1
-                        nav.push(route)
-                    }
-                    MochiHomeTabHost(
-                        tabs = tabs,
-                        state = tabState,
-                        revealTick = homeBarRevealTick,
-                        onReselect = { index ->
-                            if (index == 0) {
-                                appScope.launch { timelineListState.animateScrollToItem(0) }
-                            }
+                    TimelineScreen(
+                        store = container.rssStore,
+                        imageLoader = container.imageLoader,
+                        toast = toast,
+                        onOpenArticle = { id -> nav.push(AppRoute.Article(id)) },
+                        onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
+                        onOpenSearch = { nav.push(AppRoute.Search) },
+                        onOpenStarred = {
+                            nav.push(AppRoute.ScopedTimeline(filterWire = "starred", title = "星标文章"))
                         },
-                    ) { index ->
-                        when (index) {
-                            0 -> TimelineScreen(
-                                store = container.rssStore,
-                                imageLoader = container.imageLoader,
-                                toast = toast,
-                                listState = timelineListState,
-                                onOpenArticle = { id -> pushFromHome(AppRoute.Article(id)) },
-                                onOpenServerSettings = { pushFromHome(AppRoute.ServerSettings) },
-                                onOpenSearch = { pushFromHome(AppRoute.Search) },
-                                onOpenStarred = {
-                                    pushFromHome(AppRoute.ScopedTimeline(filterWire = "starred", title = "星标文章"))
-                                },
-                                onOpenManageFeeds = { pushFromHome(AppRoute.Feeds) },
-                                onOpenSettings = { tabState.select(1) },
-                            )
-
-                            else -> SettingsScreen(
-                                store = container.rssStore,
-                                updater = container.appUpdater,
-                                toast = toast,
-                                onOpenServerSettings = { pushFromHome(AppRoute.ServerSettings) },
-                                onOpenReadingSettings = { pushFromHome(AppRoute.ReadingSettings) },
-                                onOpenAiSettings = { pushFromHome(AppRoute.AiSettings) },
-                                onOpenRules = { pushFromHome(AppRoute.Rules) },
-                                onOpenCacheSyncSettings = { pushFromHome(AppRoute.CacheSyncSettings) },
-                                onOpenRetentionSettings = { pushFromHome(AppRoute.RetentionSettings) },
-                                onOpenOpmlSettings = { pushFromHome(AppRoute.OpmlSettings) },
-                                onOpenUpdateSettings = { pushFromHome(AppRoute.UpdateSettings) },
-                            )
-                        }
-                    }
+                        onOpenManageFeeds = { nav.push(AppRoute.Feeds) },
+                        onOpenSettings = { nav.push(AppRoute.Settings) },
+                    )
                 }
 
                 entry<AppRoute.Feeds> {
@@ -203,6 +104,23 @@ fun RssReaderApp(container: AppContainer) {
                             nav.push(AppRoute.RuleEditor(presetGroup = groupName))
                         },
                         onOpenRules = { nav.push(AppRoute.Rules) },
+                    )
+                }
+
+                entry<AppRoute.Settings> {
+                    SettingsScreen(
+                        store = container.rssStore,
+                        updater = container.appUpdater,
+                        toast = toast,
+                        backTitle = backTitle,
+                        onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
+                        onOpenReadingSettings = { nav.push(AppRoute.ReadingSettings) },
+                        onOpenAiSettings = { nav.push(AppRoute.AiSettings) },
+                        onOpenRules = { nav.push(AppRoute.Rules) },
+                        onOpenCacheSyncSettings = { nav.push(AppRoute.CacheSyncSettings) },
+                        onOpenRetentionSettings = { nav.push(AppRoute.RetentionSettings) },
+                        onOpenOpmlSettings = { nav.push(AppRoute.OpmlSettings) },
+                        onOpenUpdateSettings = { nav.push(AppRoute.UpdateSettings) },
                     )
                 }
 
