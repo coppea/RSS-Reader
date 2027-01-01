@@ -3,6 +3,7 @@ package cn.coppea.rssreader.feature.update
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import cn.coppea.rssreader.core.network.BaseUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -102,6 +103,8 @@ class AppUpdater(
                 .setMimeType(APK_MIME)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setAllowedOverRoaming(false)
+                // 落到公共「下载」目录：系统下载管理器/文件管理可见；同名文件系统会自动加 -1 后缀，不会失败。
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, apkFileName(available.tag))
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
                 ?: throw IOException("系统下载服务不可用")
             dm.enqueue(request)
@@ -198,6 +201,9 @@ class AppUpdater(
             require(TAG_RE.matches(clean)) { "非法版本标签：$tag" }
             return "$DOWNLOAD_PREFIX$clean/rss-reader-$clean.apk"
         }
+
+        /** 公共「下载」目录里的保存文件名；与 release 资产名一致，便于在文件管理里辨认。 */
+        fun apkFileName(tag: String): String = "rss-reader-${tag.trim()}.apk"
 
         fun normalizeProxyPrefix(raw: String): Result<String> {
             val trimmed = raw.trim()
