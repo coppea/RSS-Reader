@@ -32,7 +32,7 @@
 | B1 | 主题挂根（`RssTheme → MiuixTheme`；AppTones isDark 来源；`ArticlePalette` 改派生；`defaultTextStyles`） | **完成**（508a3e3，CI run 53187276107 全绿） |
 | B2 | 开关与输入（MochiSwitch 19 / MochiListTextFieldRow 17 / MochiListPickerRow 14 / MochiSearchBar 3，共 53 处） | **完成**（fac5792 + f09000c，CI run 53188723759 全绿） |
 | B3 | 反馈与浮层（toast.show 94 + showUndo 3 / MochiDialog 9 / MochiSheet 6 / 加载指示 4 / 页面菜单 3 宿主 + 2 个下拉） | **完成**（997e88b + 8d289da + 34c7d0e，CI run 53190720340 全绿） |
-| B4 | 列表与设置行体系（Section 64 / Row 78 / Button 52 / Tile 15 / LeadingStyle 16 / TrailingValue 14 / StatusChip 9） | 未开始 |
+| B4 | 列表与设置行体系（Section 32 / Row 60 / Button 36 / IconTile 10 / Disclosure 1 / TrailingValue 7 / StatusChip 6，共 152 处调用点） | **完成**（1d40415 + c4f9f63，CI run 53192482565 全绿） |
 | B5 | 壳层（BackButton 23 / BarIconButton 23 / CompactTitleScaffold 14 / TabBar / PageMenuHost） | 未开始 |
 | B6 | 缺口自建 + 图标（SwipeRow 7 / EmptyState 11 / LoadMore / Lightbox 2 / Segmented 4 / ChipGroup 3 / Capsule+Pill+CompactSurface 24；Lucide 83 → MiuixIcons） | 未开始 |
 | B7 | 收尾（删 mochi 依赖、14 条 `Mochi*` lint、`wav` noCompress、`AGENTS.md` 第 6 条、`android.yml` job 名） | 未开始 |
@@ -73,6 +73,20 @@
 - **Loading → miuix `CircularProgressIndicator`**（`size = 24.dp`、`ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange)`）。
 - **页面菜单**：`MochiPageMenuHost` 直接删（miuix 窗口级菜单不需要宿主）；ScopedTimelineScreen 两处 `MochiBarIconDropdown` → `WindowIconDropdownMenu(entry = DropdownEntry(items = [DropdownItem(text, icon, onClick)]))`，`onItemClick(index)` 分派改成每项自带 `onClick`，`menuOpen` 状态删除。**已知取舍**：`MochiItem.divider = true` 的分隔线未保留（`WindowIconDropdownMenu` 的 `entries` 重载可在多组之间画线，单组内不画）。
 - 单测、`lintRelease`、`assembleRelease`（R8）全绿，未改任何测试。
+
+### B4 实测结论（2027-01-02，CI run 53192482565）
+
+- 按实际调用点重算（原批次表把 import 与注释也计入）：`MochiListRow` 60、`MochiListButton` 36、`MochiListSection` 32、`MochiListIconTile` 10、`MochiListTrailingValue` 7、`MochiListStatusChip` 6、`MochiListDisclosure` 1；`MochiListLeadingStyle` 16 处引用全部是参数行，已直接删参；`leadingSize` 3 处同删（图标块自带 `size`）。迁完这些符号在 Mochi 侧零引用；`core/ui/MochiListTrailingValue.kt` 删除。
+- 新增 `core/ui/MiuixList.kt` 七个封装（调用点只换函数名与导入，参数形态保持一致）：
+  - `MiuixListSection` = `SmallTitle`（分组标题，左右 28dp）+ `Card`（左右 12dp，`surfaceContainer` 圆角 16）+ 脚注 `footnote1`（左右 28dp）；12 + 16 = 28，标题与行文字左对齐（miuix 示例口径）。
+  - `MiuixListRow` = `BasicComponent`（`chevron = true` 用 `ArrowPreference`，自带右侧箭头 `MiuixIcons.Symbol.Next`）；`value`/`loading`/`trailing` 进 `endActions`；`destructive` 把标题与副标题设成 `error`。
+  - `MiuixListButton` = `BasicComponent` 整行按钮（primary 文字 / `destructive` 用 `error`；`centered` 用 `BasicComponent` 的 content 重载居中 `Text`）。
+  - `MiuixListIconTile` 自绘圆角块（沿用 0.2237 圆角比例；仍用 Mochi 的 `LocalContentColor` 给行内 Mochi 图标传色，B6 一起换）；`MiuixListStatusChip`、`MiuixListTrailingValue`、`MiuixListDisclosure`（箭头旋转 90° 展开）同文件自绘，只用 miuix token。
+- 文字阶梯（`MiuixAppTextStyles`，`RssTheme.kt`）：为配合 miuix `BasicComponent`（标题取 `headline1` 字号、Medium；副标题取 `body2` 字号），补 `headline1 = 15sp`、`body2 = 13sp`；`CompactSettingsTextStyles` 与 `FeatureSettingsScaffold` 里的 `MochiHostTheme` 嵌套已删除（Mochi 侧只剩 `RssTextStyles` 给未迁移组件兜底）。
+- **lint 坑**：`MiuixList.kt` 里两处 `RoundedCornerShape` 触发 `MochiCircularCorner`（要求用 `MochiRoundedRectangle`）；这是 miuix token 自绘件，不该遵守 Mochi 形状规则，加 `@SuppressLint("MochiCircularCorner")` 放行（B7 删整套 Mochi lint 规则时一并清掉）。
+- **未纳入本批（B5）**：懒加载分组 DSL `mochiListSection(key, header, footer) { row { } / rows(items) { } }`（5 个文件 11 处：TimelineShared / TimelineScreen / ScopedTimelineScreen / FeedsScreen / RulesScreen）。它靠 `LocalMochiListItemSpacing` + 分段画卡（`coverItemSpacing`）与外层 `MochiLazyCompactTitleScaffold` 的 `contentSpacing` 强绑定，必须和 B5 的 miuix 脚手架（`LazyColumn` + `Card` 分段）一起设计。本批已把其中的行换成 `MiuixListRow`，卡片表面/分段仍由 Mochi 分段提供，过渡期视觉可接受。
+- **未纳入本批（B6）**：`MochiSuggestionField`（FeedEditorSheet 1 处，miuix 无「带候选建议的输入」组件）；`MochiSwipeRow`/`MochiSwipeAction`、`MochiPill`/`MochiCapsule`/`MochiCompactSurface` 等缺口中 B4 范围外的部分照旧。
+- 真机观感未验证：行高 56dp（`BasicComponent` 自带 `heightIn(min = 56.dp)`，比 Mochi 的 52dp 高）、行内边距 16dp、`Card` 浅色白卡配 Mochi 脚手架的白底在 B5 换 `Scaffold(surface)` 前可能对比偏弱。
 
 ## 4. 文档索引
 
