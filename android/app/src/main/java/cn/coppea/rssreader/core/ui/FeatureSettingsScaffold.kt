@@ -6,20 +6,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
-import cn.coppea.rssreader.core.theme.CompactSettingsTextStyles
 import cn.coppea.rssreader.core.theme.appTone
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListIconTile
-import ui.feice.mochi.list.MochiListLeadingStyle
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiCompactTitleScaffold
-import ui.feice.mochi.theme.MochiHostTheme
-import ui.feice.mochi.theme.MochiTheme
 
 /**
- * 设置体系的统一骨架：内容区套一层紧凑文字（行标题 15、分组小标题 13 半粗、脚注 12），
- * 分组间距从 28dp 收到 18dp；顶栏标题仍是 17sp。只包内容，不动顶栏与系统主题。
+ * 设置体系的统一骨架：顶栏仍是 Mochi 的紧凑标题脚手架（B5 换 miuix 顶栏），
+ * 内容区的文字阶梯由根 `MiuixTheme(textStyles = MiuixAppTextStyles)` 提供，
+ * B4 起设置行已全部是 miuix 组件，不再包 Mochi 的紧凑文字主题。
  */
 @Composable
 fun FeatureSettingsScaffold(
@@ -36,17 +30,7 @@ fun FeatureSettingsScaffold(
         actions = actions,
         contentSpacing = 18.dp,
     ) {
-        val column: ColumnScope = this
-        MochiHostTheme(
-            colors = MochiTheme.colorScheme,
-            textStyles = CompactSettingsTextStyles,
-            shapes = MochiTheme.shapes,
-            motionScheme = MochiTheme.motionScheme,
-            materials = MochiTheme.materials,
-            shadows = MochiTheme.shadows,
-        ) {
-            column.content()
-        }
+        content()
     }
 }
 
@@ -59,14 +43,12 @@ fun SettingsErrorRow(
     onRetry: (() -> Unit)? = null,
 ) {
     val orange = appTone(AppTone.Orange)
-    MochiListSection {
-        MochiListRow(
+    MiuixListSection {
+        MiuixListRow(
             title = if (onRetry != null) "$title，$retryLabel" else title,
             subtitle = message,
-            leadingStyle = MochiListLeadingStyle.Tile,
-            leadingSize = 30.dp,
             leading = {
-                MochiListIconTile(containerColor = orange, size = 30.dp) {
+                MiuixListIconTile(containerColor = orange, size = 30.dp) {
                     MochiLucideIcon("refresh-cw", size = 14.dp)
                 }
             },

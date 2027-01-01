@@ -13,15 +13,15 @@ import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
 import ui.feice.mochi.basic.MochiBarButton
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 
 private val TRANSLATE_PROVIDERS = listOf("bilibili", "shared", "custom")
 private val TRANSLATE_PROVIDER_LABELS = persistentListOf("B站免费", "复用总结", "自定义")
@@ -171,13 +171,13 @@ fun AiSettingsScreen(
         },
     ) {
         if (loading) {
-            MochiListSection {
-                MochiListRow(title = "正在读取 AI 配置…", loading = true)
+            MiuixListSection {
+                MiuixListRow(title = "正在读取 AI 配置…", loading = true)
             }
             return@SettingsFormScaffold
         }
 
-        MochiListSection(
+        MiuixListSection(
             header = "总结通道（OpenAI 兼容）",
             footer = "多个模型可用英文逗号分隔，调用失败时服务端会自动顺延回退。",
         ) {
@@ -214,7 +214,7 @@ fun AiSettingsScreen(
                 onValueChange = { summaryPromptExtra = it },
                 placeholder = "可选附加总结要求",
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "摘要补充背景知识",
                 subtitle = "在摘要与作者立场后另附一行模型常识背景，可能不准确，默认关闭",
                 trailing = {
@@ -224,10 +224,10 @@ fun AiSettingsScreen(
                     )
                 },
             )
-            MochiListButton(
+            MiuixListButton(
                 text = if (testingSummary) "正在测试总结通道…" else "保存并测试总结通道",
                 onClick = {
-                    if (testingSummary || saving) return@MochiListButton
+                    if (testingSummary || saving) return@MiuixListButton
                     testingSummary = true
                     summaryTestResult = null
                     scope.launch {
@@ -257,7 +257,7 @@ fun AiSettingsScreen(
                 },
             )
             summaryTestResult?.let { res ->
-                MochiListRow(
+                MiuixListRow(
                     title = if (res.ok) "通道正常" else "通道测试失败",
                     subtitle = if (res.ok) {
                         "${res.model.orEmpty()} (${res.latencyMs}ms) ${res.sample.orEmpty()}".trim()
@@ -268,7 +268,7 @@ fun AiSettingsScreen(
             }
         }
 
-        MochiListSection(
+        MiuixListSection(
             header = "翻译通道",
             footer = "默认使用 B 站免费 Index-Translate-9B 接口，无需 API Key。",
         ) {
@@ -336,10 +336,10 @@ fun AiSettingsScreen(
                 selectedIndex = DISPLAY_MODES.indexOf(defaultDisplay).coerceAtLeast(0),
                 onSelect = { idx -> defaultDisplay = DISPLAY_MODES.getOrElse(idx) { "bilingual" } },
             )
-            MochiListButton(
+            MiuixListButton(
                 text = if (testingTranslate) "正在测试翻译通道…" else "保存并测试翻译通道",
                 onClick = {
-                    if (testingTranslate || saving) return@MochiListButton
+                    if (testingTranslate || saving) return@MiuixListButton
                     testingTranslate = true
                     translateTestResult = null
                     scope.launch {
@@ -369,7 +369,7 @@ fun AiSettingsScreen(
                 },
             )
             translateTestResult?.let { res ->
-                MochiListRow(
+                MiuixListRow(
                     title = if (res.ok) "通道正常" else "通道测试失败",
                     subtitle = if (res.ok) {
                         "${res.model.orEmpty()} (${res.latencyMs}ms) ${res.sample.orEmpty()}".trim()
@@ -381,11 +381,11 @@ fun AiSettingsScreen(
         }
 
         if (summaryKeyClearable || translateKeyClearable) {
-            MochiListSection(
+            MiuixListSection(
                 footer = "清空 Key 需点击右上角「保存」后生效；保存前原 Key 仍可使用。",
             ) {
                 if (summaryKeyClearable) {
-                    MochiListButton(
+                    MiuixListButton(
                         text = if (clearSummaryKey) "撤销清空已存总结 Key" else "清空已存总结 Key",
                         destructive = !clearSummaryKey,
                         centered = true,
@@ -395,7 +395,7 @@ fun AiSettingsScreen(
                     )
                 }
                 if (translateKeyClearable) {
-                    MochiListButton(
+                    MiuixListButton(
                         text = if (clearTranslateKey) "撤销清空已存翻译 Key" else "清空已存翻译 Key",
                         destructive = !clearTranslateKey,
                         centered = true,

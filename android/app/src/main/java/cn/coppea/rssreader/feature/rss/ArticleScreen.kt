@@ -83,6 +83,9 @@ import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
+import cn.coppea.rssreader.core.ui.MiuixListIconTile
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixSearchField
 import cn.coppea.rssreader.core.ui.MiuixSheet
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
@@ -115,10 +118,6 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiLightboxState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.icons.rememberMochiLucideIcon
-import ui.feice.mochi.list.MochiListIconTile
-import ui.feice.mochi.list.MochiListLeadingStyle
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.theme.LocalContentColor
@@ -1291,13 +1290,12 @@ fun ArticleScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.padding(bottom = 20.dp),
         ) {
-            MochiListSection {
-                MochiListRow(
+            MiuixListSection {
+                MiuixListRow(
                     title = sheetFeedName.ifBlank { "查看订阅源" },
                     subtitle = sheetFeedHost.ifBlank { null },
-                    leadingStyle = MochiListLeadingStyle.Tile,
                     leading = {
-                        MochiListIconTile(containerColor = orange) {
+                        MiuixListIconTile(containerColor = orange) {
                             MochiLucideIcon("rss", size = 16.dp)
                         }
                     },
@@ -1316,8 +1314,8 @@ fun ArticleScreen(
                 )
             }
 
-            MochiListSection(header = "双语阅读") {
-                MochiListRow(
+            MiuixListSection(header = "双语阅读") {
+                MiuixListRow(
                     title = "双语翻译",
                     subtitle = when {
                         translating -> "正在翻译 $translateDone/$translateTotal"
@@ -1389,12 +1387,11 @@ fun ArticleScreen(
             }
 
             // 已读状态
-            MochiListSection {
-                MochiListRow(
+            MiuixListSection {
+                MiuixListRow(
                     title = if (isRead) "标为未读" else "标为已读",
-                    leadingStyle = MochiListLeadingStyle.Tile,
                     leading = {
-                        MochiListIconTile(containerColor = blue) {
+                        MiuixListIconTile(containerColor = blue) {
                             MochiLucideIcon(if (isRead) "mail" else "check", size = 16.dp)
                         }
                     },

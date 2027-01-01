@@ -13,15 +13,15 @@ import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
-import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 
 @Composable
@@ -50,22 +50,22 @@ fun CacheSyncSettingsScreen(
         title = "离线缓存与同步",
         navigationIcon = { MochiBackButton(history = backTitle) },
     ) {
-        MochiListSection(
+        MiuixListSection(
             header = "离线缓存与同步",
             footer = "弱网或离线时自动读取本地 SQLite 缓存，操作队列会在联网后自动回传服务端。",
         ) {
-            MochiListRow(
+            MiuixListRow(
                 title = "已缓存正文",
                 subtitle = "摘要 ${cacheStats.cachedEntries} 篇，AI 结果 ${cacheStats.cachedAi} 条",
                 trailing = {
-                    MochiListTrailingValue("${cacheStats.cachedContents} 篇")
+                    MiuixListTrailingValue("${cacheStats.cachedContents} 篇")
                 },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "待同步离线操作",
                 value = if (cacheStats.pendingMutations > 0) "${cacheStats.pendingMutations} 条" else "已同步",
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "本地数据库大小",
                 value = RssFormatters.formatBytes(cacheStats.dbSizeBytes),
             )
@@ -87,7 +87,7 @@ fun CacheSyncSettingsScreen(
                     store.updatePrefs { it.copy(offlineMaxArticles = max) }
                 },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "仅 Wi-Fi 后台预缓存",
                 trailing = {
                     Switch(
@@ -98,10 +98,10 @@ fun CacheSyncSettingsScreen(
                     )
                 },
             )
-            MochiListButton(
+            MiuixListButton(
                 text = if (syncingNow) "正在同步并预缓存…" else "立即同步并预缓存未读",
                 onClick = {
-                    if (syncingNow) return@MochiListButton
+                    if (syncingNow) return@MiuixListButton
                     syncingNow = true
                     scope.launch {
                         try {
@@ -123,8 +123,8 @@ fun CacheSyncSettingsScreen(
             )
         }
 
-        MochiListSection {
-            MochiListButton(
+        MiuixListSection {
+            MiuixListButton(
                 text = "清空本地正文缓存",
                 destructive = true,
                 centered = true,

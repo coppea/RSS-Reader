@@ -36,10 +36,15 @@ import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListIconTile
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixListStatusChip
+import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixSheet
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
-import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import kotlinx.collections.immutable.persistentListOf
@@ -52,12 +57,6 @@ import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListIconTile
-import ui.feice.mochi.list.MochiListLeadingStyle
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.list.MochiListStatusChip
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
@@ -261,11 +260,10 @@ fun FeedsScreen(
 
         mochiListSection(key = "starred-entry") {
             row(key = "starred-entry-row") {
-                MochiListRow(
+                MiuixListRow(
                     title = "星标文章",
-                    leadingStyle = MochiListLeadingStyle.Tile,
                     leading = {
-                        MochiListIconTile(containerColor = amber) {
+                        MiuixListIconTile(containerColor = amber) {
                             MochiLucideIcon("star", size = 16.dp)
                         }
                     },
@@ -281,11 +279,10 @@ fun FeedsScreen(
                 )
             }
             row(key = "search-entry-row") {
-                MochiListRow(
+                MiuixListRow(
                     title = "搜索文章",
-                    leadingStyle = MochiListLeadingStyle.Tile,
                     leading = {
-                        MochiListIconTile(containerColor = blue) {
+                        MiuixListIconTile(containerColor = blue) {
                             MochiLucideIcon("search", size = 16.dp)
                         }
                     },
@@ -303,12 +300,11 @@ fun FeedsScreen(
                             targetValue = if (errorSectionExpanded) 90f else 0f,
                             label = "error-chevron",
                         )
-                        MochiListRow(
+                        MiuixListRow(
                             title = "需要关注（${errorFeeds.size}）",
                             subtitle = if (errorSectionExpanded) "点此收起" else "有订阅源更新异常，点此展开",
-                            leadingStyle = MochiListLeadingStyle.Tile,
                             leading = {
-                                MochiListIconTile(containerColor = red) {
+                                MiuixListIconTile(containerColor = red) {
                                     MochiLucideIcon("info", size = 16.dp)
                                 }
                             },
@@ -335,11 +331,11 @@ fun FeedsScreen(
                                         openFeedActions(feed)
                                     },
                                 ) {
-                                    MochiListRow(
+                                    MiuixListRow(
                                         title = feedTitle,
                                         subtitle = feed.lastError.orEmpty(),
                                         trailing = {
-                                            MochiListStatusChip(
+                                            MiuixListStatusChip(
                                                 text = "异常",
                                                 containerColor = softTint(red),
                                                 contentColor = red,
@@ -415,15 +411,14 @@ fun FeedsScreen(
                                 openGroupActions(groupName)
                             },
                         ) {
-                            MochiListRow(
+                            MiuixListRow(
                                 title = groupName,
                                 subtitle = "${feeds.size} 个订阅源",
                                 modifier = Modifier.semantics {
                                     stateDescription = if (isExpanded) "已展开" else "已收起"
                                 },
-                                leadingStyle = MochiListLeadingStyle.Tile,
                                 leading = {
-                                    MochiListIconTile(containerColor = blue) {
+                                    MiuixListIconTile(containerColor = blue) {
                                         MochiLucideIcon("folder", size = 16.dp)
                                     }
                                 },
@@ -433,7 +428,7 @@ fun FeedsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         if (groupUnread > 0) {
-                                            MochiListTrailingValue("$groupUnread 未读")
+                                            MiuixListTrailingValue("$groupUnread 未读")
                                         }
                                         MochiCompactSurface(
                                             color = Color.Transparent,
@@ -466,10 +461,9 @@ fun FeedsScreen(
 
                     if (isExpanded) {
                         row(key = "all-$groupName") {
-                            MochiListRow(
+                            MiuixListRow(
                                 title = "查看全部文章",
                                 chevron = true,
-                                leadingStyle = MochiListLeadingStyle.Symbol,
                                 leading = {
                                     MochiLucideIcon("layers", size = 17.dp)
                                 },
@@ -509,21 +503,21 @@ fun FeedsScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
                                                 if (hasError) {
-                                                    MochiListStatusChip(
+                                                    MiuixListStatusChip(
                                                         text = "异常",
                                                         containerColor = softTint(red),
                                                         contentColor = red,
                                                     )
                                                 }
                                                 if (feed.unreadCount > 0) {
-                                                    MochiListTrailingValue("${feed.unreadCount} 未读")
+                                                    MiuixListTrailingValue("${feed.unreadCount} 未读")
                                                 }
                                             }
                                         }
                                     } else {
                                         null
                                     }
-                                    MochiListRow(
+                                    MiuixListRow(
                                         title = feedTitle,
                                         subtitle = subtitleText,
                                         trailing = trailingContent,
@@ -563,8 +557,8 @@ fun FeedsScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.padding(bottom = 18.dp),
             ) {
-                MochiListSection(header = "订阅操作") {
-                    MochiListButton(
+                MiuixListSection(header = "订阅操作") {
+                    MiuixListButton(
                         text = "编辑订阅源",
                         onClick = {
                             feedActionSheet.hide()
@@ -572,7 +566,7 @@ fun FeedsScreen(
                             editorSheet.show()
                         },
                     )
-                    MochiListButton(
+                    MiuixListButton(
                         text = "刷新此订阅源",
                         onClick = {
                             feedActionSheet.hide()
@@ -586,7 +580,7 @@ fun FeedsScreen(
                         },
                     )
                     if (target.unreadCount > 0) {
-                        MochiListButton(
+                        MiuixListButton(
                             text = "全部标为已读",
                             onClick = {
                                 feedActionSheet.hide()
@@ -601,15 +595,15 @@ fun FeedsScreen(
                     }
                 }
 
-                MochiListSection(header = "内容规则") {
-                    MochiListButton(
+                MiuixListSection(header = "内容规则") {
+                    MiuixListButton(
                         text = "为此源新建内容规则",
                         onClick = {
                             feedActionSheet.hide()
                             onCreateRuleForFeed(target.id)
                         },
                     )
-                    MochiListButton(
+                    MiuixListButton(
                         text = "管理全部内容规则",
                         onClick = {
                             feedActionSheet.hide()
@@ -618,8 +612,8 @@ fun FeedsScreen(
                     )
                 }
 
-                MochiListSection {
-                    MochiListButton(
+                MiuixListSection {
+                    MiuixListButton(
                         text = "删除此订阅源",
                         destructive = true,
                         centered = true,
@@ -655,8 +649,8 @@ fun FeedsScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.padding(bottom = 18.dp),
             ) {
-                MochiListSection(header = "分组操作") {
-                    MochiListButton(
+                MiuixListSection(header = "分组操作") {
+                    MiuixListButton(
                         text = "查看全部文章",
                         onClick = {
                             groupActionSheet.hide()
@@ -666,7 +660,7 @@ fun FeedsScreen(
                         },
                     )
                     if (group != DEFAULT_FEED_GROUP) {
-                        MochiListButton(
+                        MiuixListButton(
                             text = "重命名分组",
                             onClick = {
                                 groupActionSheet.hide()
@@ -675,7 +669,7 @@ fun FeedsScreen(
                         )
                     }
                     if (groupUnread > 0) {
-                        MochiListButton(
+                        MiuixListButton(
                             text = "分组全部标为已读",
                             onClick = {
                                 groupActionSheet.hide()
@@ -689,7 +683,7 @@ fun FeedsScreen(
                         )
                     }
                     if (group != DEFAULT_FEED_GROUP) {
-                        MochiListButton(
+                        MiuixListButton(
                             text = "解散分组",
                             onClick = {
                                 groupActionSheet.hide()
@@ -699,15 +693,15 @@ fun FeedsScreen(
                     }
                 }
 
-                MochiListSection(header = "内容规则") {
-                    MochiListButton(
+                MiuixListSection(header = "内容规则") {
+                    MiuixListButton(
                         text = "为此分组新建内容规则",
                         onClick = {
                             groupActionSheet.hide()
                             onCreateRuleForGroup(group)
                         },
                     )
-                    MochiListButton(
+                    MiuixListButton(
                         text = "管理全部内容规则",
                         onClick = {
                             groupActionSheet.hide()
@@ -754,7 +748,7 @@ fun FeedsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.padding(bottom = 18.dp),
         ) {
-            MochiListSection {
+            MiuixListSection {
                 MiuixTextFieldRow(
                     title = "名称",
                     value = renameGroupInput,
@@ -767,8 +761,8 @@ fun FeedsScreen(
                 )
             }
             if (!renameGroupError.isNullOrBlank()) {
-                MochiListSection {
-                    MochiListRow(
+                MiuixListSection {
+                    MiuixListRow(
                         title = "无法重命名",
                         subtitle = renameGroupError,
                         destructive = true,

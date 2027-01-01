@@ -33,6 +33,9 @@ import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixListDefaults
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListStatusChip
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
@@ -47,9 +50,6 @@ import ui.feice.mochi.basic.MochiChipGroup
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListDefaults
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListStatusChip
 import ui.feice.mochi.list.MochiLoadMoreEffect
 import ui.feice.mochi.list.MochiLoadMoreState
 import ui.feice.mochi.list.mochiListSection
@@ -138,7 +138,7 @@ fun TimelineScreen(
         title = "阅读",
         listState = listState,
         // 有分组胶囊时：标题区到胶囊收紧为 12dp，胶囊到首卡不再叠默认区块间距；没有胶囊时回到 mochi 默认节奏
-        contentSpacing = if (groupChips.isEmpty()) MochiListDefaults.SectionSpacing else 12.dp,
+        contentSpacing = if (groupChips.isEmpty()) MiuixListDefaults.SectionSpacing else 12.dp,
         // 未读开关放进会随列表滚动滚走的筛选行，标题栏右侧留空后没有任何常驻按钮抢注意力
         searchBar = if (state.config.isReady && groupChips.isNotEmpty()) {
             {
@@ -206,7 +206,7 @@ fun TimelineScreen(
             if (state.isOffline || state.pendingSyncCount > 0) {
                 mochiListSection(key = "offline-banner") {
                     row(key = "offline-banner-row") {
-                        MochiListRow(
+                        MiuixListRow(
                             title = if (state.isOffline) "当前离线，展示本地缓存" else "有 ${state.pendingSyncCount} 条操作待同步",
                             subtitle = if (state.isOffline && state.pendingSyncCount > 0) {
                                 "${state.pendingSyncCount} 条离线操作将在联网后自动回传"
@@ -214,7 +214,7 @@ fun TimelineScreen(
                                 "点此立即重试同步"
                             },
                             trailing = {
-                                MochiListStatusChip(
+                                MiuixListStatusChip(
                                     text = if (state.isOffline) "离线" else "待同步",
                                     containerColor = softTint(amber),
                                     contentColor = amber,
@@ -236,7 +236,7 @@ fun TimelineScreen(
             if (!state.selectedLabel.isNullOrBlank()) {
                 mochiListSection(key = "label-filter") {
                     row(key = "label-filter-row") {
-                        MochiListRow(
+                        MiuixListRow(
                             title = "标签筛选：${state.selectedLabel}",
                             value = "清除",
                             onClick = { scope.launch { store.selectLabel(null) } },

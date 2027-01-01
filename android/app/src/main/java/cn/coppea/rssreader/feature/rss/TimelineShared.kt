@@ -13,7 +13,8 @@ import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
-import cn.coppea.rssreader.core.ui.MochiListTrailingValue
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
@@ -23,7 +24,6 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiLoadMore
 import ui.feice.mochi.list.MochiLoadMoreState
 import ui.feice.mochi.list.MochiSwipeAction
@@ -156,11 +156,11 @@ internal fun markAllReadWithUndo(
 internal fun LazyListScope.timelineErrorBanner(error: String, onRetry: () -> Unit) {
     mochiListSection(key = "error-banner") {
         row(key = "error-banner-row") {
-            MochiListRow(
+            MiuixListRow(
                 title = "加载失败",
                 subtitle = error,
                 trailing = {
-                    MochiListTrailingValue("重试")
+                    MiuixListTrailingValue("重试")
                 },
                 onClick = onRetry,
             )

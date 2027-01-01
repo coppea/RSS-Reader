@@ -5,11 +5,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import kotlinx.collections.immutable.persistentListOf
 import top.yukonga.miuix.kmp.basic.Switch
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 
 @Composable
@@ -25,7 +25,7 @@ fun ReadingSettingsScreen(
         title = "阅读与交互",
         navigationIcon = { MochiBackButton(history = backTitle) },
     ) {
-        MochiListSection(
+        MiuixListSection(
             header = "列表与交互",
             footer = "所有阅读与交互偏好均即时生效并自动保存在本机。",
         ) {
@@ -38,7 +38,7 @@ fun ReadingSettingsScreen(
                     store.updatePrefs { it.copy(defaultFilter = target) }
                 },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "列表显示缩略图",
                 trailing = {
                     Switch(
@@ -49,7 +49,7 @@ fun ReadingSettingsScreen(
                     )
                 },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "音量键上下切换",
                 subtitle = "阅读时按音量上键切换上一篇，音量下键切换下一篇",
                 trailing = {

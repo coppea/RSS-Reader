@@ -13,13 +13,13 @@ import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
-import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 
 private val RETENTION_OPTIONS = listOf(30, 60, 90, 180, 365, 0)
@@ -54,15 +54,15 @@ fun RetentionSettingsScreen(
         title = "文章留存与清理",
         navigationIcon = { MochiBackButton(history = backTitle) },
     ) {
-        MochiListSection(
+        MiuixListSection(
             header = "文章留存与清理",
             footer = "自动清理仅删除超期且未加星标的旧文章，星标文章永久保留。",
         ) {
-            MochiListRow(
+            MiuixListRow(
                 title = "可清理旧文章",
                 subtitle = ret?.lastPurgeAt?.let { "上次清理：${RssFormatters.relativeTime(it)}" },
                 trailing = if (expirableText != null) {
-                    { MochiListTrailingValue(expirableText) }
+                    { MiuixListTrailingValue(expirableText) }
                 } else {
                     null
                 },
@@ -85,16 +85,16 @@ fun RetentionSettingsScreen(
             )
         }
 
-        MochiListSection {
-            MochiListButton(
+        MiuixListSection {
+            MiuixListButton(
                 text = if (purging) "正在清理…" else "立即清理过期未星标文章",
                 destructive = true,
                 centered = true,
                 onClick = {
-                    if (purging) return@MochiListButton
+                    if (purging) return@MiuixListButton
                     if (ret == null || ret.retentionDays <= 0) {
                         toast.show("请先选择大于 0 的保留天数")
-                        return@MochiListButton
+                        return@MiuixListButton
                     }
                     confirmPurge = true
                 },

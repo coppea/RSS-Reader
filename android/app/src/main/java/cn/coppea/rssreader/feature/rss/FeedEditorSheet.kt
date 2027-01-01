@@ -19,6 +19,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.ui.AppSheetState
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListDisclosure
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixSheet
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.toImmutableList
@@ -28,10 +32,6 @@ import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiSuggestionField
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListDisclosure
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 
 @Composable
 fun FeedEditorSheet(
@@ -146,7 +146,7 @@ fun FeedEditorSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.padding(bottom = 18.dp),
         ) {
-            MochiListSection(header = "基本信息") {
+            MiuixListSection(header = "基本信息") {
                 if (isNew) {
                     MiuixTextFieldRow(
                         title = "地址",
@@ -159,7 +159,7 @@ fun FeedEditorSheet(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
                 } else {
-                    MochiListRow(
+                    MiuixListRow(
                         title = "订阅地址",
                         subtitle = editingFeed.url,
                     )
@@ -182,8 +182,8 @@ fun FeedEditorSheet(
             )
 
             if (!errorText.isNullOrBlank()) {
-                MochiListSection {
-                    MochiListRow(
+                MiuixListSection {
+                    MiuixListRow(
                         title = "保存失败",
                         subtitle = errorText,
                         destructive = true,
@@ -191,14 +191,14 @@ fun FeedEditorSheet(
                 }
             }
 
-            MochiListSection {
-                MochiListDisclosure(
+            MiuixListSection {
+                MiuixListDisclosure(
                     title = "高级选项",
                     subtitle = if (isNew) "代理、抓取原文" else "代理、抓取原文、定时更新",
                     expanded = advancedExpanded,
                     onExpandedChange = { advancedExpanded = it },
                 ) {
-                    MochiListRow(
+                    MiuixListRow(
                         title = "走海外代理/中继",
                         subtitle = "适用于国内直连超时的源",
                         trailing = {
@@ -208,7 +208,7 @@ fun FeedEditorSheet(
                             )
                         },
                     )
-                    MochiListRow(
+                    MiuixListRow(
                         title = "自动抓取原文",
                         subtitle = "新文章入库时提前抓取正文，只对之后入库的文章生效",
                         trailing = {
@@ -219,7 +219,7 @@ fun FeedEditorSheet(
                         },
                     )
                     if (!isNew) {
-                        MochiListRow(
+                        MiuixListRow(
                             title = "启用定时更新",
                             trailing = {
                                 Switch(
@@ -234,8 +234,8 @@ fun FeedEditorSheet(
 
             if (!isNew) {
                 if (onCreateRuleForFeed != null) {
-                    MochiListSection(header = "内容规则") {
-                        MochiListButton(
+                    MiuixListSection(header = "内容规则") {
+                        MiuixListButton(
                             text = "为此源新建内容规则",
                             onClick = {
                                 val feedId = editingFeed.id
@@ -245,8 +245,8 @@ fun FeedEditorSheet(
                         )
                     }
                 }
-                MochiListSection {
-                    MochiListButton(
+                MiuixListSection {
+                    MiuixListButton(
                         text = "删除此订阅源",
                         destructive = true,
                         centered = true,

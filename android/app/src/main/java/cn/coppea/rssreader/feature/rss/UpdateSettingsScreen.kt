@@ -13,14 +13,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
-import cn.coppea.rssreader.core.ui.MochiListTrailingValue
 import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import cn.coppea.rssreader.feature.update.AppUpdater
 import cn.coppea.rssreader.feature.update.UpdatePhase
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 
 @Composable
@@ -66,18 +66,18 @@ fun UpdateSettingsScreen(
         title = "版本与更新",
         navigationIcon = { MochiBackButton(history = backTitle) },
     ) {
-        MochiListSection(header = "版本信息") {
-            MochiListRow(
+        MiuixListSection(header = "版本信息") {
+            MiuixListRow(
                 title = "当前版本",
                 subtitle = "仓库 coppea/RSS-Reader",
                 trailing = {
-                    MochiListTrailingValue(updater.localTag)
+                    MiuixListTrailingValue(updater.localTag)
                 },
             )
-            MochiListButton(
+            MiuixListButton(
                 text = if (phase is UpdatePhase.Checking) "正在检查更新…" else "检查更新",
                 onClick = {
-                    if (phase is UpdatePhase.Checking) return@MochiListButton
+                    if (phase is UpdatePhase.Checking) return@MiuixListButton
                     updater.check()
                 },
             )
@@ -85,33 +85,33 @@ fun UpdateSettingsScreen(
 
         when (val p = phase) {
             UpdatePhase.Idle, UpdatePhase.Checking -> Unit
-            is UpdatePhase.Latest -> MochiListSection(header = "更新状态") {
-                MochiListRow(title = "已是最新版 ${p.tag}")
+            is UpdatePhase.Latest -> MiuixListSection(header = "更新状态") {
+                MiuixListRow(title = "已是最新版 ${p.tag}")
             }
-            is UpdatePhase.Dev -> MochiListSection(header = "更新状态") {
-                MochiListRow(title = "当前为测试版", subtitle = "远端最新 ${p.remoteTag}")
+            is UpdatePhase.Dev -> MiuixListSection(header = "更新状态") {
+                MiuixListRow(title = "当前为测试版", subtitle = "远端最新 ${p.remoteTag}")
             }
-            is UpdatePhase.Available -> MochiListSection(header = "更新状态") {
-                MochiListRow(
+            is UpdatePhase.Available -> MiuixListSection(header = "更新状态") {
+                MiuixListRow(
                     title = "发现新版本 ${p.tag}",
                     subtitle = p.size?.takeIf { it > 0L }?.let { "安装包 ${RssFormatters.formatBytes(it)}" },
                 )
-                MochiListButton(text = "下载", onClick = { requestDownload(p) })
-                MochiListButton(text = "在浏览器打开 Releases", onClick = openReleases)
+                MiuixListButton(text = "下载", onClick = { requestDownload(p) })
+                MiuixListButton(text = "在浏览器打开 Releases", onClick = openReleases)
             }
-            is UpdatePhase.Started -> MochiListSection(header = "更新状态") {
-                MochiListRow(
+            is UpdatePhase.Started -> MiuixListSection(header = "更新状态") {
+                MiuixListRow(
                     title = "已开始下载 ${p.tag}",
                     subtitle = "完成后在通知栏点下载完成通知安装",
                 )
             }
-            is UpdatePhase.Failed -> MochiListSection(header = "更新状态") {
-                MochiListRow(title = p.message, subtitle = "可重新检查，或用浏览器打开 Releases")
-                MochiListButton(text = "在浏览器打开 Releases", onClick = openReleases)
+            is UpdatePhase.Failed -> MiuixListSection(header = "更新状态") {
+                MiuixListRow(title = p.message, subtitle = "可重新检查，或用浏览器打开 Releases")
+                MiuixListButton(text = "在浏览器打开 Releases", onClick = openReleases)
             }
         }
 
-        MochiListSection(
+        MiuixListSection(
             header = "下载线路",
             footer = "可选：填写 GitHub 代理前缀（如 https://gh-proxy.com/），留空直连。仅影响安装包下载，检查更新始终直连 GitHub API。",
         ) {
@@ -125,7 +125,7 @@ fun UpdateSettingsScreen(
                 placeholder = "https://gh-proxy.com/",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
-            MochiListButton(
+            MiuixListButton(
                 text = "保存代理前缀",
                 onClick = {
                     AppUpdater.normalizeProxyPrefix(proxyInput)

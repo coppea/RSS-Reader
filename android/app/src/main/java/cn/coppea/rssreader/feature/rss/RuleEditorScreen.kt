@@ -19,6 +19,9 @@ import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.core.ui.MochiPill
@@ -28,9 +31,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.theme.MochiTheme
 
 private val RULE_SCOPES = listOf("global", "group", "feed")
@@ -325,13 +325,13 @@ fun RuleEditorScreen(
         },
     ) {
         if (loadingInitial) {
-            MochiListSection {
-                MochiListRow(title = "正在加载规则…", loading = true)
+            MiuixListSection {
+                MiuixListRow(title = "正在加载规则…", loading = true)
             }
             return@SettingsFormScaffold
         }
 
-        MochiListSection(header = "基本信息") {
+        MiuixListSection(header = "基本信息") {
             MiuixTextFieldRow(
                 title = "名称",
                 value = name,
@@ -358,7 +358,7 @@ fun RuleEditorScreen(
             )
             if (ruleScope == "group") {
                 if (groups.isEmpty()) {
-                    MochiListRow(title = "选择分组", subtitle = "暂无可用分组，请先添加订阅源")
+                    MiuixListRow(title = "选择分组", subtitle = "暂无可用分组，请先添加订阅源")
                 } else {
                     MiuixPickerRow(
                         title = "选择分组",
@@ -373,7 +373,7 @@ fun RuleEditorScreen(
             }
             if (ruleScope == "feed") {
                 if (feeds.isEmpty()) {
-                    MochiListRow(title = "选择订阅源", subtitle = "暂无可用订阅源，请先添加订阅源")
+                    MiuixListRow(title = "选择订阅源", subtitle = "暂无可用订阅源，请先添加订阅源")
                 } else {
                     val feedIdx = feeds.indexOfFirst { it.id == selectedFeedId }.coerceAtLeast(0)
                     MiuixPickerRow(
@@ -394,7 +394,7 @@ fun RuleEditorScreen(
                 placeholder = "100（数字越小越先执行）",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "启用此规则",
                 trailing = {
                     Switch(
@@ -405,7 +405,7 @@ fun RuleEditorScreen(
             )
         }
 
-        MochiListSection(
+        MiuixListSection(
             header = "匹配条件",
             footer = "留空条件时，将命中当前作用域内的全部文章。",
         ) {
@@ -415,7 +415,7 @@ fun RuleEditorScreen(
                 selectedIndex = RULE_MATCH_MODES.indexOf(matchMode).coerceAtLeast(0),
                 onSelect = { idx -> matchMode = RULE_MATCH_MODES.getOrElse(idx) { "any" } },
             )
-            MochiListButton(
+            MiuixListButton(
                 text = "添加条件",
                 onClick = {
                     conditions = conditions + RuleConditionDto(
@@ -429,7 +429,7 @@ fun RuleEditorScreen(
         }
 
         conditions.forEachIndexed { idx, cond ->
-            MochiListSection(header = "条件 ${idx + 1}") {
+            MiuixListSection(header = "条件 ${idx + 1}") {
                 MiuixPickerRow(
                     title = "匹配字段",
                     options = RULE_FIELD_LABELS,
@@ -462,7 +462,7 @@ fun RuleEditorScreen(
                     },
                     placeholder = if (cond.op == "regex") "输入正则表达式" else "输入关键词",
                 )
-                MochiListRow(
+                MiuixListRow(
                     title = "区分大小写",
                     trailing = {
                         Switch(
@@ -475,7 +475,7 @@ fun RuleEditorScreen(
                         )
                     },
                 )
-                MochiListButton(
+                MiuixListButton(
                     text = "删除此条件",
                     destructive = true,
                     onClick = {
@@ -485,40 +485,40 @@ fun RuleEditorScreen(
             }
         }
 
-        MochiListSection(header = "执行动作") {
-            MochiListRow(
+        MiuixListSection(header = "执行动作") {
+            MiuixListRow(
                 title = "隐藏文章",
                 subtitle = "从默认阅读列表移入「规则隐藏」",
                 trailing = { Switch(checked = actionHide, onCheckedChange = { actionHide = it }) },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "折叠显示",
                 subtitle = "列表中收起为单行标题",
                 trailing = { Switch(checked = actionCollapse, onCheckedChange = { actionCollapse = it }) },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "自动标为已读",
                 trailing = { Switch(checked = actionMarkRead, onCheckedChange = { actionMarkRead = it }) },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "自动加星标",
                 trailing = { Switch(checked = actionStar, onCheckedChange = { actionStar = it }) },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "自动抓取原文",
                 subtitle = "入库时自动抓取正文",
                 trailing = { Switch(checked = actionAutoExtract, onCheckedChange = { actionAutoExtract = it }) },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "跳过 AI 处理",
                 subtitle = "不自动触发总结和翻译",
                 trailing = { Switch(checked = actionSkipAi, onCheckedChange = { actionSkipAi = it }) },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "打开时自动总结",
                 trailing = { Switch(checked = actionAutoSummary, onCheckedChange = { actionAutoSummary = it }) },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "打开时自动翻译",
                 trailing = { Switch(checked = actionAutoTranslate, onCheckedChange = { actionAutoTranslate = it }) },
             )
@@ -530,8 +530,8 @@ fun RuleEditorScreen(
             )
         }
 
-        MochiListSection(header = "应用与预览") {
-            MochiListRow(
+        MiuixListSection(header = "应用与预览") {
+            MiuixListRow(
                 title = "保存后立即回放存量文章",
                 subtitle = "可随时停用或删除规则撤销",
                 trailing = {
@@ -541,21 +541,21 @@ fun RuleEditorScreen(
                     )
                 },
             )
-            MochiListButton(
+            MiuixListButton(
                 text = if (previewing) "正在预览…" else "预览命中效果",
                 onClick = ::runPreview,
             )
         }
 
         preview?.let { res ->
-            MochiListSection(
+            MiuixListSection(
                 header = "预览结果（最近 ${res.checked} 篇中命中 ${res.matched} 篇）",
             ) {
                 if (res.samples.isEmpty()) {
-                    MochiListRow(title = "暂无命中示例")
+                    MiuixListRow(title = "暂无命中示例")
                 } else {
                     res.samples.forEach { sample ->
-                        MochiListRow(
+                        MiuixListRow(
                             title = sample.title.ifBlank { "无标题" },
                             leading = {
                                 MochiPill(
@@ -580,8 +580,8 @@ fun RuleEditorScreen(
         }
 
         if (!isNew) {
-            MochiListSection {
-                MochiListButton(
+            MiuixListSection {
+                MiuixListButton(
                     text = "删除此规则",
                     destructive = true,
                     centered = true,

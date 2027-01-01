@@ -33,6 +33,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.surfaceVariantTint
 import cn.coppea.rssreader.core.ui.AppSheetState
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixSheet
 import cn.coppea.rssreader.core.ui.MochiPill
 import coil.ImageLoader
@@ -42,8 +44,6 @@ import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.glow.mochiPressIndication
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
@@ -300,15 +300,15 @@ internal fun EntryQuickActionSheet(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
-                MochiListSection {
-                    MochiListButton(
+                MiuixListSection {
+                    MiuixListButton(
                         text = "此条及以上标为已读",
                         onClick = {
                             state.hide()
                             onMarkAboveRead(target)
                         },
                     )
-                    MochiListButton(
+                    MiuixListButton(
                         text = "此条及以下标为已读",
                         onClick = {
                             state.hide()

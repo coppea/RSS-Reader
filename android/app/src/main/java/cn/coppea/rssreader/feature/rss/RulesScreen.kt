@@ -24,6 +24,8 @@ import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixListIconTile
+import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MochiPill
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
@@ -33,9 +35,6 @@ import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListIconTile
-import ui.feice.mochi.list.MochiListLeadingStyle
-import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
@@ -116,19 +115,18 @@ fun RulesScreen(
     ) {
         if (loading && rules.isEmpty()) {
             mochiListSection(key = "loading") {
-                row(key = "spin") { MochiListRow(title = "正在加载规则…", loading = true) }
+                row(key = "spin") { MiuixListRow(title = "正在加载规则…", loading = true) }
             }
             return@MochiLazyCompactTitleScaffold
         }
 
         mochiListSection(key = "rule-hidden") {
             row(key = "rule-hidden-row") {
-                MochiListRow(
+                MiuixListRow(
                     title = "查看规则隐藏的文章",
                     subtitle = "检查被隐藏规则过滤掉的内容",
-                    leadingStyle = MochiListLeadingStyle.Tile,
                     leading = {
-                        MochiListIconTile(containerColor = slate) {
+                        MiuixListIconTile(containerColor = slate) {
                             MochiLucideIcon("eye-off", size = 16.dp)
                         }
                     },
@@ -200,7 +198,7 @@ fun RulesScreen(
                     actions = listOf(deleteAction),
                     fullSwipe = false,
                 ) {
-                    MochiListRow(
+                    MiuixListRow(
                         title = rule.name,
                         subtitle = condSummary,
                         trailing = {

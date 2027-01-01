@@ -21,6 +21,7 @@ import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixSearchField
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
@@ -35,7 +36,6 @@ import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiLoadMoreEffect
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
@@ -296,7 +296,7 @@ fun ScopedTimelineScreen(
         if (!selectedLabel.isNullOrBlank()) {
             mochiListSection(key = "label-filter") {
                 row(key = "label-filter-row") {
-                    MochiListRow(
+                    MiuixListRow(
                         title = "标签筛选：$selectedLabel",
                         value = "清除",
                         onClick = { selectedLabel = null },

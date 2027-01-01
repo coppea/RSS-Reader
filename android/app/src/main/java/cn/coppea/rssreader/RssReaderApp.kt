@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.RssTheme
 import cn.coppea.rssreader.core.ui.AppToastHost
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.rememberAppToastState
 import cn.coppea.rssreader.feature.rss.AiSettingsScreen
 import cn.coppea.rssreader.feature.rss.ArticleScreen
@@ -38,8 +40,6 @@ import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiCompactTitleScaffold
 import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
@@ -145,8 +145,8 @@ fun RssReaderApp(container: AppContainer) {
                         title = "页面不可用",
                         navigationIcon = { MochiBackButton(history = backTitle) },
                     ) {
-                        MochiListSection {
-                            MochiListRow(title = "未找到对应页面")
+                        MiuixListSection {
+                            MiuixListRow(title = "未找到对应页面")
                         }
                     }
                 },

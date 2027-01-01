@@ -13,12 +13,12 @@ import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListSection
 
 @Composable
 fun ServerSettingsScreen(
@@ -98,7 +98,7 @@ fun ServerSettingsScreen(
             )
         },
     ) {
-        MochiListSection(
+        MiuixListSection(
             header = "服务配置",
             footer = "公网地址仅支持 https://，本机或内网可使用 http://。Token 仅加密保存在本机 Android Keystore 中。",
         ) {
@@ -122,7 +122,7 @@ fun ServerSettingsScreen(
                 placeholder = "APP_TOKEN",
                 secure = true,
             )
-            MochiListButton(
+            MiuixListButton(
                 text = if (testing) "正在测试连接…" else "测试连接",
                 onClick = { submitTest() },
             )
@@ -131,8 +131,8 @@ fun ServerSettingsScreen(
         SettingsFormError(form)
 
         if (state.config.base.isNotBlank() || state.config.apiToken.isNotBlank()) {
-            MochiListSection {
-                MochiListButton(
+            MiuixListSection {
+                MiuixListButton(
                     text = "清空本地配置",
                     destructive = true,
                     centered = true,
