@@ -33,18 +33,19 @@ import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixButton
+import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
 import cn.coppea.rssreader.core.ui.MiuixListDefaults
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListStatusChip
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
+import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiChipGroup
 import ui.feice.mochi.basic.MochiEmptyState
@@ -52,8 +53,6 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiLoadMoreEffect
 import ui.feice.mochi.list.MochiLoadMoreState
-import ui.feice.mochi.list.mochiListSection
-import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
 @Composable
@@ -134,7 +133,7 @@ fun TimelineScreen(
     // 未读/全部：眼睛斜杠=只看未读（隐藏已读），眼睛=显示全部；沿用原 state.filter 语义
     val unreadOnly = state.filter == EntryFilter.UNREAD
 
-    MochiLazyCompactTitleScaffold(
+    MiuixLazyScaffold(
         title = "阅读",
         listState = listState,
         // 有分组胶囊时：标题区到胶囊收紧为 12dp，胶囊到首卡不再叠默认区块间距；没有胶囊时回到 mochi 默认节奏
@@ -192,7 +191,7 @@ fun TimelineScreen(
                             message = "配置服务器地址（如 https://rss.example.com）与 APP_TOKEN 后即可开始阅读。",
                             icon = { MochiLucideIcon("rss", size = 34.dp, tint = orange) },
                             action = {
-                                MochiButton(onClick = onOpenServerSettings) {
+                                MiuixButton(onClick = onOpenServerSettings) {
                                     Text("前往配置服务器")
                                 }
                             },
@@ -200,11 +199,11 @@ fun TimelineScreen(
                         )
                     }
                 }
-                return@MochiLazyCompactTitleScaffold
+                return@MiuixLazyScaffold
             }
 
             if (state.isOffline || state.pendingSyncCount > 0) {
-                mochiListSection(key = "offline-banner") {
+                miuixListSection(key = "offline-banner") {
                     row(key = "offline-banner-row") {
                         MiuixListRow(
                             title = if (state.isOffline) "当前离线，展示本地缓存" else "有 ${state.pendingSyncCount} 条操作待同步",
@@ -234,7 +233,7 @@ fun TimelineScreen(
             }
 
             if (!state.selectedLabel.isNullOrBlank()) {
-                mochiListSection(key = "label-filter") {
+                miuixListSection(key = "label-filter") {
                     row(key = "label-filter-row") {
                         MiuixListRow(
                             title = "标签筛选：${state.selectedLabel}",

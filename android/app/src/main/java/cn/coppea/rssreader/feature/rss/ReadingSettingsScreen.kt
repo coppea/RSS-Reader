@@ -5,12 +5,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MiuixBackButton
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import kotlinx.collections.immutable.persistentListOf
 import top.yukonga.miuix.kmp.basic.Switch
-import ui.feice.mochi.navigation.MochiBackButton
 
 @Composable
 fun ReadingSettingsScreen(
@@ -23,7 +23,7 @@ fun ReadingSettingsScreen(
 
     FeatureSettingsScaffold(
         title = "阅读与交互",
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton(history = backTitle) },
     ) {
         MiuixListSection(
             header = "列表与交互",

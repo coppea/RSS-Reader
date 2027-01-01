@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MiuixBackButton
 import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
@@ -21,7 +22,6 @@ import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import cn.coppea.rssreader.feature.update.AppUpdater
 import cn.coppea.rssreader.feature.update.UpdatePhase
-import ui.feice.mochi.navigation.MochiBackButton
 
 @Composable
 fun UpdateSettingsScreen(
@@ -64,7 +64,7 @@ fun UpdateSettingsScreen(
 
     FeatureSettingsScaffold(
         title = "版本与更新",
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton(history = backTitle) },
     ) {
         MiuixListSection(header = "版本信息") {
             MiuixListRow(

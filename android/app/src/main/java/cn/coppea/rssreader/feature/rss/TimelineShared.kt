@@ -15,7 +15,9 @@ import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
+import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
+import cn.coppea.rssreader.core.ui.rows
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
@@ -28,8 +30,6 @@ import ui.feice.mochi.list.MochiLoadMore
 import ui.feice.mochi.list.MochiLoadMoreState
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
-import ui.feice.mochi.list.mochiListSection
-import ui.feice.mochi.list.rows
 
 /**
  * 时间线行左右滑「松手即执行」的武装阈值：滑过行宽 1/4 即触发（实际取 max(行宽×0.25, 按钮槽宽+32dp)）。
@@ -154,7 +154,7 @@ internal fun markAllReadWithUndo(
 }
 
 internal fun LazyListScope.timelineErrorBanner(error: String, onRetry: () -> Unit) {
-    mochiListSection(key = "error-banner") {
+    miuixListSection(key = "error-banner") {
         row(key = "error-banner-row") {
             MiuixListRow(
                 title = "加载失败",
@@ -218,7 +218,7 @@ internal fun LazyListScope.timelineEntriesSection(
     onLoadMore: () -> Unit,
     footer: String = TIMELINE_SWIPE_FOOTER,
 ) {
-    mochiListSection(
+    miuixListSection(
         key = sectionKey,
         footer = footer,
     ) {

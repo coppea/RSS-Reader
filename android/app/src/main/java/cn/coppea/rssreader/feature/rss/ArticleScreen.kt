@@ -83,6 +83,10 @@ import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
+import cn.coppea.rssreader.core.ui.MiuixBackButton
+import cn.coppea.rssreader.core.ui.MiuixBarIconButton
+import cn.coppea.rssreader.core.ui.MiuixButton
+import cn.coppea.rssreader.core.ui.MiuixIconButton
 import cn.coppea.rssreader.core.ui.MiuixListIconTile
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
@@ -105,12 +109,7 @@ import kotlinx.serialization.json.Json
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import ui.feice.mochi.anim.MochiMotionTokens
-import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiButtonDefaults
-import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.MochiLightbox
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
@@ -118,7 +117,6 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiLightboxState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.icons.rememberMochiLucideIcon
-import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.theme.LocalContentColor
 import ui.feice.mochi.theme.MochiTheme
@@ -839,12 +837,6 @@ fun ArticleScreen(
     val floatingChipBg = cs.surfaceContainerHigh.copy(alpha = 0.84f)
     // 浅灰实底，靠底色分层（mochi 规范不给正文控件加描边或阴影）
     val capsuleBg = if (isDark) cs.surfaceContainerHighest else cs.surfaceContainerHigh
-    val railIconColors = MochiButtonDefaults.colors(MochiButtonStyle.Text).copy(
-        container = Color.Transparent,
-        content = cs.onSurface,
-        pressedContainer = cs.onSurface.copy(alpha = 0.08f),
-        glow = cs.onSurface.copy(alpha = 0.10f),
-    )
 
     Box(
         modifier = Modifier
@@ -957,7 +949,7 @@ fun ArticleScreen(
                 message = loadError,
                 icon = { SafeLucideIcon("circle-alert", "inbox", size = 34.dp, tint = cs.onSurfaceVariant) },
                 action = {
-                    MochiButton(onClick = { reloadNonce += 1 }) {
+                    MiuixButton(onClick = { reloadNonce += 1 }) {
                         Text("重试")
                     }
                 },
@@ -997,7 +989,7 @@ fun ArticleScreen(
                             .background(floatingChipBg),
                         contentAlignment = Alignment.Center,
                     ) {
-                        MochiBackButton(history = backTitle)
+                        MiuixBackButton(history = backTitle)
                     }
                     Box(
                         modifier = Modifier
@@ -1005,7 +997,7 @@ fun ArticleScreen(
                             .background(floatingChipBg),
                         contentAlignment = Alignment.Center,
                     ) {
-                        MochiBarIconButton(
+                        MiuixBarIconButton(
                             onClick = { readerHubSheet.show() },
                             modifier = Modifier.semantics { contentDescription = "更多操作" },
                         ) {
@@ -1048,14 +1040,14 @@ fun ArticleScreen(
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 2.dp),
                     )
-                    MochiBarIconButton(
+                    MiuixBarIconButton(
                         onClick = { webViewRef.value?.findNext(false) },
                         enabled = findTotalMatches > 0,
                         modifier = Modifier.semantics { contentDescription = "上一个匹配" },
                     ) {
                         SafeLucideIcon("chevron-up", "chevrons-up", size = 18.dp, tint = LocalContentColor.current)
                     }
-                    MochiBarIconButton(
+                    MiuixBarIconButton(
                         onClick = { webViewRef.value?.findNext(true) },
                         enabled = findTotalMatches > 0,
                         modifier = Modifier.semantics { contentDescription = "下一个匹配" },
@@ -1063,7 +1055,7 @@ fun ArticleScreen(
                         MochiLucideIcon("chevron-down", size = 18.dp, tint = LocalContentColor.current)
                     }
                 }
-                MochiBarIconButton(
+                MiuixBarIconButton(
                     onClick = {
                         findBarOpen = false
                         findQuery = ""
@@ -1107,7 +1099,7 @@ fun ArticleScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             CapsuleStaggerItem(index = 3) {
-                                MochiIconButton(
+                                MiuixIconButton(
                                     onClick = {
                                         scope.launch {
                                             store.setEntryState(activeEntryId, starred = !isStarred)
@@ -1115,8 +1107,7 @@ fun ArticleScreen(
                                                 .onFailure { toast.show("操作失败", subtitle = it.message) }
                                         }
                                     },
-                                    colors = railIconColors,
-                                    modifier = Modifier.semantics { contentDescription = if (isStarred) "取消星标" else "星标" },
+                                        modifier = Modifier.semantics { contentDescription = if (isStarred) "取消星标" else "星标" },
                                 ) {
                                     MochiLucideIcon(
                                         name = "star",
@@ -1126,16 +1117,15 @@ fun ArticleScreen(
                                 }
                             }
                             CapsuleStaggerItem(index = 2) {
-                                MochiIconButton(
+                                MiuixIconButton(
                                     onClick = shareArticle,
-                                    colors = railIconColors,
-                                    modifier = Modifier.semantics { contentDescription = "分享" },
+                                        modifier = Modifier.semantics { contentDescription = "分享" },
                                 ) {
                                     MochiLucideIcon(name = "share-2", size = 18.dp, tint = cs.onSurface)
                                 }
                             }
                             CapsuleStaggerItem(index = 1) {
-                                MochiIconButton(
+                                MiuixIconButton(
                                     onClick = {
                                         val url = detail?.url.orEmpty()
                                         if (url.isNotBlank()) {
@@ -1144,21 +1134,19 @@ fun ArticleScreen(
                                             toast.show("该文章缺少原文链接")
                                         }
                                     },
-                                    colors = railIconColors,
-                                    modifier = Modifier.semantics { contentDescription = "打开原文" },
+                                        modifier = Modifier.semantics { contentDescription = "打开原文" },
                                 ) {
                                     MochiLucideIcon(name = "globe", size = 19.dp, tint = cs.onSurface)
                                 }
                             }
                             CapsuleStaggerItem(index = 0) {
-                                MochiIconButton(
+                                MiuixIconButton(
                                     onClick = {
                                         railExpanded = false
                                         hideChrome = false
                                         findBarOpen = true
                                     },
-                                    colors = railIconColors,
-                                    modifier = Modifier.semantics { contentDescription = "页内查找" },
+                                        modifier = Modifier.semantics { contentDescription = "页内查找" },
                                 ) {
                                     MochiLucideIcon(name = "search", size = 19.dp, tint = cs.onSurface)
                                 }
@@ -1166,9 +1154,8 @@ fun ArticleScreen(
                         }
                     }
                     // 底部常驻把手：展开时 chevron 旋转成朝下，点按展开 / 收起
-                    MochiIconButton(
+                    MiuixIconButton(
                         onClick = { railExpanded = !railExpanded },
-                        colors = railIconColors,
                         modifier = Modifier.semantics {
                             contentDescription = if (railExpanded) "收起快捷操作" else "展开快捷操作"
                         },
@@ -1264,7 +1251,7 @@ fun ArticleScreen(
         state = readerHubSheet,
         title = "文章菜单",
         startAction = {
-            MochiBarIconButton(
+            MiuixBarIconButton(
                 onClick = { readerHubSheet.hide() },
                 modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
@@ -1273,7 +1260,7 @@ fun ArticleScreen(
         },
         endAction = {
             if (canEditFeed && currentFeed != null) {
-                MochiBarIconButton(
+                MiuixBarIconButton(
                     onClick = {
                         editingFeedTarget = currentFeed
                         readerHubSheet.hide()
@@ -1327,7 +1314,7 @@ fun ArticleScreen(
                     leading = { MochiLucideIcon("layers", size = 18.dp) },
                     trailing = {
                         if (translating) {
-                            MochiIconButton(
+                            MiuixIconButton(
                                 onClick = {
                                     translateJob?.cancel()
                                     translateJob = null
@@ -1338,7 +1325,7 @@ fun ArticleScreen(
                                 MochiLucideIcon("square", size = 15.dp, tint = cs.error)
                             }
                         } else if (translatedBlocks.isNotEmpty()) {
-                            MochiIconButton(
+                            MiuixIconButton(
                                 onClick = {
                                     startTranslate(
                                         if (translateMode == AiTranslateMode.ORIGINAL) AiTranslateMode.BILINGUAL else translateMode,

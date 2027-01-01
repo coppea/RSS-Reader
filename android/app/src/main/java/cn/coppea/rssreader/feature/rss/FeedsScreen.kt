@@ -33,9 +33,13 @@ import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixBarButton
+import cn.coppea.rssreader.core.ui.MiuixBarIconButton
+import cn.coppea.rssreader.core.ui.MiuixButton
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
 import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListIconTile
 import cn.coppea.rssreader.core.ui.MiuixListRow
@@ -45,23 +49,19 @@ import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixSheet
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
+import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
+import cn.coppea.rssreader.core.ui.rows
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import ui.feice.mochi.basic.MochiBarButton
-import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
-import ui.feice.mochi.list.mochiListSection
-import ui.feice.mochi.list.rows
-import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
 @Composable
@@ -198,18 +198,16 @@ fun FeedsScreen(
         }
     }
 
-    MochiLazyCompactTitleScaffold(
+    MiuixLazyScaffold(
         title = "订阅",
         listState = listState,
         actions = {
             if (state.config.isReady) {
-                MochiBarIconButton(
+                MiuixBarIconButton(
                     onClick = {
                         editingFeed = null
                         editorSheet.show()
                     },
-                    navId = "feeds.add",
-                    contentKey = "add",
                     modifier = Modifier.semantics { contentDescription = "添加订阅源" },
                 ) {
                     MochiLucideIcon("plus", size = 19.dp)
@@ -247,7 +245,7 @@ fun FeedsScreen(
                         message = "配置服务器地址与 APP_TOKEN 后即可管理订阅源。",
                         icon = { MochiLucideIcon("rss", size = 34.dp, tint = orange) },
                         action = {
-                            MochiButton(onClick = onOpenServerSettings) {
+                            MiuixButton(onClick = onOpenServerSettings) {
                                 Text("前往配置服务器")
                             }
                         },
@@ -255,10 +253,10 @@ fun FeedsScreen(
                     )
                 }
             }
-            return@MochiLazyCompactTitleScaffold
+            return@MiuixLazyScaffold
         }
 
-        mochiListSection(key = "starred-entry") {
+        miuixListSection(key = "starred-entry") {
             row(key = "starred-entry-row") {
                 MiuixListRow(
                     title = "星标文章",
@@ -294,7 +292,7 @@ fun FeedsScreen(
 
         if (errorFeeds.isNotEmpty()) {
                 // 顶部只做一行汇总，默认收起；展开后才列出异常源，避免与下方分组里的同一订阅源重复出现。
-                mochiListSection(key = "error-feeds") {
+                miuixListSection(key = "error-feeds") {
                     row(key = "error-feeds-summary") {
                         val errorChevron by animateFloatAsState(
                             targetValue = if (errorSectionExpanded) 90f else 0f,
@@ -362,9 +360,9 @@ fun FeedsScreen(
                     message = "点击右上角加号添加订阅，或在「设置」的「OPML 订阅迁移」里导入 OPML 文件。",
                     icon = { MochiLucideIcon("rss", size = 34.dp, tint = slate) },
                     action = {
-                        MochiButton(
+                        MiuixButton(
                             onClick = {
-                                if (seedingSample) return@MochiButton
+                                if (seedingSample) return@MiuixButton
                                 seedingSample = true
                                 scope.launch {
                                     try {
@@ -393,7 +391,7 @@ fun FeedsScreen(
                 val isExpanded = groupName !in collapsedGroups
                 val groupUnread = feeds.sumOf { it.unreadCount }
 
-                mochiListSection(
+                miuixListSection(
                     key = "group-$groupName",
                     footer = if (groupName == groupedFeeds.keys.lastOrNull()) {
                         "左滑订阅源可刷新、编辑、删除；长按订阅源或分组、或点分组右侧菜单可查看更多操作。"
@@ -544,7 +542,7 @@ fun FeedsScreen(
         state = feedActionSheet,
         title = title,
         startAction = {
-            MochiBarIconButton(
+            MiuixBarIconButton(
                 onClick = { feedActionSheet.hide() },
                 modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
@@ -633,7 +631,7 @@ fun FeedsScreen(
         state = groupActionSheet,
         title = if (!group.isNullOrBlank()) "分组「$group」" else "分组操作",
         startAction = {
-            MochiBarIconButton(
+            MiuixBarIconButton(
                 onClick = { groupActionSheet.hide() },
                 modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
@@ -727,7 +725,7 @@ fun FeedsScreen(
         state = renameSheet,
         title = "重命名分组",
         startAction = {
-            MochiBarIconButton(
+            MiuixBarIconButton(
                 onClick = { renameSheet.hide() },
                 modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
@@ -736,11 +734,10 @@ fun FeedsScreen(
         },
         endAction = {
             val trimmed = renameGroupInput.trim()
-            MochiBarButton(
+            MiuixBarButton(
                 text = if (renamingGroup) "保存中" else "保存",
                 onClick = { submitRenameGroup() },
                 enabled = !renamingGroup && trimmed.isNotEmpty() && trimmed != targetGroup,
-                navId = "feeds.rename.save",
             )
         },
     ) {

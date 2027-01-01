@@ -8,12 +8,11 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.navigation.MochiCompactTitleScaffold
 
 /**
- * 设置体系的统一骨架：顶栏仍是 Mochi 的紧凑标题脚手架（B5 换 miuix 顶栏），
- * 内容区的文字阶梯由根 `MiuixTheme(textStyles = MiuixAppTextStyles)` 提供，
- * B4 起设置行已全部是 miuix 组件，不再包 Mochi 的紧凑文字主题。
+ * 设置体系的统一骨架：B5 起顶栏与滚动容器都换 miuix（[MiuixScrollScaffold]），
+ * 内容区文字阶梯由根 `MiuixTheme(textStyles = MiuixAppTextStyles)` 提供，块间距 18dp。
+ * `largeTitle = true` 用于设置首页（顶层 Tab，大标题随滚动折叠）；子页保持小标题 + 返回键。
  */
 @Composable
 fun FeatureSettingsScaffold(
@@ -21,17 +20,18 @@ fun FeatureSettingsScaffold(
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    largeTitle: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    MochiCompactTitleScaffold(
+    MiuixScrollScaffold(
         title = title,
         modifier = modifier,
         navigationIcon = navigationIcon,
         actions = actions,
         contentSpacing = 18.dp,
-    ) {
-        content()
-    }
+        largeTitle = largeTitle,
+        content = content,
+    )
 }
 
 /** 统一的设置页错误提示：标准列表行（图标 + 原因），传了 onRetry 时整行可点重试。 */

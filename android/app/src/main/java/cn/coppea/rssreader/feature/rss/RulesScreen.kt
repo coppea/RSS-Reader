@@ -21,26 +21,26 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixBackButton
+import cn.coppea.rssreader.core.ui.MiuixBarIconButton
+import cn.coppea.rssreader.core.ui.MiuixButton
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
 import cn.coppea.rssreader.core.ui.MiuixListIconTile
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MochiPill
+import cn.coppea.rssreader.core.ui.miuixListSection
+import cn.coppea.rssreader.core.ui.rows
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
-import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
-import ui.feice.mochi.list.mochiListSection
-import ui.feice.mochi.list.rows
-import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -76,13 +76,13 @@ fun RulesScreen(
 
     LaunchedEffect(Unit) { reload() }
 
-    MochiLazyCompactTitleScaffold(
+    MiuixLazyScaffold(
         title = "内容规则",
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton(history = backTitle) },
         actions = {
-            MochiBarIconButton(
+            MiuixBarIconButton(
                 onClick = {
-                    if (replaying) return@MochiBarIconButton
+                    if (replaying) return@MiuixBarIconButton
                     replaying = true
                     scope.launch {
                         store.replayRules()
@@ -96,16 +96,12 @@ fun RulesScreen(
                         replaying = false
                     }
                 },
-                navId = "rules.replay",
-                contentKey = "replay",
                 modifier = Modifier.semantics { contentDescription = "重新回放规则" },
             ) {
                 MochiLucideIcon("play", size = 19.dp)
             }
-            MochiBarIconButton(
+            MiuixBarIconButton(
                 onClick = onCreateRule,
-                navId = "rules.add",
-                contentKey = "add",
                 modifier = Modifier.semantics { contentDescription = "新建规则" },
             ) {
                 MochiLucideIcon("plus", size = 19.dp)
@@ -114,13 +110,13 @@ fun RulesScreen(
         onRefresh = { reload() },
     ) {
         if (loading && rules.isEmpty()) {
-            mochiListSection(key = "loading") {
+            miuixListSection(key = "loading") {
                 row(key = "spin") { MiuixListRow(title = "正在加载规则…", loading = true) }
             }
-            return@MochiLazyCompactTitleScaffold
+            return@MiuixLazyScaffold
         }
 
-        mochiListSection(key = "rule-hidden") {
+        miuixListSection(key = "rule-hidden") {
             row(key = "rule-hidden-row") {
                 MiuixListRow(
                     title = "查看规则隐藏的文章",
@@ -143,17 +139,17 @@ fun RulesScreen(
                     message = "点击右上角加号新建规则，可按关键词、域名或单源自动隐藏、折叠、打标或内嵌原页。",
                     icon = { MochiLucideIcon("filter", size = 34.dp, tint = slate) },
                     action = {
-                        MochiButton(onClick = onCreateRule) {
+                        MiuixButton(onClick = onCreateRule) {
                             Text("新建规则")
                         }
                     },
                     modifier = Modifier.padding(top = 40.dp),
                 )
             }
-            return@MochiLazyCompactTitleScaffold
+            return@MiuixLazyScaffold
         }
 
-        mochiListSection(
+        miuixListSection(
             key = "rules",
             header = "已配置规则（${rules.size}）",
             footer = "点击规则可编辑，切换开关会自动回放，左滑可删除。",

@@ -21,8 +21,12 @@ import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixBackButton
+import cn.coppea.rssreader.core.ui.MiuixBarIconButton
+import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixSearchField
+import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
@@ -32,14 +36,10 @@ import top.yukonga.miuix.kmp.basic.DropdownDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.menu.WindowIconDropdownMenu
-import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiLoadMoreEffect
-import ui.feice.mochi.list.mochiListSection
-import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 
 private val SCOPED_FILTERS = listOf(EntryFilter.UNREAD, EntryFilter.ALL, EntryFilter.STARRED)
 private val SCOPED_FILTER_LABELS = persistentListOf("未读", "全部", "星标")
@@ -170,10 +170,10 @@ fun ScopedTimelineScreen(
         onLoadMore = { scope.launch { loadPage(reset = false) } },
     )
 
-    MochiLazyCompactTitleScaffold(
+    MiuixLazyScaffold(
         title = screenTitle,
         listState = listState,
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton(history = backTitle) },
         actions = {
             val menuTint = DropdownDefaults.dropdownColors().contentColor
             fun item(text: String, icon: String, onClick: () -> Unit) = DropdownItem(
@@ -243,7 +243,7 @@ fun ScopedTimelineScreen(
                 }
 
                 !isLocked && displayedEntries.any { !it.read } -> {
-                    MochiBarIconButton(
+                    MiuixBarIconButton(
                         onClick = {
                             markAllReadWithUndo(
                                 scope = scope,
@@ -255,8 +255,6 @@ fun ScopedTimelineScreen(
                                 onUndone = { scope.launch { loadPage(reset = true) } },
                             )
                         },
-                        navId = "scoped.markall",
-                        contentKey = "markall",
                         modifier = Modifier.semantics { contentDescription = "全部标为已读" },
                     ) {
                         MochiLucideIcon("check-check", size = 19.dp)
@@ -294,7 +292,7 @@ fun ScopedTimelineScreen(
         }
 
         if (!selectedLabel.isNullOrBlank()) {
-            mochiListSection(key = "label-filter") {
+            miuixListSection(key = "label-filter") {
                 row(key = "label-filter-row") {
                     MiuixListRow(
                         title = "标签筛选：$selectedLabel",

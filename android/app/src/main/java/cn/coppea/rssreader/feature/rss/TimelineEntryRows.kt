@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.surfaceVariantTint
 import cn.coppea.rssreader.core.ui.AppSheetState
+import cn.coppea.rssreader.core.ui.MiuixBarIconButton
 import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixSheet
@@ -40,7 +41,6 @@ import cn.coppea.rssreader.core.ui.MochiPill
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.glow.mochiPressIndication
 import ui.feice.mochi.icons.MochiLucideIcon
@@ -279,7 +279,7 @@ internal fun EntryQuickActionSheet(
         state = state,
         title = "批量已读",
         startAction = {
-            MochiBarIconButton(
+            MiuixBarIconButton(
                 onClick = { state.hide() },
                 modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {

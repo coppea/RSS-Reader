@@ -19,6 +19,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.ui.AppSheetState
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixBarButton
+import cn.coppea.rssreader.core.ui.MiuixBarIconButton
 import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListDisclosure
 import cn.coppea.rssreader.core.ui.MiuixListRow
@@ -28,8 +30,6 @@ import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
-import ui.feice.mochi.basic.MochiBarButton
-import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiSuggestionField
 import ui.feice.mochi.icons.MochiLucideIcon
 
@@ -126,7 +126,7 @@ fun FeedEditorSheet(
         state = state,
         title = if (isNew) "添加订阅源" else "编辑订阅源",
         startAction = {
-            MochiBarIconButton(
+            MiuixBarIconButton(
                 onClick = { state.hide() },
                 modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
@@ -134,11 +134,10 @@ fun FeedEditorSheet(
             }
         },
         endAction = {
-            MochiBarButton(
+            MiuixBarButton(
                 text = if (saving) "保存中" else "保存",
                 onClick = ::submit,
                 enabled = !saving,
-                navId = "feed.editor.save",
             )
         },
     ) {

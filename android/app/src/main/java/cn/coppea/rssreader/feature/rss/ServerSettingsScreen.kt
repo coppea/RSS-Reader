@@ -10,6 +10,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
@@ -18,7 +19,6 @@ import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiBarButton
 
 @Composable
 fun ServerSettingsScreen(
@@ -90,11 +90,10 @@ fun ServerSettingsScreen(
         backTitle = backTitle,
         form = form,
         actions = {
-            MochiBarButton(
+            MiuixBarButton(
                 text = if (saving) "保存中" else "保存",
                 onClick = { submitSave() },
                 enabled = dirty && !saving,
-                navId = "server.settings.save",
             )
         },
     ) {

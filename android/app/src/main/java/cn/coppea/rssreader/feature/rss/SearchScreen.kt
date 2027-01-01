@@ -15,6 +15,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixBackButton
+import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
 import cn.coppea.rssreader.core.ui.MiuixSearchField
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
@@ -22,8 +24,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.list.MochiLoadMoreEffect
 import ui.feice.mochi.list.MochiLoadMoreState
-import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 
 /**
  * 独立「搜索文章」页：从「订阅」页入口进入，跨全部订阅搜索标题与正文（含已读文章）。
@@ -143,10 +143,10 @@ fun SearchScreen(
         onLoadMore = { scope.launch { loadPage(reset = false) } },
     )
 
-    MochiLazyCompactTitleScaffold(
+    MiuixLazyScaffold(
         title = "搜索文章",
         listState = listState,
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton(history = backTitle) },
         searchBar = {
             MiuixSearchField(
                 query = searchInput,

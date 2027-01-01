@@ -10,10 +10,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MiuixBackButton
 import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import cn.coppea.rssreader.core.ui.UnsavedChangesLeaveGuard
 import cn.coppea.rssreader.core.ui.blockSwipeBack
-import ui.feice.mochi.navigation.MochiBackButton
 
 /** 设置表单页共享的错误提示与离开确认状态。 */
 @Stable
@@ -56,7 +56,7 @@ internal fun SettingsFormScaffold(
         title = title,
         modifier = if (dirty) Modifier.blockSwipeBack() else Modifier,
         navigationIcon = {
-            MochiBackButton(
+            MiuixBackButton(
                 history = if (dirty) null else backTitle,
                 onClick = if (dirty) form::requestLeave else null,
             )

@@ -10,6 +10,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
@@ -21,7 +22,6 @@ import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
-import ui.feice.mochi.basic.MochiBarButton
 
 private val TRANSLATE_PROVIDERS = listOf("bilibili", "shared", "custom")
 private val TRANSLATE_PROVIDER_LABELS = persistentListOf("B站免费", "复用总结", "自定义")
@@ -162,11 +162,10 @@ fun AiSettingsScreen(
         backTitle = backTitle,
         form = form,
         actions = {
-            MochiBarButton(
+            MiuixBarButton(
                 text = if (saving) "保存中" else "保存",
                 onClick = { scope.launch { saveCurrent(showToastAndPop = true) } },
                 enabled = !saving && !loading && dirty,
-                navId = "ai.settings.save",
             )
         },
     ) {

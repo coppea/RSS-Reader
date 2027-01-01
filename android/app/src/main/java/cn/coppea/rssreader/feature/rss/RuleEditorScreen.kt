@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
@@ -29,7 +30,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
-import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
 
@@ -316,11 +316,10 @@ fun RuleEditorScreen(
         backTitle = backTitle,
         form = form,
         actions = {
-            MochiBarButton(
+            MiuixBarButton(
                 text = if (saving) "保存中" else "保存",
                 onClick = ::save,
                 enabled = !saving && !loadingInitial && dirty,
-                navId = "rule.editor.save",
             )
         },
     ) {

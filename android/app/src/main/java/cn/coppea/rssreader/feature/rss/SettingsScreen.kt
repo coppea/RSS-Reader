@@ -134,7 +134,7 @@ fun SettingsScreen(
         if (state.feeds.isEmpty()) "暂无订阅源" else "${state.feeds.size} 个订阅源"
     }
 
-    FeatureSettingsScaffold(title = "设置") {
+    FeatureSettingsScaffold(title = "设置", largeTitle = true) {
         MiuixListSection(header = "连接") {
             SettingsNavRow(
                 title = "服务器连接",

@@ -1,8 +1,10 @@
 package cn.coppea.rssreader
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -13,8 +15,11 @@ import androidx.compose.ui.Modifier
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.RssTheme
 import cn.coppea.rssreader.core.ui.AppToastHost
+import cn.coppea.rssreader.core.ui.LocalAppBack
+import cn.coppea.rssreader.core.ui.MiuixBackButton
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixScrollScaffold
 import cn.coppea.rssreader.core.ui.rememberAppToastState
 import cn.coppea.rssreader.feature.rss.AiSettingsScreen
 import cn.coppea.rssreader.feature.rss.ArticleScreen
@@ -36,13 +41,11 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiTabItem
-import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
-import ui.feice.mochi.icons.MochiIconStyle
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.navigation.MochiCompactTitleScaffold
-import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ListView
+import top.yukonga.miuix.kmp.icon.symbol.Read
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import ui.feice.mochi.navigation.typed.MochiTypedNavHost
 import ui.feice.mochi.navigation.typed.rememberMochiTypedNavigator
 
@@ -65,7 +68,7 @@ internal fun homeTabChromeFor(state: RssUiState): HomeTabChrome = HomeTabChrome(
 fun RssReaderApp(container: AppContainer) {
     RssTheme {
         val nav = rememberMochiTypedNavigator(AppRoute.Home)
-        val tabState = rememberMochiTabScaffoldState()
+        val tabState = rememberHomeTabState()
         val toast = rememberAppToastState()
         val chromeFlow = remember(container.rssStore) {
             container.rssStore.state
@@ -102,48 +105,47 @@ fun RssReaderApp(container: AppContainer) {
             }
         }
 
+        // B5：返回按钮走这里——先让导航栈 pop，栈空时交给系统返回（等价旧返回键的兜底）。
+        val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+        val appBack: () -> Unit = remember(nav, backDispatcher) {
+            {
+                if (!nav.pop()) backDispatcher?.onBackPressed()
+            }
+        }
+
         val unreadBadge = chrome.unreadBadge
         val hasFeedError = chrome.hasFeedError
 
+        val readIcon = remember { MiuixIcons.Symbol.Read.toImageVector() }
+        val feedsIcon = remember { MiuixIcons.Symbol.ListView.toImageVector() }
+        val settingsIcon = remember { MiuixIcons.Symbol.Settings.toImageVector() }
         val tabs = remember(unreadBadge, hasFeedError) {
             persistentListOf(
-                MochiTabItem(
+                HomeTabItem(
                     label = "阅读",
-                    selectedIcon = { tint ->
-                        MochiLucideIcon("newspaper", tint = tint, style = MochiIconStyle.Filled)
-                    },
+                    icon = readIcon,
                     badge = unreadBadge,
-                ) { tint ->
-                    MochiLucideIcon("newspaper", tint = tint)
-                },
-                MochiTabItem(
+                ),
+                HomeTabItem(
                     label = "订阅",
-                    selectedIcon = { tint ->
-                        MochiLucideIcon("rss", tint = tint, style = MochiIconStyle.Filled)
-                    },
+                    icon = feedsIcon,
                     badge = if (hasFeedError) "" else null,
-                ) { tint ->
-                    MochiLucideIcon("rss", tint = tint)
-                },
-                MochiTabItem(
+                ),
+                HomeTabItem(
                     label = "设置",
-                    selectedIcon = { tint ->
-                        MochiLucideIcon("settings", tint = tint, style = MochiIconStyle.Filled)
-                    },
-                ) { tint ->
-                    MochiLucideIcon("settings", tint = tint)
-                },
+                    icon = settingsIcon,
+                ),
             )
         }
 
-        ProvideMochiOverscroll {
+        CompositionLocalProvider(LocalAppBack provides appBack) {
             MochiTypedNavHost(
                 navigator = nav,
                 modifier = Modifier.fillMaxSize(),
                 fallback = {
-                    MochiCompactTitleScaffold(
+                    MiuixScrollScaffold(
                         title = "页面不可用",
-                        navigationIcon = { MochiBackButton(history = backTitle) },
+                        navigationIcon = { MiuixBackButton(history = backTitle) },
                     ) {
                         MiuixListSection {
                             MiuixListRow(title = "未找到对应页面")
@@ -156,7 +158,7 @@ fun RssReaderApp(container: AppContainer) {
                         homeBarRevealTick += 1
                         nav.push(route)
                     }
-                    MochiHomeTabHost(
+                    HomeTabHost(
                         tabs = tabs,
                         state = tabState,
                         revealTick = homeBarRevealTick,
