@@ -1,6 +1,8 @@
 package cn.coppea.rssreader.core.ui
 
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,7 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import top.yukonga.miuix.kmp.basic.InputField
-import top.yukonga.miuix.kmp.preference.SecureTextFieldPreference
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.TextFieldPreference
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 
@@ -21,13 +23,20 @@ import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
  *
  * 这三处不是「加一层抽象」的爱好，而是各有必须收口的转换：
  * - 文本行：miuix 用 `TextFieldState`（新状态式输入），这里把外部的 `value/onValueChange` 与它双向同步；
+ *   密码行：0.9.5-rc08 既没有 `SecureTextFieldPreference` 也没有 `SecureTextField`（main 才加），
+ *   退回基础 `TextField` + 只影响显示的掩码 `OutputTransformation`（真值仍在 state 里，长度不变、光标映射不偏）；
  * - 选择行：用 `WindowDropdownPreference`（窗口级渲染，不依赖 miuix `Scaffold` 的 popup host）。
  *   `Overlay*Preference` 需要 `Scaffold` 祖先提供 `MiuixPopupHost`，B5 壳层迁移前各页还是 Mochi 脚手架，
  *   用 Overlay 变体弹出内容不会渲染；
  * - 搜索框：`InputField` 的展开态需要外部持有，这里收成「常驻可见」的搜索框。
  */
 
-/** 文本输入行：`value` 为真源，输入框内改动实时回写 `onValueChange`；`secure = true` 时走密码框。 */
+/** 显示层掩码：每字符一个圆点，长度不变，不改写 state 里的真实文本。 */
+private val MaskOutputTransformation = OutputTransformation {
+    if (length > 0) replace(0, length, "•".repeat(length))
+}
+
+/** 文本输入行：`value` 为真源，输入框内改动实时回写 `onValueChange`；`secure = true` 时显示掩码。 */
 @Composable
 fun MiuixTextFieldRow(
     title: String,
@@ -57,13 +66,15 @@ fun MiuixTextFieldRow(
     }
 
     if (secure) {
-        SecureTextFieldPreference(
+        // 基础 TextField 是胶囊输入框而非设置行：标题浮在胶囊内，提示文案不入界面（rc08 无密码行组件）。
+        TextField(
             state = state,
-            title = title,
             modifier = modifier,
-            placeholder = placeholder,
+            label = title,
             enabled = enabled,
             keyboardOptions = keyboardOptions,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            outputTransformation = MaskOutputTransformation,
         )
     } else {
         TextFieldPreference(
