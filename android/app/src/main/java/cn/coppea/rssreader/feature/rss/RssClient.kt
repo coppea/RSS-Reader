@@ -82,10 +82,12 @@ class RssClient(
                 put("use_proxy", useProxy)
                 put("fetch_fulltext_on_ingest", fetchFulltext)
             }
-            executeJson(
+            // 服务端添加源时会同步做首次抓取（最长 45s），必须用长读超时的 client，避免客户端先报超时
+            executeJson<CreateFeedResponseDto>(
                 authRequest("$base/api/feeds", token)
                     .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
                     .build(),
+                refreshHttpClient,
             )
         }
     }

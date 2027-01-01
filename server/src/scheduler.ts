@@ -8,7 +8,8 @@ import { fetchWithTransport, formatFetchError } from './net.js';
 import { applyRulesToEntry, loadEnabledRules } from './rules.js';
 import { computeEntryMediaMeta } from './media-meta.js';
 
-const FEED_TIMEOUT_MS = 12_000;
+// Slow aggregator routes (e.g. RSSHub cache-miss generation) can take 30s+ to respond.
+const FEED_TIMEOUT_MS = 45_000;
 const MAX_BACKOFF_SEC = 24 * 3600;
 const FIRST_RETRY_SEC = 300;
 const MAX_JITTER_SEC = 300;
