@@ -14,15 +14,16 @@ class BackgroundSyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val secretStore = AndroidKeystoreSecretStore(applicationContext).scoped("rss_server")
-        val base = runCatching { BaseUrl.normalize(secretStore.get("base_url").orEmpty()) }.getOrDefault("")
-        val token = runCatching { secretStore.get("app_token").orEmpty().trim() }.getOrDefault("")
+        val secretStore = AndroidKeystoreSecretStore(applicationContext).scoped(RssStore.SECRET_SCOPE)
+        val base = runCatching { BaseUrl.normalize(secretStore.get(RssStore.KEY_BASE).orEmpty()) }.getOrDefault("")
+        val token = runCatching { secretStore.get(RssStore.KEY_TOKEN).orEmpty().trim() }.getOrDefault("")
         if (base.isEmpty() || token.isEmpty()) {
             return Result.success()
         }
 
-        val prefs = applicationContext.getSharedPreferences("rss_reader_prefs_v1", Context.MODE_PRIVATE)
-        val maxArticles = prefs.getInt("offline_max_articles", 200).coerceIn(50, 1000)
+        val prefs = applicationContext.getSharedPreferences(RssStore.PREFS_NAME, Context.MODE_PRIVATE)
+        val maxArticles = prefs.getInt(RssStore.KEY_OFFLINE_MAX_ARTICLES, RssStore.OFFLINE_MAX_ARTICLES_DEFAULT)
+            .coerceIn(RssStore.OFFLINE_MAX_ARTICLES_MIN, RssStore.OFFLINE_MAX_ARTICLES_MAX)
 
         val sharedHttp = (applicationContext as? RssApplication)?.container?.httpClient
             ?: HttpClientFactory.createDefaultClient()

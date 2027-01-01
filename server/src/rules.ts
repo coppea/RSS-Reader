@@ -114,33 +114,6 @@ function getFieldValue(entry: EvaluableEntry, field: RuleField): string {
   }
 }
 
-function matchesCondition(entry: EvaluableEntry, cond: RuleCondition): boolean {
-  const rawFieldVal = getFieldValue(entry, cond.field);
-  const testVal = rawFieldVal.length > MAX_TEXT_TEST_LEN ? rawFieldVal.slice(0, MAX_TEXT_TEST_LEN) : rawFieldVal;
-  const target = cond.value;
-
-  if (cond.op === 'regex') {
-    try {
-      const re = new RegExp(target, cond.caseSensitive ? '' : 'i');
-      return re.test(testVal);
-    } catch {
-      return false;
-    }
-  }
-
-  const hay = cond.caseSensitive ? testVal : testVal.toLowerCase();
-  const needle = cond.caseSensitive ? target : target.toLowerCase();
-
-  switch (cond.op) {
-    case 'contains':
-      return hay.includes(needle);
-    case 'not_contains':
-      return !hay.includes(needle);
-    case 'equals':
-      return hay.trim() === needle.trim();
-  }
-}
-
 function ruleMatchesScope(entry: EvaluableEntry, rule: Rule): boolean {
   if (rule.scope === 'global') return true;
   if (rule.scope === 'feed') return rule.feed_id != null && rule.feed_id === entry.feedId;
@@ -165,54 +138,7 @@ function summarizeRuleActions(actions: RuleActions): string[] {
 }
 
 export function evaluateEntry(entry: EvaluableEntry, rules: Rule[]): EvaluationResult {
-  const ordered = [...rules]
-    .filter((r) => r.enabled)
-    .sort((a, b) => (a.priority - b.priority) || (a.id - b.id));
-
-  let hide = false;
-  let collapse = false;
-  const labelSet = new Set<string>();
-  const hits: RuleHit[] = [];
-  const merged: StoredRuleActions = {};
-
-  for (const rule of ordered) {
-    if (!ruleMatchesScope(entry, rule)) continue;
-    const conds = rule.match?.conditions ?? [];
-    const matched =
-      conds.length === 0
-        ? true
-        : rule.match.mode === 'any'
-          ? conds.some((c) => matchesCondition(entry, c))
-          : conds.every((c) => matchesCondition(entry, c));
-
-    if (!matched) continue;
-
-    const a = rule.actions || {};
-    if (a.hide) hide = true;
-    if (a.collapse) collapse = true;
-    if (a.mark_read) merged.mark_read = true;
-    if (a.star) merged.star = true;
-    if (a.auto_extract) merged.auto_extract = true;
-    if (a.skip_ai) merged.skip_ai = true;
-    if (a.auto_summary) merged.auto_summary = true;
-    if (a.auto_translate) merged.auto_translate = true;
-    if (a.label && a.label.trim()) {
-      labelSet.add(a.label.trim());
-    }
-
-    hits.push({
-      ruleId: rule.id,
-      ruleName: rule.name,
-      summary: summarizeRuleActions(a)
-    });
-  }
-
-  return {
-    ruleState: hide ? 'hidden' : collapse ? 'collapsed' : 'normal',
-    labels: [...labelSet],
-    hits,
-    actions: merged
-  };
+  return evaluateEntryCompiled(entry, compileRules(rules));
 }
 
 export function mapRuleRow(row: Record<string, unknown>): Rule {
@@ -326,21 +252,25 @@ function compileRules(rules: Rule[]): CompiledRule[] {
     .map((rule) => ({
       rule,
       summary: summarizeRuleActions(rule.actions || {}),
-      conditions: (rule.match?.conditions ?? []).map((cond) => {
-        let regex: RegExp | null = null;
-        if (cond.op === 'regex') {
-          try {
-            regex = new RegExp(cond.value, cond.caseSensitive ? '' : 'i');
-          } catch {
-            regex = null;
+      conditions: (rule.match?.conditions ?? [])
+        .filter((cond) => cond && typeof cond === 'object')
+        .map((cond) => {
+          let regex: RegExp | null = null;
+          if (cond.op === 'regex' && typeof cond.value === 'string') {
+            try {
+              regex = new RegExp(cond.value, cond.caseSensitive ? '' : 'i');
+            } catch {
+              regex = null;
+            }
           }
-        }
-        return {
-          cond,
-          regex,
-          needleLower: cond.caseSensitive ? cond.value : cond.value.toLowerCase()
-        };
-      })
+          return {
+            cond,
+            regex,
+            needleLower: typeof cond.value === 'string'
+              ? (cond.caseSensitive ? cond.value : cond.value.toLowerCase())
+              : ''
+          };
+        })
     }));
 }
 

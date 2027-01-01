@@ -199,7 +199,8 @@ class RssStore(
             volumeKeySwitch = prefsStore.getBoolean(KEY_VOLUME_KEY_SWITCH, false),
             bgSyncIntervalHours = prefsStore.getInt(KEY_BG_SYNC_HOURS, 2).coerceIn(0, 6),
             offlineWifiOnly = prefsStore.getBoolean(KEY_OFFLINE_WIFI_ONLY, true),
-            offlineMaxArticles = prefsStore.getInt(KEY_OFFLINE_MAX_ARTICLES, 200).coerceIn(100, 500),
+            offlineMaxArticles = prefsStore.getInt(KEY_OFFLINE_MAX_ARTICLES, OFFLINE_MAX_ARTICLES_DEFAULT)
+                .coerceIn(OFFLINE_MAX_ARTICLES_MIN, OFFLINE_MAX_ARTICLES_MAX),
             updateProxyPreset = prefsStore.getString(KEY_UPDATE_PROXY_PRESET, "auto") ?: "auto",
             updateProxyCustomUrl = prefsStore.getString(KEY_UPDATE_PROXY_CUSTOM_URL, "") ?: "",
             updateLastGoodProxy = prefsStore.getString(KEY_UPDATE_LAST_GOOD_PROXY, "") ?: "",
@@ -1150,12 +1151,10 @@ class RssStore(
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
 
-        val prevEntries = _state.value.entries
-        val prevUnread = _state.value.unreadTotal
-        val prevDetail = _state.value.entryCache[entryId]
-        val prevItem = prevEntries.firstOrNull { it.id == entryId }
-        val prevOverride = _state.value.entryStateOverrides[entryId]
-        val prevFeeds = _state.value.feeds
+        val snapshot = captureSnapshot()
+        val prevDetail = snapshot.entryCache[entryId]
+        val prevItem = snapshot.entries.firstOrNull { it.id == entryId }
+        val prevOverride = snapshot.entryStateOverrides[entryId]
 
         val wasRead = prevOverride?.first ?: prevItem?.read ?: prevDetail?.read ?: false
         val wasStarred = prevOverride?.second ?: prevItem?.starred ?: prevDetail?.starred ?: false
@@ -1172,12 +1171,9 @@ class RssStore(
             val nextEntries = cur.entries.map { item ->
                 if (item.id == entryId) item.copy(read = targetRead, starred = targetStarred) else item
             }
-            val nextCache = if (cur.entryCache.containsKey(entryId)) {
-                val d = cur.entryCache.getValue(entryId)
+            val nextCache = cur.entryCache[entryId]?.let { d ->
                 cur.entryCache + (entryId to d.copy(read = targetRead, starred = targetStarred))
-            } else {
-                cur.entryCache
-            }
+            } ?: cur.entryCache
             val feedId = prevItem?.feedId ?: prevDetail?.feedId
             val nextFeeds = if (feedId != null && unreadDelta != 0) {
                 cur.feeds.map { f ->
@@ -1225,21 +1221,7 @@ class RssStore(
                     withContext(ioDispatcher) {
                         runCatching { storage.applyLocalEntryState(entryId, read = wasRead, starred = wasStarred) }
                     }
-                    _state.update { cur ->
-                        val restoredCache = if (prevDetail != null) cur.entryCache + (entryId to prevDetail) else cur.entryCache
-                        val restoredOverrides = if (prevOverride != null) {
-                            cur.entryStateOverrides + (entryId to prevOverride)
-                        } else {
-                            cur.entryStateOverrides - entryId
-                        }
-                        cur.copy(
-                            entries = prevEntries,
-                            feeds = prevFeeds,
-                            unreadTotal = prevUnread,
-                            entryCache = restoredCache,
-                            entryStateOverrides = restoredOverrides,
-                        )
-                    }
+                    restoreSnapshot(snapshot)
                     throw err
                 }
             }
@@ -1585,7 +1567,7 @@ class RssStore(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val SECRET_SCOPE = "rss_server"
         const val KEY_BASE = "base_url"
         const val KEY_TOKEN = "app_token"
@@ -1597,6 +1579,9 @@ class RssStore(
         const val KEY_BG_SYNC_HOURS = "bg_sync_interval_hours"
         const val KEY_OFFLINE_WIFI_ONLY = "offline_wifi_only"
         const val KEY_OFFLINE_MAX_ARTICLES = "offline_max_articles"
+        const val OFFLINE_MAX_ARTICLES_DEFAULT = 200
+        const val OFFLINE_MAX_ARTICLES_MIN = 100
+        const val OFFLINE_MAX_ARTICLES_MAX = 500
         const val KEY_UPDATE_PROXY_PRESET = "update_proxy_preset"
         const val KEY_UPDATE_PROXY_CUSTOM_URL = "update_proxy_custom_url"
         const val KEY_UPDATE_LAST_GOOD_PROXY = "update_last_good_proxy"

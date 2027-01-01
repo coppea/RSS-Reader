@@ -134,9 +134,9 @@ fun UpdateSettingsScreen(
                             (p.bytes * 100L / it).coerceIn(0L, 100L)
                         }
                         val sizeText = if (p.totalBytes != null) {
-                            "${AppUpdater.formatBytes(p.bytes)} / ${AppUpdater.formatBytes(p.totalBytes)}"
+                            "${RssFormatters.formatBytes(p.bytes)} / ${RssFormatters.formatBytes(p.totalBytes)}"
                         } else {
-                            AppUpdater.formatBytes(p.bytes)
+                            RssFormatters.formatBytes(p.bytes)
                         }
                         MochiListRow(
                             title = "正在下载 ${p.tag}",
@@ -145,7 +145,7 @@ fun UpdateSettingsScreen(
                         MochiListRow(
                             title = sizeText,
                             subtitle = if (p.speedBytesPerSec > 0L) {
-                                "速度 ${AppUpdater.formatBytes(p.speedBytesPerSec)}/s"
+                                "速度 ${RssFormatters.formatBytes(p.speedBytesPerSec)}/s"
                             } else {
                                 "正在连接下载源…"
                             },

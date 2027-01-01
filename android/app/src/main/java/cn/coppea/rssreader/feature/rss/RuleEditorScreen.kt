@@ -15,10 +15,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
-import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MochiPill
-import cn.coppea.rssreader.core.ui.UnsavedChangesLeaveGuard
-import cn.coppea.rssreader.core.ui.blockSwipeBack
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
@@ -34,7 +31,6 @@ import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.theme.MochiTheme
 
 private val RULE_SCOPES = listOf("global", "group", "feed")
@@ -190,9 +186,8 @@ fun RuleEditorScreen(
     var baseline by remember(ruleId) {
         mutableStateOf(if (hydrated) currentSnapshot() else null)
     }
-    var showLeaveConfirm by remember { mutableStateOf(false) }
+    val form = rememberSettingsFormState()
     val dirty = baseline != null && currentSnapshot() != baseline
-    val requestLeave: () -> Unit = { showLeaveConfirm = true }
 
     LaunchedEffect(ruleId) {
         if (state.feeds.isEmpty()) {
@@ -315,15 +310,11 @@ fun RuleEditorScreen(
         }
     }
 
-    FeatureSettingsScaffold(
+    SettingsFormScaffold(
         title = if (isNew) "新建规则" else "编辑规则",
-        modifier = if (dirty) Modifier.blockSwipeBack() else Modifier,
-        navigationIcon = {
-            MochiBackButton(
-                history = if (dirty) null else backTitle,
-                onClick = if (dirty) requestLeave else null,
-            )
-        },
+        dirty = dirty,
+        backTitle = backTitle,
+        form = form,
         actions = {
             MochiBarButton(
                 text = if (saving) "保存中" else "保存",
@@ -337,7 +328,7 @@ fun RuleEditorScreen(
             MochiListSection {
                 MochiListRow(title = "正在加载规则…", loading = true)
             }
-            return@FeatureSettingsScaffold
+            return@SettingsFormScaffold
         }
 
         MochiListSection(header = "基本信息") {
@@ -624,10 +615,5 @@ fun RuleEditorScreen(
         ),
     )
 
-    UnsavedChangesLeaveGuard(
-        dirty = dirty,
-        confirmVisible = showLeaveConfirm,
-        onConfirmVisibleChange = { showLeaveConfirm = it },
-        onDiscard = onDone,
-    )
+    SettingsLeaveGuard(form = form, dirty = dirty, onDiscard = onDone)
 }

@@ -1,6 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
 import cn.coppea.rssreader.core.network.BaseUrl
+import cn.coppea.rssreader.core.network.SseEvent
 import cn.coppea.rssreader.core.network.SseParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -614,51 +615,24 @@ class RssClient(
                     .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
                     .build()
 
-                val call = streamHttpClient.newCall(request)
-                val cancelHandle = parentJob?.invokeOnCompletion { if (it != null) call.cancel() }
-                try {
-                    val response = try {
-                        call.execute()
-                    } catch (e: IOException) {
-                        throw IOException(BaseUrl.classifyNetworkError(e), e)
-                    }
-                    response.use { res ->
-                        if (!res.isSuccessful) {
-                            val raw = res.body?.string().orEmpty()
-                            throw IllegalStateException(parseErrorMessage(res.code, raw))
+                runSseStream(
+                    request = request,
+                    parentJob = parentJob,
+                    emptyResponseMessage = "AI 响应为空",
+                    unexpectedEndMessage = "AI 总结流意外结束",
+                    decodeDone = { json.decodeFromString<AiSummaryPayloadDto>(it) },
+                    onDone = onDone,
+                    onEvent = { ev ->
+                        when (ev.event) {
+                            "meta" -> runCatching {
+                                json.decodeFromString<SseMetaDto>(ev.data)
+                            }.onSuccess(onMeta)
+                            "delta" -> runCatching {
+                                json.decodeFromString<SseDeltaDto>(ev.data).text
+                            }.onSuccess(onDelta)
                         }
-                        val reader = res.body?.byteStream()?.bufferedReader(Charsets.UTF_8)
-                            ?: error("AI 响应为空")
-                        var finalPayload: AiSummaryPayloadDto? = null
-                        var streamError: String? = null
-                        reader.useLines { lines ->
-                            SseParser.parseSseSequence(lines) { ev ->
-                                when (ev.event) {
-                                    "meta" -> runCatching {
-                                        json.decodeFromString<SseMetaDto>(ev.data)
-                                    }.onSuccess(onMeta)
-                                    "delta" -> runCatching {
-                                        json.decodeFromString<SseDeltaDto>(ev.data).text
-                                    }.onSuccess(onDelta)
-                                    "done" -> {
-                                        val done = json.decodeFromString<AiSummaryPayloadDto>(ev.data)
-                                        finalPayload = done
-                                        onDone(done)
-                                    }
-                                    "error" -> {
-                                        streamError = runCatching {
-                                            json.decodeFromString<ErrorResponseDto>(ev.data).error
-                                        }.getOrNull()?.takeIf { it.isNotBlank() } ?: ev.data
-                                    }
-                                }
-                            }
-                        }
-                        streamError?.let { error(it) }
-                        finalPayload ?: error("AI 总结流意外结束")
-                    }
-                } finally {
-                    cancelHandle?.dispose()
-                }
+                    },
+                )
             }
         }
     }
@@ -702,55 +676,79 @@ class RssClient(
                     .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
                     .build()
 
-                val call = streamHttpClient.newCall(request)
-                val cancelHandle = parentJob?.invokeOnCompletion { if (it != null) call.cancel() }
-                try {
-                    val response = try {
-                        call.execute()
-                    } catch (e: IOException) {
-                        throw IOException(BaseUrl.classifyNetworkError(e), e)
-                    }
-                    response.use { res ->
-                        if (!res.isSuccessful) {
-                            val raw = res.body?.string().orEmpty()
-                            throw IllegalStateException(parseErrorMessage(res.code, raw))
+                runSseStream(
+                    request = request,
+                    parentJob = parentJob,
+                    emptyResponseMessage = "翻译响应为空",
+                    unexpectedEndMessage = "翻译流意外结束",
+                    decodeDone = { json.decodeFromString<AiTranslationPayloadDto>(it) },
+                    onDone = onDone,
+                    onEvent = { ev ->
+                        when (ev.event) {
+                            "start" -> runCatching {
+                                json.decodeFromString<SseTranslateStartDto>(ev.data)
+                            }.onSuccess(onStart)
+                            "title" -> runCatching {
+                                json.decodeFromString<SseTranslateTitleDto>(ev.data)
+                            }.onSuccess(onTitle)
+                            "block" -> runCatching {
+                                json.decodeFromString<SseTranslateBlockDto>(ev.data)
+                            }.onSuccess(onBlock)
                         }
-                        val reader = res.body?.byteStream()?.bufferedReader(Charsets.UTF_8)
-                            ?: error("翻译响应为空")
-                        var finalPayload: AiTranslationPayloadDto? = null
-                        var streamError: String? = null
-                        reader.useLines { lines ->
-                            SseParser.parseSseSequence(lines) { ev ->
-                                when (ev.event) {
-                                    "start" -> runCatching {
-                                        json.decodeFromString<SseTranslateStartDto>(ev.data)
-                                    }.onSuccess(onStart)
-                                    "title" -> runCatching {
-                                        json.decodeFromString<SseTranslateTitleDto>(ev.data)
-                                    }.onSuccess(onTitle)
-                                    "block" -> runCatching {
-                                        json.decodeFromString<SseTranslateBlockDto>(ev.data)
-                                    }.onSuccess(onBlock)
-                                    "done" -> {
-                                        val done = json.decodeFromString<AiTranslationPayloadDto>(ev.data)
-                                        finalPayload = done
-                                        onDone(done)
-                                    }
-                                    "error" -> {
-                                        streamError = runCatching {
-                                            json.decodeFromString<ErrorResponseDto>(ev.data).error
-                                        }.getOrNull()?.takeIf { it.isNotBlank() } ?: ev.data
-                                    }
-                                }
-                            }
-                        }
-                        streamError?.let { error(it) }
-                        finalPayload ?: error("翻译流意外结束")
-                    }
-                } finally {
-                    cancelHandle?.dispose()
-                }
+                    },
+                )
             }
+        }
+    }
+
+    private fun <T> runSseStream(
+        request: Request,
+        parentJob: Job?,
+        emptyResponseMessage: String,
+        unexpectedEndMessage: String,
+        decodeDone: (String) -> T,
+        onDone: (T) -> Unit,
+        onEvent: (SseEvent) -> Unit,
+    ): T {
+        val call = streamHttpClient.newCall(request)
+        val cancelHandle = parentJob?.invokeOnCompletion { if (it != null) call.cancel() }
+        try {
+            val response = try {
+                call.execute()
+            } catch (e: IOException) {
+                throw IOException(BaseUrl.classifyNetworkError(e), e)
+            }
+            response.use { res ->
+                if (!res.isSuccessful) {
+                    val raw = res.body?.string().orEmpty()
+                    throw IllegalStateException(parseErrorMessage(res.code, raw))
+                }
+                val reader = res.body?.byteStream()?.bufferedReader(Charsets.UTF_8)
+                    ?: error(emptyResponseMessage)
+                var finalPayload: T? = null
+                var streamError: String? = null
+                reader.useLines { lines ->
+                    SseParser.parseSseSequence(lines) { ev ->
+                        when (ev.event) {
+                            "done" -> {
+                                val done = decodeDone(ev.data)
+                                finalPayload = done
+                                onDone(done)
+                            }
+                            "error" -> {
+                                streamError = runCatching {
+                                    json.decodeFromString<ErrorResponseDto>(ev.data).error
+                                }.getOrNull()?.takeIf { it.isNotBlank() } ?: ev.data
+                            }
+                            else -> onEvent(ev)
+                        }
+                    }
+                }
+                streamError?.let { error(it) }
+                return finalPayload ?: error(unexpectedEndMessage)
+            }
+        } finally {
+            cancelHandle?.dispose()
         }
     }
 

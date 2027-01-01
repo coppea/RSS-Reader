@@ -8,12 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
-import cn.coppea.rssreader.core.ui.SettingsErrorRow
-import cn.coppea.rssreader.core.ui.UnsavedChangesLeaveGuard
-import cn.coppea.rssreader.core.ui.blockSwipeBack
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
@@ -24,7 +19,6 @@ import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.navigation.MochiBackButton
 
 @Composable
 fun ServerSettingsScreen(
@@ -38,54 +32,40 @@ fun ServerSettingsScreen(
 
     var baseInput by remember(state.config.base) { mutableStateOf(state.config.base) }
     var tokenInput by remember(state.config.apiToken) { mutableStateOf(state.config.apiToken) }
-    var errorTitle by remember { mutableStateOf("操作失败") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var errorRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val form = rememberSettingsFormState()
     var testing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    var showLeaveConfirm by remember { mutableStateOf(false) }
 
     // 脏状态：输入与已保存配置（按 trim 口径）不一致时，保存按钮才可点、离开需确认。
     val dirty = baseInput.trim() != state.config.base.trim() ||
         tokenInput.trim() != state.config.apiToken.trim()
-    val requestLeave: () -> Unit = { showLeaveConfirm = true }
-
-    fun clearError() {
-        errorMessage = null
-        errorRetry = null
-    }
-
     fun submitSave() {
         if (saving) return
         saving = true
         store.saveConfig(baseInput, tokenInput)
             .onSuccess {
                 saving = false
-                clearError()
+                form.clearError()
                 toast.show("已保存服务配置")
                 onSaved()
             }
             .onFailure { err ->
                 saving = false
-                errorTitle = "保存失败"
-                errorMessage = err.message ?: "保存失败"
-                errorRetry = { submitSave() }
+                form.setError("保存失败", err.message ?: "保存失败") { submitSave() }
             }
     }
 
     fun submitTest() {
         if (testing) return
         testing = true
-        clearError()
+        form.clearError()
         scope.launch {
             try {
                 store.testConnection(baseInput, tokenInput)
                     .onSuccess { res ->
                         if (!res.authenticated) {
-                            errorTitle = "Token 验证未通过"
-                            errorMessage = "连接成功，但 Token 验证未通过"
-                            errorRetry = { submitTest() }
+                            form.setError("Token 验证未通过", "连接成功，但 Token 验证未通过") { submitTest() }
                             toast.show("Token 验证失败")
                         } else {
                             toast.show(
@@ -95,9 +75,7 @@ fun ServerSettingsScreen(
                         }
                     }
                     .onFailure { err ->
-                        errorTitle = "连接失败"
-                        errorMessage = err.message ?: "连接失败"
-                        errorRetry = { submitTest() }
+                        form.setError("连接失败", err.message ?: "连接失败") { submitTest() }
                         toast.show("连接失败", subtitle = err.message)
                     }
             } finally {
@@ -106,15 +84,11 @@ fun ServerSettingsScreen(
         }
     }
 
-    FeatureSettingsScaffold(
+    SettingsFormScaffold(
         title = "服务器连接",
-        modifier = if (dirty) Modifier.blockSwipeBack() else Modifier,
-        navigationIcon = {
-            MochiBackButton(
-                history = if (dirty) null else backTitle,
-                onClick = if (dirty) requestLeave else null,
-            )
-        },
+        dirty = dirty,
+        backTitle = backTitle,
+        form = form,
         actions = {
             MochiBarButton(
                 text = if (saving) "保存中" else "保存",
@@ -133,7 +107,7 @@ fun ServerSettingsScreen(
                 value = baseInput,
                 onValueChange = {
                     baseInput = it
-                    clearError()
+                    form.clearError()
                 },
                 placeholder = "https://rss.example.com",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -143,7 +117,7 @@ fun ServerSettingsScreen(
                 value = tokenInput,
                 onValueChange = {
                     tokenInput = it
-                    clearError()
+                    form.clearError()
                 },
                 placeholder = "APP_TOKEN",
                 secure = true,
@@ -154,13 +128,7 @@ fun ServerSettingsScreen(
             )
         }
 
-        if (!errorMessage.isNullOrBlank()) {
-            SettingsErrorRow(
-                title = errorTitle,
-                message = errorMessage.orEmpty(),
-                onRetry = errorRetry,
-            )
-        }
+        SettingsFormError(form)
 
         if (state.config.base.isNotBlank() || state.config.apiToken.isNotBlank()) {
             MochiListSection {
@@ -189,22 +157,15 @@ fun ServerSettingsScreen(
                     .onSuccess {
                         baseInput = ""
                         tokenInput = ""
-                        clearError()
+                        form.clearError()
                         toast.show("已清空配置")
                     }
                     .onFailure { err ->
-                        errorTitle = "清空失败"
-                        errorMessage = err.message ?: "清空失败"
-                        errorRetry = null
+                        form.setError("清空失败", err.message ?: "清空失败")
                     }
             },
         ),
     )
 
-    UnsavedChangesLeaveGuard(
-        dirty = dirty,
-        confirmVisible = showLeaveConfirm,
-        onConfirmVisibleChange = { showLeaveConfirm = it },
-        onDiscard = onSaved,
-    )
+    SettingsLeaveGuard(form = form, dirty = dirty, onDiscard = onSaved)
 }

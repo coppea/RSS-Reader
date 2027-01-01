@@ -1,8 +1,6 @@
 package cn.coppea.rssreader.feature.rss
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -23,16 +20,12 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
-import cn.coppea.rssreader.core.ui.MochiListTrailingValue
-import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiBarIconDropdown
-import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiPageMenuHost
 import ui.feice.mochi.basic.MochiSearchBar
@@ -42,11 +35,8 @@ import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiLoadMore
 import ui.feice.mochi.list.MochiLoadMoreEffect
-import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
-import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 
@@ -365,34 +355,18 @@ fun ScopedTimelineScreen(
                 }
             }
 
-            if (!errorText.isNullOrBlank()) {
-                mochiListSection(key = "error-banner") {
-                    row(key = "error-banner-row") {
-                        MochiListRow(
-                            title = "加载失败",
-                            subtitle = errorText,
-                            trailing = {
-                                MochiListTrailingValue("重试")
-                            },
-                            onClick = {
-                                scope.launch { loadPage(reset = true) }
-                            },
-                        )
-                    }
-                }
+            val errorBanner = errorText
+            if (!errorBanner.isNullOrBlank()) {
+                timelineErrorBanner(
+                    error = errorBanner,
+                    onRetry = { scope.launch { loadPage(reset = true) } },
+                )
             }
 
             when {
                 loading && displayedEntries.isEmpty() -> {
                     item(key = "loading") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 64.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            MochiActivityIndicator(size = 24.dp, color = orange)
-                        }
+                        TimelineLoadingItem(orange)
                     }
                 }
 
@@ -404,103 +378,49 @@ fun ScopedTimelineScreen(
                             activeFilter == EntryFilter.STARRED -> "右滑或阅读时点星标收藏喜欢的内容。"
                             else -> "当前筛选下没有文章，下拉可刷新。"
                         }
-                        MochiEmptyState(
-                            title = "暂无文章",
-                            message = emptyMsg,
-                            icon = {
-                                MochiLucideIcon(
-                                    name = "inbox",
-                                    size = 34.dp,
-                                    tint = slate,
-                                )
-                            },
-                            modifier = Modifier.padding(top = 36.dp),
-                        )
+                        TimelineEmptyState(message = emptyMsg, slate = slate)
                     }
                 }
 
                 else -> {
-                    mochiListSection(
-                        key = "scoped-entries",
-                        footer = "右滑星标，左滑标为已读/未读，长按批量标为已读。",
-                    ) {
-                        rows(displayedEntries, key = { it.id }) { entry ->
-                            val isCollapsed = entry.ruleState == "collapsed" && entry.id !in expandedCollapsedIds
-                            MochiSwipeRow(
-                                actions = listOf(
-                                    buildTimelineReadAction(
-                                        entry = entry,
-                                        blue = blue,
-                                        slate = slate,
-                                        scope = scope,
-                                        store = store,
-                                        toast = toast,
-                                    ),
-                                ),
-                                leadingActions = listOf(
-                                    buildTimelineStarAction(
-                                        entry = entry,
-                                        amber = amber,
-                                        scope = scope,
-                                        store = store,
-                                        toast = toast,
-                                    ),
-                                ),
-                                fullSwipeFraction = TimelineSwipeFullFraction,
-                                actionWidth = TimelineSwipeActionWidth,
-                            ) {
-                                Box(
-                                    modifier = Modifier.onLongPressOverlay(entry.id) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        actionEntry = entry
-                                        actionSheet.show()
-                                    },
-                                ) {
-                                    if (isCollapsed) {
-                                        CollapsedEntryRow(
-                                            entry = entry,
-                                            slate = slate,
-                                            onExpand = { expandedCollapsedIds = expandedCollapsedIds + entry.id },
-                                        )
-                                    } else {
-                                        TimelineEntryRow(
-                                            entry = entry,
-                                            serverBase = state.config.normalizedBase,
-                                            showThumbnail = state.prefs.showThumbnails,
-                                            showHiddenReason = isHiddenLocked,
-                                            imageLoader = imageLoader,
-                                            orange = orange,
-                                            blue = blue,
-                                            amber = amber,
-                                            purple = purple,
-                                            onHostFallback = { host -> store.reportImgHost(host) },
-                                            onLabelClick = { lbl ->
-                                                selectedLabel = if (selectedLabel == lbl) null else lbl
-                                            },
-                                            onClick = {
-                                                val navIds = displayedEntries
-                                                    .filter { it.ruleState != "hidden" }
-                                                    .map { it.id }
-                                                store.setArticleNavIds(navIds)
-                                                onOpenArticle(entry.id)
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        row(key = "load-more") {
-                            MochiLoadMore(
-                                state = loadMoreState,
-                                onLoadMore = { scope.launch { loadPage(reset = false) } },
-                                retryText = "重试",
-                                loadText = "加载更多",
-                                loadingText = "加载更多…",
-                                endText = "已全部加载",
-                            )
-                        }
-                    }
+                    timelineEntriesSection(
+                        sectionKey = "scoped-entries",
+                        entries = displayedEntries,
+                        serverBase = state.config.normalizedBase,
+                        showThumbnails = state.prefs.showThumbnails,
+                        showHiddenReason = isHiddenLocked,
+                        imageLoader = imageLoader,
+                        orange = orange,
+                        blue = blue,
+                        amber = amber,
+                        slate = slate,
+                        purple = purple,
+                        expandedCollapsedIds = expandedCollapsedIds,
+                        onExpandCollapsed = { entry ->
+                            expandedCollapsedIds = expandedCollapsedIds + entry.id
+                        },
+                        onOpenEntry = { entry ->
+                            val navIds = displayedEntries
+                                .filter { it.ruleState != "hidden" }
+                                .map { it.id }
+                            store.setArticleNavIds(navIds)
+                            onOpenArticle(entry.id)
+                        },
+                        onLabelClick = { lbl ->
+                            selectedLabel = if (selectedLabel == lbl) null else lbl
+                        },
+                        onHostFallback = { host -> store.reportImgHost(host) },
+                        onLongPress = { entry ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            actionEntry = entry
+                            actionSheet.show()
+                        },
+                        scope = scope,
+                        store = store,
+                        toast = toast,
+                        loadMoreState = loadMoreState,
+                        onLoadMore = { scope.launch { loadPage(reset = false) } },
+                    )
                 }
             }
         }
@@ -512,58 +432,10 @@ fun ScopedTimelineScreen(
         state = actionSheet,
         entry = targetEntry,
         onMarkAboveRead = { e ->
-            val idx = displayedEntries.indexOfFirst { it.id == e.id }
-            if (idx >= 0) {
-                val ids = displayedEntries.subList(0, idx + 1).filter { !it.read }.map { it.id }
-                if (ids.isEmpty()) {
-                    toast.show("上方暂无未读文章")
-                } else {
-                    scope.launch {
-                        store.batchSetEntryState(ids, read = true)
-                            .onSuccess {
-                                toast.showUndo(
-                                    title = "已将上方 ${ids.size} 篇标为已读",
-                                    actionLabel = "撤销",
-                                    onUndo = {
-                                        scope.launch {
-                                            store.batchSetEntryState(ids, read = false)
-                                                .onSuccess { toast.show("已恢复为未读") }
-                                                .onFailure { toast.show("撤销失败", subtitle = it.message) }
-                                        }
-                                    },
-                                )
-                            }
-                            .onFailure { toast.show("操作失败", subtitle = it.message) }
-                    }
-                }
-            }
+            markRangeReadWithUndo(scope, store, toast, displayedEntries, e.id, above = true)
         },
         onMarkBelowRead = { e ->
-            val idx = displayedEntries.indexOfFirst { it.id == e.id }
-            if (idx >= 0) {
-                val ids = displayedEntries.subList(idx, displayedEntries.size).filter { !it.read }.map { it.id }
-                if (ids.isEmpty()) {
-                    toast.show("下方暂无未读文章")
-                } else {
-                    scope.launch {
-                        store.batchSetEntryState(ids, read = true)
-                            .onSuccess {
-                                toast.showUndo(
-                                    title = "已将下方 ${ids.size} 篇标为已读",
-                                    actionLabel = "撤销",
-                                    onUndo = {
-                                        scope.launch {
-                                            store.batchSetEntryState(ids, read = false)
-                                                .onSuccess { toast.show("已恢复为未读") }
-                                                .onFailure { toast.show("撤销失败", subtitle = it.message) }
-                                        }
-                                    },
-                                )
-                            }
-                            .onFailure { toast.show("操作失败", subtitle = it.message) }
-                    }
-                }
-            }
+            markRangeReadWithUndo(scope, store, toast, displayedEntries, e.id, above = false)
         },
     )
 
