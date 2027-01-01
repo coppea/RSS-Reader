@@ -3,7 +3,8 @@ import { loadConfig } from '../src/config.js';
 import { openDatabase, syncEntryFts } from '../src/db.js';
 import { FeedScheduler } from '../src/scheduler.js';
 import { createApp } from '../src/app.js';
-import { extractThumbnailFromHtml } from '../src/img-proxy.js';
+import { resolveThumbnailUrl } from '../src/img-proxy.js';
+import { extractFirstThumbnailUrl } from '../src/media-meta.js';
 import { generateOpml, parseOpml } from '../src/opml.js';
 
 function createTestHarness() {
@@ -69,13 +70,13 @@ describe('P0 filtering, thumbnails & data governance', () => {
       <img src="https://example.com/icon.svg">
       <img src="https://img.iplaysoft.com/cover.jpg">
     `;
-    const direct = extractThumbnailFromHtml(html, 'https://www.iplaysoft.com/', db, config.hmacSecret);
+    const direct = resolveThumbnailUrl(extractFirstThumbnailUrl(html), 'https://www.iplaysoft.com/', db, config.hmacSecret);
     expect(direct.url).toBe('https://img.iplaysoft.com/cover.jpg');
     expect(direct.proxyUrl).toContain('/img?u=');
     expect(direct.host).toBe('img.iplaysoft.com');
 
-    const hotlink = extractThumbnailFromHtml(
-      '<img src="https://assets.bohaishibei.com/pic.webp">',
+    const hotlink = resolveThumbnailUrl(
+      extractFirstThumbnailUrl('<img src="https://assets.bohaishibei.com/pic.webp">'),
       'https://www.bohaishibei.com/',
       db,
       config.hmacSecret

@@ -21,9 +21,6 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
@@ -200,7 +197,7 @@ fun FeedEditorSheet(
                 MochiListSection {
                     MochiListDisclosure(
                         title = "高级选项",
-                        subtitle = if (isNew) "代理、抓取原文、文末清理" else "代理、抓取原文、文末清理、定时更新",
+                        subtitle = if (isNew) "代理、抓取原文" else "代理、抓取原文、定时更新",
                         expanded = advancedExpanded,
                         onExpandedChange = { advancedExpanded = it },
                     ) {

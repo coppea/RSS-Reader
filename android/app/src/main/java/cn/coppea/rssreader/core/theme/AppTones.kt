@@ -32,24 +32,9 @@ fun appTone(tone: AppTone): Color =
 
 @Composable
 @ReadOnlyComposable
-fun softTint(color: Color, subtle: Boolean = false): Color =
+fun softTint(color: Color): Color =
     color.copy(
-        alpha = if (MochiTheme.colorScheme.isDark) {
-            if (subtle) 0.16f else 0.20f
-        } else {
-            if (subtle) 0.10f else 0.12f
-        },
-    )
-
-@Composable
-@ReadOnlyComposable
-fun softNeutralTint(strong: Boolean = false): Color =
-    MochiTheme.colorScheme.onSurface.copy(
-        alpha = if (MochiTheme.colorScheme.isDark) {
-            if (strong) 0.14f else 0.08f
-        } else {
-            if (strong) 0.08f else 0.05f
-        },
+        alpha = if (MochiTheme.colorScheme.isDark) 0.20f else 0.12f,
     )
 
 @Composable

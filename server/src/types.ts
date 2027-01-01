@@ -217,18 +217,9 @@ export interface RefreshFeedResult {
   error?: string;
 }
 
-export interface ImgHostPolicy {
-  host: string;
-  need_proxy: boolean;
-  referer_mode: 'entry_origin' | 'empty' | 'host_root' | 'custom';
-  custom_referer: string | null;
-  updated_at: number;
-}
-
 // M3: AI Summary & Bilingual Translation
 export type AiTranslateProvider = 'bilibili' | 'shared' | 'custom';
 export type AiTranslateDisplay = 'bilingual' | 'translated';
-export type AiTranslateMode = 'original' | 'bilingual' | 'translated';
 
 export interface AiSettingsPublic {
   summaryBaseUrl: string;

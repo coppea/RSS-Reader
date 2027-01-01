@@ -12,7 +12,7 @@
 - **规则引擎**：支持全局 / 分组 / 单源作用域、`all` / `any` 条件、隐藏 / 折叠 / 标已读 / 加星 / 打标签 / 自动全文 / 跳过 AI / 自动摘要 / 自动翻译，带实时预览命中与可逆存量重放。
 - **AI 摘要与双语翻译**：内置 **B 站免费 `Index-Translate-9B`** 与通用 OpenAI 兼容流式摘要，结果按内容哈希持久化在 `ai_results`。
 - **数据治理**：OPML 导入 / 导出、自动清理超期未加星标旧文章（默认保留 90 天）、SQLite 在线快照备份脚本。
-- **Android 原生客户端（`android/`）**：本地 SQLite（WAL）缓存 + 离线变更队列 + `WorkManager` 后台增量同步、列表滑动手势 triage、Chrome Custom Tabs、音量键翻页。
+- **Android 原生客户端（`android/`）**：本地 SQLite（WAL）缓存 + 离线变更队列 + `WorkManager` 后台增量同步、列表滑动手势 triage、Chrome Custom Tabs、音量键切换上一篇/下一篇。
 
 ## 本地开发与测试
 

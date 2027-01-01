@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../src/db.js';
 import {
-  extractThumbnailFromHtml,
   resolveThumbnailUrl,
   rewriteHtmlImages,
   signImageUrl,
   verifyImageSignature
 } from '../src/img-proxy.js';
+import { extractFirstThumbnailUrl } from '../src/media-meta.js';
 
 describe('server-side /img image proxy rewriting', () => {
   it('signs image URLs with HMAC and verifies them', () => {
@@ -67,7 +67,12 @@ describe('server-side /img image proxy rewriting', () => {
       expect(hotThumb.url?.startsWith('/img?u=')).toBe(true);
       expect(hotThumb.proxyUrl).toBeNull();
 
-      const directThumb = extractThumbnailFromHtml('<img src="https://cdn.example.com/t.jpg">', 'https://example.com/', db, secret);
+      const directThumb = resolveThumbnailUrl(
+        extractFirstThumbnailUrl('<img src="https://cdn.example.com/t.jpg">'),
+        'https://example.com/',
+        db,
+        secret
+      );
       expect(directThumb.url).toBe('https://cdn.example.com/t.jpg');
       expect(directThumb.proxyUrl?.startsWith('/img?u=')).toBe(true);
     } finally {

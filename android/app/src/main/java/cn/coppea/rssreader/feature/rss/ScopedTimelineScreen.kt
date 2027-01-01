@@ -49,7 +49,6 @@ import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
-import ui.feice.mochi.theme.MochiTheme
 
 private val SCOPED_FILTERS = listOf(EntryFilter.UNREAD, EntryFilter.ALL, EntryFilter.STARRED)
 private val SCOPED_FILTER_LABELS = persistentListOf("未读", "全部", "星标")
@@ -160,7 +159,6 @@ fun ScopedTimelineScreen(
         if (isStarredLocked) overridden.filter { it.starred } else overridden
     }
 
-    val cs = MochiTheme.colorScheme
     val orange = appTone(AppTone.Orange)
     val blue = appTone(AppTone.Blue)
     val amber = appTone(AppTone.Amber)

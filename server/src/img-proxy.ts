@@ -1,12 +1,11 @@
 import crypto from 'node:crypto';
 import type { Context } from 'hono';
-import { Agent, ProxyAgent, fetch as undiciFetch } from 'undici';
+import { Agent, fetch as undiciFetch } from 'undici';
 import type { AppConfig } from './config.js';
 import type { RssDatabase } from './db.js';
 import { assertSafeUrl } from './ssrf.js';
 import { safeEqualStr } from './auth.js';
 import { fetchViaRelay, formatFetchError } from './net.js';
-import { extractFirstThumbnailUrl } from './media-meta.js';
 
 const MAX_REDIRECTS = 5;
 const MAX_IMG_BYTES = 10 * 1024 * 1024;
@@ -50,16 +49,6 @@ interface CachedHostPolicy {
 }
 
 const policyCache = new WeakMap<RssDatabase, Map<string, CachedHostPolicy>>();
-const proxyAgentCache = new Map<string, ProxyAgent>();
-
-function getProxyAgent(proxyUrl: string): ProxyAgent {
-  let agent = proxyAgentCache.get(proxyUrl);
-  if (!agent) {
-    agent = new ProxyAgent(proxyUrl);
-    proxyAgentCache.set(proxyUrl, agent);
-  }
-  return agent;
-}
 
 function getPolicyMap(db: RssDatabase): Map<string, CachedHostPolicy> {
   let map = policyCache.get(db);
@@ -184,24 +173,14 @@ export function resolveThumbnailUrl(
   return { url: rawUrl, proxyUrl, host };
 }
 
-export function extractThumbnailFromHtml(
-  html: string,
-  entryOrigin: string,
-  db: RssDatabase,
-  secret: string
-): { url: string | null; proxyUrl: string | null; host: string | null } {
-  return resolveThumbnailUrl(extractFirstThumbnailUrl(html), entryOrigin, db, secret);
-}
-
 const directAgent = new Agent({ connect: { timeout: 8000 } });
 
 async function fetchWithSafeRedirects(
   targetUrl: string,
-  referer: string | null,
-  proxyUrl: string | null
+  referer: string | null
 ): Promise<Response> {
   let current = targetUrl;
-  const dispatcher = proxyUrl ? getProxyAgent(proxyUrl) : directAgent;
+  const dispatcher = directAgent;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     await assertSafeUrl(current);
@@ -323,7 +302,7 @@ export async function handleImageProxy(c: Context, db: RssDatabase, config: AppC
   for (let i = 0; i < candidates.length; i++) {
     const attempt = candidates[i];
     try {
-      const res = await fetchWithSafeRedirects(imgUrl, attempt.referer, null);
+      const res = await fetchWithSafeRedirects(imgUrl, attempt.referer);
       if (res.ok) {
         const contentType = res.headers.get('content-type') || '';
         if (!contentType.toLowerCase().startsWith('image/')) {

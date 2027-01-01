@@ -209,7 +209,6 @@ fun ArticleScreen(
     val orange = appTone(AppTone.Orange)
     val amber = appTone(AppTone.Amber)
     val blue = appTone(AppTone.Blue)
-    val green = appTone(AppTone.Green)
     val jsonCodec = remember { Json { ignoreUnknownKeys = true } }
 
     var activeEntryId by remember(initialEntryId) { mutableStateOf(initialEntryId) }

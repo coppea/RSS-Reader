@@ -47,7 +47,6 @@ import ui.feice.mochi.list.MochiLoadMoreState
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
-import ui.feice.mochi.theme.MochiTheme
 
 private val PRIMARY_FILTERS = listOf(EntryFilter.UNREAD, EntryFilter.ALL)
 private val PRIMARY_FILTER_LABELS = persistentListOf("未读", "全部")
@@ -95,7 +94,6 @@ fun TimelineScreen(
         }
     }
 
-    val cs = MochiTheme.colorScheme
     val orange = appTone(AppTone.Orange)
     val blue = appTone(AppTone.Blue)
     val amber = appTone(AppTone.Amber)
