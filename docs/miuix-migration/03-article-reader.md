@@ -1,6 +1,6 @@
 # 03 阅读页
 
-> 锚定 `main@e003dd7`｜状态：已冻结（2027-01-02 确认）｜迁移状态：B1 已迁移（主题挂根 / ArticlePalette 派生）；其余未迁移（B2 搜索框；B3 弹层/Toast；B4 列表行；B6 灯箱/分段/Capsule；B5 顶栏返回）
+> 锚定 `main@e003dd7`｜状态：已冻结（2027-01-02 确认）｜迁移状态：B1/B2 已迁移（主题挂根 / ArticlePalette 派生 / 页内查找搜索框）；其余未迁移（B3 弹层/Toast；B4 列表行；B6 灯箱/分段/Capsule；B5 顶栏返回）
 > 正文渲染的 HTML/CSS/JS 契约单独见 `10-article-rendering.md`。
 
 ## 1. 入口

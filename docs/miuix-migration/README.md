@@ -30,7 +30,7 @@
 |---|---|---|
 | B0 | spike：Kotlin 2.5.0 + `miuix 0.9.5-rc08` + 最小 `MiuixTheme` 页 + 单测/lint/assembleRelease(R8) | **完成**（b7dc804，CI run 53185928424 全绿） |
 | B1 | 主题挂根（`RssTheme → MiuixTheme`；AppTones isDark 来源；`ArticlePalette` 改派生；`defaultTextStyles`） | **完成**（508a3e3，CI run 53187276107 全绿） |
-| B2 | 开关与输入（Switch 25 / TextFieldRow 23 / Picker 19 / SearchBar 6） | 未开始 |
+| B2 | 开关与输入（MochiSwitch 19 / MochiListTextFieldRow 17 / MochiListPickerRow 14 / MochiSearchBar 3，共 53 处） | **完成**（fac5792 + f09000c，CI run 53188723759 全绿） |
 | B3 | 反馈与浮层（Toast→Snackbar 36 / Dialog 18 / Sheet 10 / Loading 8 / PageMenu 6） | 未开始 |
 | B4 | 列表与设置行体系（Section 64 / Row 78 / Button 52 / Tile 15 / LeadingStyle 16 / TrailingValue 14 / StatusChip 9） | 未开始 |
 | B5 | 壳层（BackButton 23 / BarIconButton 23 / CompactTitleScaffold 14 / TabBar / PageMenuHost） | 未开始 |
@@ -54,6 +54,15 @@
 - `ArticlePalette`：改为 `from(Colors)` 槽位派生（`of(isDark)` 走 miuix 默认浅/深色方案，带 lazy 缓存）；**底色保持浅白 `#FFFFFF`（light `background`）/ 深黑 `#000000`（dark `surface`）**，`--status-fade-end` 等零透明沿用旧格式 `rgba(...,0)`，既有 HTML/JS 断言全绿；`--accent` 变 miuix `primary`（浅 `#3482FF` / 深 `#277AF7`）；`--warn-*` 用 `error`；**唯一例外：`--ai-*` 紫色系固定（miuix 色板无紫槽），透明度深浅各一档**。
 - 新增单测 `ArticlePaletteTest`（3 条）：27 个变量名与顺序、CSS 颜色合法、浅白/深黑底 + primary 派生。
 - 遗留：`ArticleScreen` 仍从 `MochiTheme.colorScheme` 取 `isDark`（与 miuix 深浅同源），待 B5 壳层迁移时一并换；`--ai-btn-bg` 用 `onSurface` 透明度近似（原为灰蓝 rgba），真机复核观感。
+
+### B2 实测结论（2027-01-02，CI run 53188723759）
+
+- 实际调用点比批次表少（原计数把 import 行也算进去了）：`MochiSwitch` 19、`MochiListTextFieldRow` 17、`MochiListPickerRow` 14、`MochiSearchBar` 3，共 53 处、13 个文件；迁完后 Mochi 侧这四个符号零引用。
+- 新增 `core/ui/MiuixControls.kt` 三个薄封装：`MiuixTextFieldRow`（外部 `value/onValueChange` ↔ miuix `TextFieldState` 双向同步）、`MiuixPickerRow`、`MiuixSearchField`；`MochiSwitch` 直接换 miuix `Switch`，不包。
+- **选择行用 `WindowDropdownPreference`，不用 `Overlay*Preference`**：Overlay 变体依赖 `Scaffold` 提供的 `MiuixPopupHost`，B5 之前各页还是 Mochi 脚手架，用 Overlay 会点不开；Window 变体窗口级渲染、无宿主要求，B5 之后也不必换回。
+- **`0.9.5-rc08` 没有密码行组件**（`SecureTextFieldPreference` / `SecureTextField` 只在 main 上有）：3 处 `secure = true` 退回基础 `TextField` + `OutputTransformation` 掩码（只改显示、不改 state 真值、长度不变）。代价：观感是胶囊输入框而非设置行，且 `placeholder` 的提示文案（如「已保存：sk-…」）没有对应位；真机看观感后再定是否自建密码行。
+- 搜索框：`InputField` 的展开态收在封装里、首次点击才展开（不自动抢焦点）；三个调用点（搜索页 / 范围时间线 / 文章页内查找）除换组件外逻辑未动。
+- 单测、`lintRelease`、`assembleRelease`（R8）全绿，未改任何既有测试。
 
 ## 4. 文档索引
 
