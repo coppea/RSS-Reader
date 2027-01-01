@@ -85,12 +85,13 @@ class ArticlePalette(
 
         fun of(isDark: Boolean): ArticlePalette = if (isDark) darkPalette else lightPalette
 
-        /** 槽位映射：bg←surface、fg←onSurface、muted←onSurfaceVariantSummary、accent←primary、border←outline、warn←error… */
+        /** 槽位映射：深色底用 surface（#000000 纯黑）、浅色底用 background（#FFFFFF 纯白），其余取 miuix 语义槽。 */
         fun from(c: Colors): ArticlePalette {
             val dark = c.background.luminance() < 0.5f
+            val page = if (dark) c.surface else c.background
             val aiAccent = if (dark) AiAccentDark else AiAccentLight
             return ArticlePalette(
-                bg = c.surface.toCss(),
+                bg = page.toCss(),
                 fg = c.onSurface.toCss(),
                 trFg = c.onSurfaceSecondary.toCss(),
                 muted = c.onSurfaceVariantSummary.toCss(),
@@ -98,11 +99,11 @@ class ArticlePalette(
                 quoteBg = c.surfaceContainerHigh.toCss(),
                 border = c.outline.toCss(),
                 codeBg = c.surfaceContainer.toCss(),
-                pullBg = c.surface.copy(alpha = 0.94f).toCss(),
+                pullBg = page.copy(alpha = 0.94f).toCss(),
                 pullArmedBg = c.primary.copy(alpha = 0.16f).toCss(),
-                statusFadeStart = c.surface.copy(alpha = 0.88f).toCss(),
-                statusFadeMid = c.surface.copy(alpha = 0.42f).toCss(),
-                statusFadeEnd = c.surface.copy(alpha = 0f).toCss(),
+                statusFadeStart = page.copy(alpha = 0.88f).toCss(),
+                statusFadeMid = page.copy(alpha = 0.42f).toCss(),
+                statusFadeEnd = page.copy(alpha = 0f).toCss(),
                 metaFeedBg = c.primary.copy(alpha = 0.18f).toCss(),
                 trBorder = c.primary.copy(alpha = 0.45f).toCss(),
                 linkBorder = c.primary.copy(alpha = 0.35f).toCss(),
@@ -126,6 +127,8 @@ class ArticlePalette(
             val b = (blue * 255f).roundToInt().coerceIn(0, 255)
             return if (alpha >= 0.999f) {
                 String.format(Locale.US, "#%02X%02X%02X", r, g, b)
+            } else if (alpha <= 0f) {
+                String.format(Locale.US, "rgba(%d,%d,%d,0)", r, g, b)
             } else {
                 String.format(Locale.US, "rgba(%d,%d,%d,%.2f)", r, g, b, alpha)
             }

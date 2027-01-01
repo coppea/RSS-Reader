@@ -20,7 +20,7 @@ class ArticlePaletteTest {
         "--ai-bg-active", "--ai-btn-bg", "--ai-danger", "--ai-danger-soft",
     )
 
-    private val cssColor = Regex("^(#[0-9A-F]{6}|rgba\\(\\d{1,3},\\d{1,3},\\d{1,3},\\d\\.\\d{2}\\))$")
+    private val cssColor = Regex("^(#[0-9A-F]{6}|rgba\\(\\d{1,3},\\d{1,3},\\d{1,3},(0|\\d\\.\\d{2})\\))$")
 
     @Test
     fun keepsAll27CssVariableNamesInOrder() {
@@ -41,12 +41,15 @@ class ArticlePaletteTest {
     fun lightAndDarkDeriveFromMiuixSurfaces() {
         val light = ArticlePalette.of(false).cssVars().toMap()
         val dark = ArticlePalette.of(true).cssVars().toMap()
-        // miuix 浅色 surface=#F7F7F7、深色 surface=#000000
-        assertEquals("#F7F7F7", light["--bg"])
+        // 正文底色保持「浅色纯白 / 深色纯黑」：浅取 miuix background=#FFFFFF，深取 miuix surface=#000000
+        assertEquals("#FFFFFF", light["--bg"])
         assertEquals("#000000", dark["--bg"])
         assertNotEquals(light["--fg"], dark["--fg"])
         // 主色来自 miuix primary：浅色 #3482FF、深色 #277AF7
         assertEquals("#3482FF", light["--accent"])
         assertEquals("#277AF7", dark["--accent"])
+        // 全透明收尾沿用旧格式 rgba(...,0)，不带小数
+        assertEquals("rgba(0,0,0,0)", dark["--status-fade-end"])
+        assertEquals("rgba(255,255,255,0)", light["--status-fade-end"])
     }
 }
