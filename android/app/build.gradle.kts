@@ -98,9 +98,10 @@ android {
         }
     }
 
+    // miuix 0.9.5-rc08 的产物是 Java 21 字节码；miuix-nav 的内联函数要求模块本身也用 JVM 21 编译
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildFeatures {
@@ -157,7 +158,7 @@ androidComponents {
 
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
+        jvmTarget.set(JvmTarget.JVM_21)
     }
 }
 
