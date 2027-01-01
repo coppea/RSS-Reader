@@ -10,6 +10,9 @@ import kotlin.math.roundToInt
  *
  * 静态 CSS/JS 位于 assets/article/（article.css / article.js），由 RssApplication 启动时调用
  * [installAssets] 注入并内联到文档中；纯 JVM 单测未注入时回退读取源码目录。
+ *
+ * 首次加载用 [buildDocument] 产出整页；同一 WebView 内切换文章用 [buildApplyArticleJs]
+ * 让页面原地替换 DOM（window.__applyArticle），避免整页重载。
  */
 object ArticleHtmlBuilder {
 
@@ -94,6 +97,80 @@ object ArticleHtmlBuilder {
         append('"')
     }
 
+    private fun buildTitleHtml(entry: EntryDetailDto): String =
+        escapeHtml(entry.title.ifBlank { "无标题" })
+
+    private fun buildMetaHtml(entry: EntryDetailDto): String {
+        val safeFeed = escapeHtml(RssFormatters.displayFeedName(entry.feedTitle, entry.feedSiteUrl))
+        val safeAuthor = entry.author?.trim()?.takeIf { it.isNotEmpty() }?.let(::escapeHtml)
+        val timeText = escapeHtml(RssFormatters.relativeTime(entry.publishedAt))
+        return buildString {
+            append("<span class=\"meta-feed\">").append(safeFeed).append("</span>")
+            if (safeAuthor != null) {
+                append("<span class=\"meta-item\">").append(safeAuthor).append("</span>")
+            }
+            if (timeText.isNotEmpty()) {
+                append("<span class=\"meta-item\">").append(timeText).append("</span>")
+            }
+        }
+    }
+
+    private fun buildRuleHitHtml(entry: EntryDetailDto): String {
+        val names = entry.ruleHits
+            .mapNotNull { it.ruleName.trim().takeIf(String::isNotEmpty) }
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString("、")
+            ?: return ""
+        return "<div class=\"rule-hit-note\" id=\"rule-hit-note\">命中规则：${escapeHtml(names)}</div>"
+    }
+
+    private fun buildExtractWarnHtml(entry: EntryDetailDto, showExtractWarn: Boolean): String {
+        val visible = showExtractWarn && entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank()
+        if (!visible) return ""
+        return "<div class=\"warn-note\" id=\"warn-note\"><span>原文抓取失败：${escapeHtml(entry.extractionError.orEmpty())}（当前显示 Feed 内容，可上拉底部打开原文）</span><button type=\"button\" class=\"warn-retry-btn\" id=\"warn-retry-btn\">重试抓取</button></div>"
+    }
+
+    private fun buildBodyHtml(bodyHtml: String, serverBase: String): String {
+        val processed = rewriteRelativeProxyUrls(bodyHtml, serverBase)
+        return processed.ifBlank { "<p class=\"empty-hint\">当前内容为空，可在顶部下拉抓取原文，或上拉底部打开原文。</p>" }
+    }
+
+    private fun buildPullRefreshTopHtml(hasUrl: Boolean): String = if (hasUrl) {
+        """<div class="pull-refresh-top" id="pull-refresh-top" aria-hidden="true">
+  <span class="pull-open-ring-wrap" aria-hidden="true">
+    <svg class="pull-open-svg" viewBox="0 0 24 24" width="22" height="22">
+      <circle class="pull-open-ring-bg" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" />
+      <circle class="pull-open-ring-fg" id="pull-refresh-ring" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" stroke-linecap="round" stroke-dasharray="59.69" stroke-dashoffset="59.69" />
+    </svg>
+    <svg class="pull-open-icon" id="pull-refresh-icon" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 4v8" />
+      <path d="M4.5 8.5L8 12l3.5-3.5" />
+    </svg>
+  </span>
+  <span class="pull-open-label" id="pull-refresh-label">下拉抓取原文</span>
+</div>"""
+    } else {
+        ""
+    }
+
+    private fun buildPullFooterHtml(hasUrl: Boolean): String = if (hasUrl) {
+        """<div class="pull-open-footer" id="pull-open-footer" role="button" tabindex="0">
+  <span class="pull-open-ring-wrap" aria-hidden="true">
+    <svg class="pull-open-svg" viewBox="0 0 24 24" width="22" height="22">
+      <circle class="pull-open-ring-bg" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" />
+      <circle class="pull-open-ring-fg" id="pull-open-ring" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" stroke-linecap="round" stroke-dasharray="59.69" stroke-dashoffset="59.69" />
+    </svg>
+    <svg class="pull-open-icon" id="pull-open-icon" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 12V4" />
+      <path d="M4.5 7.5L8 4l3.5 3.5" />
+    </svg>
+  </span>
+  <span class="pull-open-label" id="pull-open-label">上拉打开原文</span>
+</div>"""
+    } else {
+        ""
+    }
+
     fun buildDocument(
         entry: EntryDetailDto,
         bodyHtml: String,
@@ -105,6 +182,8 @@ object ArticleHtmlBuilder {
         topInsetDp: Int = 112,
         bottomInsetDp: Int = 112,
         statusFadeDp: Int = 56,
+        baseUrl: String = "",
+        renderKey: String = "",
     ): String {
         val rootVars = buildString {
             append(":root {")
@@ -118,96 +197,76 @@ object ArticleHtmlBuilder {
             append("--lh: ").append(lineHeight).append(';')
             append('}')
         }
-        val safeTitle = escapeHtml(entry.title.ifBlank { "无标题" })
-        val safeFeed = escapeHtml(RssFormatters.displayFeedName(entry.feedTitle, entry.feedSiteUrl))
-        val safeAuthor = entry.author?.trim()?.takeIf { it.isNotEmpty() }?.let(::escapeHtml)
-        val timeText = escapeHtml(RssFormatters.relativeTime(entry.publishedAt))
-        val processedBody = rewriteRelativeProxyUrls(bodyHtml, serverBase)
-
-        val metaHtml = buildString {
-            append("<span class=\"meta-feed\">").append(safeFeed).append("</span>")
-            if (safeAuthor != null) {
-                append("<span class=\"meta-item\">").append(safeAuthor).append("</span>")
-            }
-            if (timeText.isNotEmpty()) {
-                append("<span class=\"meta-item\">").append(timeText).append("</span>")
-            }
-        }
-
-        val ruleHitHtml = entry.ruleHits
-            .mapNotNull { it.ruleName.trim().takeIf(String::isNotEmpty) }
-            .takeIf { it.isNotEmpty() }
-            ?.joinToString("、")
-            ?.let { names ->
-                "<div class=\"rule-hit-note\">命中规则：${escapeHtml(names)}</div>"
-            }.orEmpty()
-
-        val extractWarnHtml = if (showExtractWarn && entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank()) {
-            "<div class=\"warn-note\"><span>原文抓取失败：${escapeHtml(entry.extractionError)}（当前显示 Feed 内容，可上拉底部打开原文）</span><button type=\"button\" class=\"warn-retry-btn\" id=\"warn-retry-btn\">重试抓取</button></div>"
+        val safeTitle = buildTitleHtml(entry)
+        val metaHtml = buildMetaHtml(entry)
+        val ruleHitHtml = buildRuleHitHtml(entry)
+        val extractWarnHtml = buildExtractWarnHtml(entry, showExtractWarn)
+        val bodyInner = buildBodyHtml(bodyHtml, serverBase)
+        val hasUrl = entry.url.isNotBlank()
+        val pullTopHtml = buildPullRefreshTopHtml(hasUrl)
+        val pullFooterHtml = buildPullFooterHtml(hasUrl)
+        val baseTag = if (baseUrl.isNotBlank()) {
+            "<base id=\"article-base\" href=\"${escapeHtml(baseUrl.trim())}\" />\n"
         } else {
             ""
         }
-
-        val pullRefreshTopHtml = if (entry.url.isNotBlank()) {
-            """<div class="pull-refresh-top" id="pull-refresh-top" aria-hidden="true">
-  <span class="pull-open-ring-wrap" aria-hidden="true">
-    <svg class="pull-open-svg" viewBox="0 0 24 24" width="22" height="22">
-      <circle class="pull-open-ring-bg" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" />
-      <circle class="pull-open-ring-fg" id="pull-refresh-ring" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" stroke-linecap="round" stroke-dasharray="59.69" stroke-dashoffset="59.69" />
-    </svg>
-    <svg class="pull-open-icon" id="pull-refresh-icon" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M8 4v8" />
-      <path d="M4.5 8.5L8 12l3.5-3.5" />
-    </svg>
-  </span>
-  <span class="pull-open-label" id="pull-refresh-label">下拉抓取原文</span>
-</div>"""
-        } else {
-            ""
-        }
-
-        val pullOpenFooterHtml = if (entry.url.isNotBlank()) {
-            """<div class="pull-open-footer" id="pull-open-footer" role="button" tabindex="0">
-  <span class="pull-open-ring-wrap" aria-hidden="true">
-    <svg class="pull-open-svg" viewBox="0 0 24 24" width="22" height="22">
-      <circle class="pull-open-ring-bg" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" />
-      <circle class="pull-open-ring-fg" id="pull-open-ring" cx="12" cy="12" r="9.5" fill="none" stroke-width="2" stroke-linecap="round" stroke-dasharray="59.69" stroke-dashoffset="59.69" />
-    </svg>
-    <svg class="pull-open-icon" id="pull-open-icon" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M8 12V4" />
-      <path d="M4.5 7.5L8 4l3.5 3.5" />
-    </svg>
-  </span>
-  <span class="pull-open-label" id="pull-open-label">上拉打开原文</span>
-</div>"""
+        val renderKeyAttr = if (renderKey.isNotBlank()) {
+            " data-render-key=\"${escapeHtml(renderKey)}\""
         } else {
             ""
         }
 
         return """<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN"$renderKeyAttr>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
-<style>
+$baseTag<style>
 $rootVars
 ${staticCss()}</style>
 </head>
 <body data-tr-mode="original">
 <div class="status-bar-fade" aria-hidden="true"></div>
-$pullRefreshTopHtml
+$pullTopHtml
 <div class="article-meta">$metaHtml</div>
 <h1 class="article-title" id="article-title">$safeTitle</h1>
 <div class="article-title-tr" id="title-tr"></div>
 $ruleHitHtml
 $extractWarnHtml
 <section class="ai-summary-inline" id="ai-summary-inline" aria-label="AI 摘要"></section>
-<article class="article-body" id="content">${processedBody.ifBlank { "<p class=\"empty-hint\">当前内容为空，可在顶部下拉抓取原文，或上拉底部打开原文。</p>" }}</article>
-$pullOpenFooterHtml
+<article class="article-body" id="content">$bodyInner</article>
+$pullFooterHtml
 <script>
 ${staticJs()}</script>
 </body>
 </html>"""
+    }
+
+    /**
+     * 原地切换文章时推给 WebView 的 JS：把标题、元信息、警告/规则横幅、正文与上下拉手势节点
+     * 一次性换成新文章内容，并交给 article.js 的 window.__applyArticle 重新绑定交互。
+     */
+    fun buildApplyArticleJs(
+        entry: EntryDetailDto,
+        bodyHtml: String,
+        serverBase: String,
+        baseUrl: String = "",
+        showExtractWarn: Boolean = entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank(),
+    ): String {
+        val hasUrl = entry.url.isNotBlank()
+        val payload = buildString {
+            append('{')
+            append("\"baseUrl\":").append(jsonString(baseUrl.trim()))
+            append(",\"titleHtml\":").append(jsonString(buildTitleHtml(entry)))
+            append(",\"metaHtml\":").append(jsonString(buildMetaHtml(entry)))
+            append(",\"ruleHitHtml\":").append(jsonString(buildRuleHitHtml(entry)))
+            append(",\"warnHtml\":").append(jsonString(buildExtractWarnHtml(entry, showExtractWarn)))
+            append(",\"bodyHtml\":").append(jsonString(buildBodyHtml(bodyHtml, serverBase)))
+            append(",\"pullTopHtml\":").append(jsonString(buildPullRefreshTopHtml(hasUrl)))
+            append(",\"pullFooterHtml\":").append(jsonString(buildPullFooterHtml(hasUrl)))
+            append('}')
+        }
+        return "window.__applyArticle && window.__applyArticle($payload);"
     }
 
     fun buildStyleUpdateJs(

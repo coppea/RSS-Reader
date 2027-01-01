@@ -225,6 +225,9 @@ fun ArticleScreen(
     var scrollAccumDyDp by remember(activeEntryId, sourceMode) { mutableFloatStateOf(0f) }
     var atBottom by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
     var lastLoadedKey by remember { mutableStateOf("") }
+    // 同一 WebView 内首次加载整页文档；之后切换文章/正文源都走 window.__applyArticle 原地替换 DOM
+    var documentLoaded by remember { mutableStateOf(false) }
+    val loadingDocumentKey = remember { mutableStateOf("") }
 
     // AI Summary & Bilingual Translation state
     var summaryText by remember(activeEntryId, sourceMode) { mutableStateOf("") }
@@ -722,40 +725,71 @@ fun ArticleScreen(
         )
     }
 
-    LaunchedEffect(detail?.id, detail?.extractedHtml, detail?.feedHtml, sourceMode, state.config.normalizedBase, webViewRef.value) {
+    LaunchedEffect(
+        detail?.id,
+        detail?.extractedHtml,
+        detail?.feedHtml,
+        sourceMode,
+        state.config.normalizedBase,
+        webViewRef.value,
+        documentLoaded,
+    ) {
         val d = detail ?: return@LaunchedEffect
         val wv = webViewRef.value ?: return@LaunchedEffect
 
         val htmlBody = resolveArticleBody(d)
-        val renderKey = "$sourceMode:${d.id}:${htmlBody.hashCode()}"
+        val baseUrl = d.url.ifBlank { state.config.normalizedBase.ifBlank { "https://localhost/" } }
+        val renderKey = "$sourceMode:${d.id}:${htmlBody.hashCode()}:${state.config.normalizedBase.hashCode()}"
         if (renderKey == lastLoadedKey) return@LaunchedEffect
         lastLoadedKey = renderKey
         hideChrome = false
         scrollAccumDyDp = 0f
         atBottom = false
-        wv.scrollTo(0, 0)
+        val showExtractWarn = sourceMode == "feed" &&
+            d.extractionStatus == "failed" &&
+            !d.extractionError.isNullOrBlank()
 
-        val doc = withContext(Dispatchers.Default) {
-            ArticleHtmlBuilder.buildDocument(
+        if (!documentLoaded) {
+            loadingDocumentKey.value = renderKey
+            val doc = withContext(Dispatchers.Default) {
+                ArticleHtmlBuilder.buildDocument(
+                    entry = d,
+                    bodyHtml = htmlBody,
+                    serverBase = state.config.normalizedBase,
+                    isDark = isDark,
+                    showExtractWarn = showExtractWarn,
+                    topInsetDp = topContentInsetDp,
+                    bottomInsetDp = bottomContentInsetDp,
+                    statusFadeDp = statusFadeDp,
+                    baseUrl = baseUrl,
+                    renderKey = renderKey,
+                )
+            }
+            wv.scrollTo(0, 0)
+            wv.loadDataWithBaseURL(
+                baseUrl,
+                doc,
+                "text/html",
+                "UTF-8",
+                null,
+            )
+            return@LaunchedEffect
+        }
+
+        val applyJs = withContext(Dispatchers.Default) {
+            ArticleHtmlBuilder.buildApplyArticleJs(
                 entry = d,
                 bodyHtml = htmlBody,
                 serverBase = state.config.normalizedBase,
-                isDark = isDark,
-                showExtractWarn = sourceMode == "feed" &&
-                    d.extractionStatus == "failed" &&
-                    !d.extractionError.isNullOrBlank(),
-                topInsetDp = topContentInsetDp,
-                bottomInsetDp = bottomContentInsetDp,
-                statusFadeDp = statusFadeDp,
+                baseUrl = baseUrl,
+                showExtractWarn = showExtractWarn,
             )
         }
-        wv.loadDataWithBaseURL(
-            d.url.ifBlank { state.config.normalizedBase.ifBlank { "https://localhost/" } },
-            doc,
-            "text/html",
-            "UTF-8",
-            null,
-        )
+        wv.scrollTo(0, 0)
+        wv.clearMatches()
+        wv.evaluateJavascript(applyJs, null)
+        // 原地替换会重置摘要卡片到默认态；紧跟一次当前摘要状态，避免切换期间的状态更新落空
+        wv.evaluateJavascript(latestSummaryJs.value, null)
     }
 
     LaunchedEffect(styleUpdateJs, isDark) {
@@ -853,8 +887,20 @@ fun ArticleScreen(
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
-                            view?.evaluateJavascript(latestStyleJs.value, null)
-                            view?.evaluateJavascript(latestSummaryJs.value, null)
+                            val target = view ?: return
+                            // 只确认当前这份整页文档加载完成；被后续切换打断的旧加载回调直接忽略
+                            target.evaluateJavascript(
+                                "(document.documentElement&&document.documentElement.getAttribute('data-render-key'))||''",
+                            ) { raw ->
+                                val key = runCatching {
+                                    jsonCodec.decodeFromString<String>(raw.orEmpty())
+                                }.getOrNull().orEmpty()
+                                if (key == loadingDocumentKey.value && key.isNotBlank()) {
+                                    documentLoaded = true
+                                    target.evaluateJavascript(latestStyleJs.value, null)
+                                    target.evaluateJavascript(latestSummaryJs.value, null)
+                                }
+                            }
                         }
 
                         override fun shouldOverrideUrlLoading(
