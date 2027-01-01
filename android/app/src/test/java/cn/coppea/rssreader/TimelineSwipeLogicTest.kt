@@ -190,8 +190,8 @@ class TimelineSwipeLogicTest {
         val group = SwipeGroup()
         var aClosed = 0
         var bClosed = 0
-        val closeA = { aClosed++ }
-        val closeB = { bClosed++ }
+        val closeA: () -> Unit = { aClosed++ }
+        val closeB: () -> Unit = { bClosed++ }
         group.opened(closeA)
         group.opened(closeB) // 开 B 时回调 A 的 close
         assertEquals(1, aClosed)
@@ -201,7 +201,7 @@ class TimelineSwipeLogicTest {
         assertEquals(0, bClosed)
         // 重复登记同一行不会自己关自己
         var cClosed = 0
-        val closeC = { cClosed++ }
+        val closeC: () -> Unit = { cClosed++ }
         group.opened(closeC)
         group.opened(closeC)
         assertEquals(0, cClosed)
