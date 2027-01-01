@@ -64,7 +64,6 @@ import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
-import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
@@ -72,8 +71,8 @@ import ui.feice.mochi.theme.MochiTheme
 fun FeedsScreen(
     store: RssStore,
     toast: MochiToastState,
-    backTitle: (String) -> String,
     onOpenScopedTimeline: (AppRoute.ScopedTimeline) -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenServerSettings: () -> Unit,
     onCreateRuleForFeed: (Long) -> Unit = {},
     onCreateRuleForGroup: (String) -> Unit = {},
@@ -206,7 +205,6 @@ fun FeedsScreen(
         MochiLazyCompactTitleScaffold(
             title = "订阅",
             listState = listState,
-            navigationIcon = { MochiBackButton(history = backTitle) },
             actions = {
                 if (state.config.isReady) {
                     MochiBarIconButton(
@@ -259,6 +257,42 @@ fun FeedsScreen(
                     }
                 }
                 return@MochiLazyCompactTitleScaffold
+            }
+
+            mochiListSection(key = "starred-entry") {
+                row(key = "starred-entry-row") {
+                    MochiListRow(
+                        title = "星标文章",
+                        leadingStyle = MochiListLeadingStyle.Tile,
+                        leading = {
+                            MochiListIconTile(containerColor = amber) {
+                                MochiLucideIcon("star", size = 16.dp)
+                            }
+                        },
+                        chevron = true,
+                        onClick = {
+                            onOpenScopedTimeline(
+                                AppRoute.ScopedTimeline(
+                                    filterWire = EntryFilter.STARRED.wire,
+                                    title = "星标文章",
+                                ),
+                            )
+                        },
+                    )
+                }
+                row(key = "search-entry-row") {
+                    MochiListRow(
+                        title = "搜索文章",
+                        leadingStyle = MochiListLeadingStyle.Tile,
+                        leading = {
+                            MochiListIconTile(containerColor = blue) {
+                                MochiLucideIcon("search", size = 16.dp)
+                            }
+                        },
+                        chevron = true,
+                        onClick = onOpenSearch,
+                    )
+                }
             }
 
             if (errorFeeds.isNotEmpty()) {

@@ -24,7 +24,6 @@ import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.list.MochiListStatusChip
-import ui.feice.mochi.navigation.MochiBackButton
 
 @Composable
 private fun SettingsNavRow(
@@ -67,7 +66,6 @@ fun SettingsScreen(
     store: RssStore,
     updater: AppUpdater,
     toast: MochiToastState,
-    backTitle: (String) -> String,
     onOpenServerSettings: () -> Unit,
     onOpenReadingSettings: () -> Unit,
     onOpenAiSettings: () -> Unit,
@@ -139,10 +137,7 @@ fun SettingsScreen(
         if (state.feeds.isEmpty()) "暂无订阅源" else "${state.feeds.size} 个订阅源"
     }
 
-    FeatureSettingsScaffold(
-        title = "设置",
-        navigationIcon = { MochiBackButton(history = backTitle) },
-    ) {
+    FeatureSettingsScaffold(title = "设置") {
         MochiListSection(header = "连接") {
             SettingsNavRow(
                 title = "服务器连接",

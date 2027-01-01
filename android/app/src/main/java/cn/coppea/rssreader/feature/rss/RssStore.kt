@@ -82,10 +82,8 @@ data class RssUiState(
     val hasMore: Boolean = false,
     val filter: EntryFilter = EntryFilter.UNREAD,
     val selectedLabel: String? = null,
-    // 阅读页范围筛选：selectedGroup 与 selectedFeedId 互斥（都为 null = 「全部」）；
-    // 与 filter / selectedLabel 同时生效（服务端独立 AND）
+    // 阅读页分组筛选：null = 「全部」；与 filter / selectedLabel 同时生效（服务端独立 AND）
     val selectedGroup: String? = null,
-    val selectedFeedId: Long? = null,
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
     val loadMoreError: String? = null,
@@ -332,8 +330,6 @@ class RssStore(
                 nextCursor = null,
                 hasMore = false,
                 loadMoreError = null,
-                selectedGroup = null,
-                selectedFeedId = null,
                 selectedLabel = null,
                 entryCache = emptyMap(),
                 articleNavIds = emptyList(),
@@ -511,7 +507,6 @@ class RssStore(
                 val cached = withContext(ioDispatcher) {
                     storage.queryTimeline(
                         filter = offlineState.filter,
-                        feedId = offlineState.selectedFeedId,
                         group = offlineState.selectedGroup,
                         label = offlineState.selectedLabel,
                         limit = 30,
@@ -536,14 +531,12 @@ class RssStore(
         }
 
         val current = _state.value
-        // 分组被删空 / 改名后，原先选中的分组已不存在；选中的订阅源被删除也同理：都退回「全部」，避免时间线永远空着
+        // 分组被删空 / 改名后，原先选中的分组已不存在：退回「全部」，避免时间线永远空着
         val nextGroup = current.selectedGroup?.takeIf { it in groupFeedNames(lastPage.feeds) }
-        val nextFeedId = current.selectedFeedId?.takeIf { id -> lastPage.feeds.any { it.id == id } }
         _state.update {
             it.copy(
                 feeds = lastPage.feeds,
                 selectedGroup = nextGroup,
-                selectedFeedId = nextFeedId,
                 unreadTotal = lastPage.unreadTotal,
                 isOffline = false,
                 error = null,
@@ -553,7 +546,6 @@ class RssStore(
         val localPage = withContext(ioDispatcher) {
             storage.queryTimeline(
                 filter = current.filter,
-                feedId = nextFeedId,
                 group = nextGroup,
                 label = current.selectedLabel,
                 limit = 30,
@@ -595,18 +587,9 @@ class RssStore(
                 withContext(ioDispatcher) { runCatching { storage.replaceFeeds(feeds) } }
                 val prevGroup = _state.value.selectedGroup
                 val nextGroup = prevGroup?.takeIf { it in groupFeedNames(feeds) }
-                val prevFeedId = _state.value.selectedFeedId
-                val nextFeedId = prevFeedId?.takeIf { id -> feeds.any { it.id == id } }
-                _state.update {
-                    it.copy(
-                        feeds = feeds,
-                        selectedGroup = nextGroup,
-                        selectedFeedId = nextFeedId,
-                        isOffline = false,
-                    )
-                }
-                // 选中的分组被改名 / 删空，或选中的订阅源被删除：时间线还停在旧范围，立刻退回「全部」重拉
-                if ((prevGroup != null && nextGroup == null) || (prevFeedId != null && nextFeedId == null)) {
+                _state.update { it.copy(feeds = feeds, selectedGroup = nextGroup, isOffline = false) }
+                // 选中的分组被改名 / 删空：时间线还停在旧分组，立刻退回「全部」重拉
+                if (prevGroup != null && nextGroup == null) {
                     reloadTimeline(showSpinner = false)
                 }
             }
@@ -621,7 +604,6 @@ class RssStore(
             base = cfg.normalizedBase,
             token = cfg.apiToken,
             filter = st.filter,
-            feedId = st.selectedFeedId,
             group = st.selectedGroup,
             label = st.selectedLabel,
             cursor = null,
@@ -647,7 +629,6 @@ class RssStore(
             val cached = withContext(ioDispatcher) {
                 storage.queryTimeline(
                     filter = st.filter,
-                    feedId = st.selectedFeedId,
                     group = st.selectedGroup,
                     label = st.selectedLabel,
                     limit = 30,
@@ -683,7 +664,6 @@ class RssStore(
                 runCatching {
                     storage.queryTimeline(
                         filter = st.filter,
-                        feedId = st.selectedFeedId,
                         group = st.selectedGroup,
                         label = st.selectedLabel,
                         limit = 30,
@@ -714,7 +694,6 @@ class RssStore(
             base = cfg.normalizedBase,
             token = cfg.apiToken,
             filter = st.filter,
-            feedId = st.selectedFeedId,
             group = st.selectedGroup,
             label = st.selectedLabel,
             cursor = st.nextCursor,
@@ -1121,31 +1100,15 @@ class RssStore(
     }
 
     /**
-     * 阅读页范围切换：分组（[group]）与单个订阅源（[feedId]）互斥，都为 null 表示「全部」。
-     * 重置游标与分页后重拉第一页；离线时由 [reloadTimeline] 回退到带 feedId / group 的本地查询。
-     * 重复选择同一范围不重复请求。
+     * 阅读页分组胶囊切换：[group] 为 null 表示「全部」。
+     * 重置游标与分页后重拉第一页；离线时由 [reloadTimeline] 回退到带 group 的本地查询。
      */
-    suspend fun selectScope(group: String? = null, feedId: Long? = null) {
-        val cleanGroup = if (feedId != null) null else group?.trim()?.takeIf { it.isNotEmpty() }
-        val cur = _state.value
-        if (cur.selectedGroup == cleanGroup && cur.selectedFeedId == feedId) return
-        _state.update {
-            it.copy(
-                selectedGroup = cleanGroup,
-                selectedFeedId = feedId,
-                nextCursor = null,
-                hasMore = false,
-                loadMoreError = null,
-            )
-        }
+    suspend fun selectGroup(group: String?) {
+        val clean = group?.trim()?.takeIf { it.isNotEmpty() }
+        if (_state.value.selectedGroup == clean) return
+        _state.update { it.copy(selectedGroup = clean, nextCursor = null, hasMore = false, loadMoreError = null) }
         reloadTimeline(showSpinner = true)
     }
-
-    /** 切到某个分组（[group] 为 null 即「全部」，同时清掉单源选择）。 */
-    suspend fun selectGroup(group: String?) = selectScope(group = group, feedId = null)
-
-    /** 切到单个订阅源（[feedId] 为 null 等价于「全部」）。 */
-    suspend fun selectFeed(feedId: Long?) = selectScope(feedId = feedId)
 
     private fun putEntryInMemoryCache(detail: EntryDetailDto) {
         _state.update { cur ->
