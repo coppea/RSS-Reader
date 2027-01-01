@@ -1,0 +1,63 @@
+# miuix 迁移 · 功能基线文档
+
+> 锚定：`main@e003dd7`（2027-01-02）｜分支：`refactor/miuix`｜状态：**草案（待逐篇确认）**
+>
+> 本目录是「用 compose-miuix-ui/miuix 重构 Android 客户端」的**行为验收基线**，不是重写规格。
+> 迁移时业务逻辑（store / client / storage / prefs / WebView 契约）一行不动，只替换 UI 组件调用点；本文档回答的是「哪些行为不许改变」。
+
+## 1. 怎么用这套文档
+
+1. **冻结前**：每篇由用户逐篇过一遍，纠偏「这是刻意的 / 这是遗留的」；确认后状态改为 `已冻结`。
+2. **每批迁移开始前**：先读该批涉及的文档第 1–3 节（入口 / 行为状态 / 数据副作用），再动手。
+3. **每批验收**：按第 5 节走单测 + 真机（K90，394×853 @3.25x）手工清单；PR 描述里引用对应文档小节。
+4. **每批完成后**：只改文档头部 `迁移状态` 行（如 `B2 已迁移`），不改写正文；行为若必须变化，同一 commit 内改文档并注明原因。
+5. 行号锚定在 `main@e003dd7`，迁移后行号会漂移，以锚定 commit 为准。
+
+## 2. 已拍板的迁移原则（2027-01-02）
+
+- 产品参照：**整体参考 Folo**；移动端保留底部 Tab；设计取舍有分歧时**优先 Folo 的设计**。
+- 迁移方式：**按能力批、跨屏迁移**（一项 Mochi 能力迁完全部调用点），不是按屏换皮；也不是按外观重做。
+- 依赖与版本：`miuix` **锁 `0.9.5-rc08`**（含 glass / icons-symbol / nav / preference）；进第一批前先跑 B0 spike（Kotlin 2.5.0、Compose 物料对齐、`testReleaseUnitTest lintRelease`、`assembleRelease` R8）。spike 不过，方案重议。
+- 主题：`primary` 用 miuix 默认 HyperOS 蓝（`#3482FF` / 深色 `#277AF7`）；**不启用 Monet**（`ThemeController(ColorSchemeMode.System)`）；深色吃 miuix 默认（`background #242424` + `surface #000000`），不覆盖纯黑；`AppTones` 保留为应用级语义色；`ArticlePalette` 27 个变量名不变、取值改由 `MiuixTheme.colorScheme` 派生；设置页文字收紧改用 `defaultTextStyles(...)` 表达，不再照搬 `CompactSettingsTextStyles` 风格名。
+- 壳层：底栏保留、换 `miuix NavigationBar`（阅读/订阅/设置）；**「滚动隐藏、向上恢复」的手写状态机保留**并抽薄壳；Pager 仍禁手势滑页；`MochiCompactTitleScaffold → SmallTopAppBar`、`MochiLazyCompactTitleScaffold → TopAppBar`；返回 `IconButton + MiuixIcons.Back`，`backTitle/decodeRoute` 保留；Toast 保留「各屏共用对象传参」约定，类型换 `AppToastState`（内部委托 `SnackbarHostState`）；**`mochi-nav-typed` 保留不迁 `miuix-nav`**；删 `ProvideMochiOverscroll`；所有 `Overlay*` 弹层需要 `Scaffold` 祖先。
+- 缺口：miuix 没有的（滑动操作行、空态、加载更多、灯箱、分段控件、Chip、Capsule/Pill/CompactSurface）在 `core/ui/` 自建小组件，只用 miuix token，不引第三方 UI 库。
+- **方案 C（`TimelineSwipeRow` 自研滑动操作行）冻结实现**：设计结论（单动作/侧、槽位常驻、`fire()` 同回调内 close+onTrigger、toast 不等 onSuccess 提前弹）并入 `02-timeline-triage.md`，迁移到列表/缺口批时按不依赖 Mochi 的版本一次写完。
+- 导航方向更正：此前记录的「逐步删底部 Tab、收进左侧抽屉」**作废**。
+
+## 3. 迁移批次与状态
+
+| 批 | 内容 | 状态 |
+|---|---|---|
+| B0 | spike：Kotlin 2.5.0 + `miuix 0.9.5-rc08` + 最小 `MiuixTheme` 页 + 单测/lint/assembleRelease(R8) | 未开始 |
+| B1 | 主题挂根（`RssTheme → MiuixTheme`；AppTones isDark 来源；`ArticlePalette` 改派生；`defaultTextStyles`） | 未开始 |
+| B2 | 开关与输入（Switch 25 / TextFieldRow 23 / Picker 19 / SearchBar 6） | 未开始 |
+| B3 | 反馈与浮层（Toast→Snackbar 36 / Dialog 18 / Sheet 10 / Loading 8 / PageMenu 6） | 未开始 |
+| B4 | 列表与设置行体系（Section 64 / Row 78 / Button 52 / Tile 15 / LeadingStyle 16 / TrailingValue 14 / StatusChip 9） | 未开始 |
+| B5 | 壳层（BackButton 23 / BarIconButton 23 / CompactTitleScaffold 14 / TabBar / PageMenuHost） | 未开始 |
+| B6 | 缺口自建 + 图标（SwipeRow 7 / EmptyState 11 / LoadMore / Lightbox 2 / Segmented 4 / ChipGroup 3 / Capsule+Pill+CompactSurface 24；Lucide 83 → MiuixIcons） | 未开始 |
+| B7 | 收尾（删 mochi 依赖、14 条 `Mochi*` lint、`wav` noCompress、`AGENTS.md` 第 6 条、`android.yml` job 名） | 未开始 |
+
+调用点计数为 `grep` 实测（`main@e003dd7`，29 个文件、~898 处 Mochi 引用）。
+
+## 4. 文档索引
+
+| # | 文档 | 主要代码 | 主要批次 |
+|---|---|---|---|
+| 01 | [壳层与导航](./01-shell-navigation.md) | `RssReaderApp.kt`、`HomeTabHost.kt`、`core/navigation/AppRoute.kt`、`core/ui/UnsavedChangesGuard.kt` | B3 B4 B5 |
+| 02 | [时间线列表与 triage](./02-timeline-triage.md) | `TimelineScreen.kt`、`TimelineShared.kt`、`TimelineEntryRows.kt`、`RssStore.kt` | B3 B4 B6 |
+| 03 | [阅读页](./03-article-reader.md) | `ArticleScreen.kt`、`ArticlePalette.kt`、`SummaryMarkdownHtml.kt` | B1 B2 B3 B4 B6 |
+| 04 | [订阅源与分组管理](./04-feeds-groups.md) | `FeedsScreen.kt`、`FeedEditorSheet.kt`、`OpmlSettingsScreen.kt`、`RssStore.kt` | B2 B3 B4 B6 |
+| 05 | [搜索](./05-search.md) | `SearchScreen.kt`、`TimelineShared.kt` | B2 B3 B4 B6 |
+| 06 | [规则引擎](./06-rules-engine.md) | `RulesScreen.kt`、`RuleEditorScreen.kt` | B2 B3 B4 B5 B6 |
+| 07 | [设置体系](./07-settings.md) | `SettingsScreen.kt`、`FeatureSettingsScaffold.kt`、`SettingsFormSupport.kt` 及 6 个子页 | B2 B3 B4 B5 |
+| 08 | [同步与离线缓存](./08-sync-offline.md) | `RssStore.kt`、`LocalRssStorage.kt`、`AppContainer.kt`、`BackgroundSyncWorker.kt`、`SyncScheduler.kt` | 无 UI 组件（贯穿） |
+| 09 | [更新器](./09-updater.md) | `AppUpdater.kt`、`UpdateSettingsScreen.kt` | B2 B4 |
+| 10 | [正文渲染契约](./10-article-rendering.md) | `ArticleHtmlBuilder.kt`、`assets/article/*`、`ArticlePalette.kt` | B1 |
+
+## 5. 每篇文档的固定结构
+
+1. **入口**（路由 / 文件:行）
+2. **用户可见行为与状态**（空态 / 加载 / 错误 / 离线 / 并发）
+3. **数据与副作用**（store / prefs / storage / API）
+4. **当前用到的 Mochi 组件**（文件 → 符号，对应迁移批次）
+5. **验收项**（单测 / 真机手工 / 迁移期不可改变的行为约束）
