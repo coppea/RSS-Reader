@@ -1,9 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -13,19 +11,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -33,20 +29,16 @@ import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.MochiCompactSurface
-import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import coil.ImageLoader
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiChip
-import ui.feice.mochi.basic.MochiChipGroup
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberSaveableMochiSheetState
 import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListStatusChip
 import ui.feice.mochi.list.MochiLoadMoreEffect
@@ -62,15 +54,18 @@ fun TimelineScreen(
     toast: MochiToastState,
     onOpenArticle: (Long) -> Unit,
     onOpenServerSettings: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenStarred: () -> Unit,
+    onOpenManageFeeds: () -> Unit,
+    onOpenSettings: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val cs = MochiTheme.colorScheme
-    // 分组胶囊：只在标题区内单独成行，不再与搜索框/未读分段挤在一起
-    val groupChips = remember(state.feeds) { groupFilterChips(state.feeds) }
 
+    var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var expandedCollapsedIds by remember(state.filter) { mutableStateOf(setOf<Long>()) }
     var actionEntry by remember { mutableStateOf<EntrySummaryDto?>(null) }
     val actionSheet = rememberSaveableMochiSheetState()
@@ -94,13 +89,14 @@ fun TimelineScreen(
         }
     }
 
-    // 长按分组胶囊：整组标已读（全部胶囊 = 全部标已读），成功后 markAllRead 自己会重拉时间线与订阅源；
+    // 抽屉里长按分组 / 订阅源：整组（整源）标已读，成功后 markAllRead 自己会重拉时间线与订阅源；
     // 撤销走批量恢复未读，本地列表与各分组未读数要重新拉一次才对得上
-    val markGroupRead: (String?) -> Unit = { group ->
+    val markScopeRead: (Long?, String?) -> Unit = { feedId, group ->
         markAllReadWithUndo(
             scope = scope,
             store = store,
             toast = toast,
+            feedId = feedId,
             group = group,
             onUndone = {
                 scope.launch {
@@ -133,35 +129,50 @@ fun TimelineScreen(
     // 未读/全部：眼睛斜杠=只看未读（隐藏已读），眼睛=显示全部；沿用原 state.filter 语义
     val unreadOnly = state.filter == EntryFilter.UNREAD
 
+    // 当前阅读范围标题：全部 = 「阅读」，分组 = 分组名，订阅源 = 源名
+    val selectedGroup = state.selectedGroup
+    val selectedFeed = state.selectedFeedId?.let { id -> state.feeds.firstOrNull { it.id == id } }
+    val scopeTitle = when {
+        selectedFeed != null -> RssFormatters.displayFeedName(selectedFeed.title, selectedFeed.siteUrl)
+        !selectedGroup.isNullOrBlank() -> selectedGroup
+        else -> "阅读"
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     MochiLazyCompactTitleScaffold(
-        title = "阅读",
+        title = scopeTitle,
         listState = listState,
-        // 有分组胶囊时：标题区到胶囊收紧为 12dp，胶囊到首卡不再叠默认区块间距；没有胶囊时回到 mochi 默认节奏
-        contentSpacing = if (groupChips.isEmpty()) MochiListDefaults.SectionSpacing else 12.dp,
-        // 未读开关放进会随列表滚动滚走的筛选行，标题栏右侧留空后没有任何常驻按钮抢注意力
-        searchBar = if (state.config.isReady && groupChips.isNotEmpty()) {
-            {
-                GroupFilterChipRow(
-                    chips = groupChips,
-                    selectedGroup = state.selectedGroup,
-                    unreadOnly = unreadOnly,
-                    accent = blue,
-                    onToggleUnread = {
-                        scope.launch {
-                            store.selectFilter(if (unreadOnly) EntryFilter.ALL else EntryFilter.UNREAD)
-                        }
+        navigationIcon = {
+            MochiBarIconButton(
+                onClick = { drawerOpen = true },
+                modifier = Modifier.semantics { contentDescription = "打开导航" },
+            ) {
+                MochiLucideIcon("menu", size = 19.dp)
+            }
+        },
+        // 未读/全部开关留在顶栏右侧（双态高亮）：眼睛斜杠 = 只看未读，眼睛 = 显示全部
+        actions = {
+            MochiCompactSurface(
+                onClick = {
+                    scope.launch {
+                        store.selectFilter(if (unreadOnly) EntryFilter.ALL else EntryFilter.UNREAD)
+                    }
+                },
+                color = if (unreadOnly) softTint(blue) else Color.Transparent,
+                contentColor = if (unreadOnly) blue else cs.onSurfaceVariant,
+                modifier = Modifier
+                    .size(36.dp)
+                    .semantics {
+                        contentDescription = if (unreadOnly) "只看未读，点击显示全部" else "显示全部，点击只看未读"
+                        stateDescription = if (unreadOnly) "只看未读" else "显示全部"
                     },
-                    onSelect = { group ->
-                        scope.launch {
-                            store.selectGroup(group)
-                            listState.scrollToItem(0)
-                        }
-                    },
-                    onMarkGroupRead = markGroupRead,
+            ) {
+                MochiLucideIcon(
+                    name = if (unreadOnly) "eye-off" else "eye",
+                    size = 18.dp,
+                    tint = if (unreadOnly) blue else cs.onSurfaceVariant,
                 )
             }
-        } else {
-            null
         },
         onRefresh = if (state.config.isReady) {
             { performRefresh() }
@@ -258,17 +269,19 @@ fun TimelineScreen(
 
                 state.entries.isEmpty() -> {
                     item(key = "empty") {
-                        val selectedGroup = state.selectedGroup
+                        val scopeName = selectedGroup ?: selectedFeed?.let {
+                            RssFormatters.displayFeedName(it.title, it.siteUrl)
+                        }
                         val emptyMsg = when {
-                            state.filter == EntryFilter.UNREAD -> if (selectedGroup == null) {
-                                "未读已读完，点上方胶囊行最左的眼睛图标可看已读文章。"
+                            state.filter == EntryFilter.UNREAD -> if (scopeName == null) {
+                                "未读已读完，点右上角眼睛图标可看已读文章。"
                             } else {
-                                "「$selectedGroup」的未读已读完，点上方胶囊行最左的眼睛图标看已读文章。"
+                                "「$scopeName」的未读已读完，点右上角眼睛图标看已读文章。"
                             }
-                            else -> if (selectedGroup == null) {
+                            else -> if (scopeName == null) {
                                 "下拉刷新，或前往「订阅」页添加订阅源。"
                             } else {
-                                "「$selectedGroup」里还没有文章，下拉刷新试试。"
+                                "「$scopeName」里还没有文章，下拉刷新试试。"
                             }
                         }
                         TimelineEmptyState(message = emptyMsg, slate = slate)
@@ -315,15 +328,43 @@ fun TimelineScreen(
                         toast = toast,
                         loadMoreState = loadMoreState,
                         onLoadMore = { scope.launch { store.loadMore() } },
-                        footer = if (groupChips.isEmpty()) {
-                            TIMELINE_SWIPE_FOOTER
-                        } else {
-                            "右滑星标，左滑标为已读/未读，长按文章批量标为已读，长按上方分组胶囊整组标为已读。"
-                        },
                     )
                 }
             }
         }
+
+        FeedDrawer(
+            visible = drawerOpen,
+            feeds = state.feeds,
+            selectedGroup = state.selectedGroup,
+            selectedFeedId = state.selectedFeedId,
+            onDismiss = { drawerOpen = false },
+            onSelectScope = { group, feedId ->
+                drawerOpen = false
+                scope.launch {
+                    store.selectScope(group = group, feedId = feedId)
+                    listState.scrollToItem(0)
+                }
+            },
+            onMarkAllRead = markScopeRead,
+            onOpenSearch = {
+                drawerOpen = false
+                onOpenSearch()
+            },
+            onOpenStarred = {
+                drawerOpen = false
+                onOpenStarred()
+            },
+            onOpenManageFeeds = {
+                drawerOpen = false
+                onOpenManageFeeds()
+            },
+            onOpenSettings = {
+                drawerOpen = false
+                onOpenSettings()
+            },
+        )
+    }
 
     val targetEntry = actionEntry
 
@@ -337,90 +378,4 @@ fun TimelineScreen(
             markRangeReadWithUndo(scope, store, toast, state.entries, e.id, above = false)
         },
     )
-}
-
-/**
- * 阅读页标题区下的筛选行：最左是未读/全部图标开关（只放图标），后面是分组胶囊「全部分组」打头，
- * 再是各分组（未读数、横向可滑、选中自动滑入视野由 MochiChipGroup 负责）。
- * 整行放在会随列表滚动滚走的头部槽位里，往下读文章时自动滚出视野；点胶囊切换筛选，
- * 长按任意一颗把该分组整体标为已读（「全部分组」= 全部标为已读），读屏用户可从操作菜单触发同一动作。
- */
-@Composable
-private fun GroupFilterChipRow(
-    chips: List<GroupFilterChip>,
-    selectedGroup: String?,
-    unreadOnly: Boolean,
-    accent: Color,
-    onToggleUnread: () -> Unit,
-    onSelect: (String?) -> Unit,
-    onMarkGroupRead: (String?) -> Unit,
-) {
-    val haptic = LocalHapticFeedback.current
-    val cs = MochiTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // 未读/全部：眼睛斜杠=只看未读（隐藏已读，浅蓝底 + 蓝图标），眼睛=显示全部（透明底 + 中性图标）
-        MochiCompactSurface(
-            onClick = onToggleUnread,
-            color = if (unreadOnly) softTint(accent) else Color.Transparent,
-            contentColor = if (unreadOnly) accent else cs.onSurfaceVariant,
-            modifier = Modifier
-                .size(36.dp)
-                .semantics {
-                    contentDescription = if (unreadOnly) "只看未读，点击显示全部" else "显示全部，点击只看未读"
-                    stateDescription = if (unreadOnly) "只看未读" else "显示全部"
-                },
-        ) {
-            MochiLucideIcon(
-                name = if (unreadOnly) "eye-off" else "eye",
-                size = 18.dp,
-                tint = if (unreadOnly) accent else cs.onSurfaceVariant,
-            )
-        }
-        // 标题区本身已带 16dp 页边距：contentPadding 归零，胶囊左缘才和下方卡片对齐
-        MochiChipGroup(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(0.dp),
-        ) {
-            chips.forEach { chip ->
-                val chipKey = chip.group ?: "all"
-                key(chipKey) {
-                    val description = if (chip.group == null) {
-                        "全部分组，未读 ${chip.unreadCount} 篇"
-                    } else {
-                        "分组 ${chip.title}，未读 ${chip.unreadCount} 篇"
-                    }
-                    val markReadLabel = if (chip.group == null) {
-                        "把全部文章标为已读"
-                    } else {
-                        "把「${chip.title}」分组标为已读"
-                    }
-                    Box(
-                        modifier = Modifier.onLongPressOverlay("group-chip-$chipKey") {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onMarkGroupRead(chip.group)
-                        },
-                    ) {
-                        MochiChip(
-                            label = "${chip.title} ${chip.unreadCount}",
-                            selected = selectedGroup == chip.group,
-                            onClick = { onSelect(chip.group) },
-                            modifier = Modifier.semantics {
-                                contentDescription = description
-                                customActions = listOf(
-                                    CustomAccessibilityAction(markReadLabel) {
-                                        onMarkGroupRead(chip.group)
-                                        true
-                                    },
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
 }

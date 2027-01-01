@@ -611,32 +611,6 @@ fun groupFeedsForDisplay(feeds: List<FeedDto>): Map<String, List<FeedDto>> {
     return ordered
 }
 
-/**
- * 阅读页顶部「分组筛选」胶囊的一颗：`group == null` 表示最前面的「全部」。
- * 未读数是该分组下各订阅源 `unreadCount` 之和（离线也算得出来），所以「全部」正好等于各组之和。
- */
-data class GroupFilterChip(
-    val group: String?,
-    val title: String,
-    val unreadCount: Int,
-)
-
-/**
- * 生成阅读页胶囊行：至少有两个分组才返回（只有「默认」一组时「全部」和「默认」完全等价，胶囊没有意义）；
- * 顺序固定为「全部」+ [groupFeedNames]（中文排序，「默认」固定最后）。
- */
-fun groupFilterChips(feeds: List<FeedDto>): List<GroupFilterChip> {
-    val names = groupFeedNames(feeds)
-    if (names.size < 2) return emptyList()
-    val unreadByGroup = feeds.groupBy(::feedGroupKey).mapValues { (_, list) -> list.sumOf { it.unreadCount } }
-    return buildList {
-        add(GroupFilterChip(group = null, title = "全部分组", unreadCount = unreadByGroup.values.sum()))
-        for (name in names) {
-            add(GroupFilterChip(group = name, title = name, unreadCount = unreadByGroup[name] ?: 0))
-        }
-    }
-}
-
 /** [RssStore.renameGroup] 的结果：搬动的订阅源数、同步更新的分组规则数、未更新成功的规则数。 */
 data class GroupRenameResult(
     val feedsUpdated: Int,

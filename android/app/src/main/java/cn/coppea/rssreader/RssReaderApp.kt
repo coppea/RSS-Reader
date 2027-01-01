@@ -177,6 +177,12 @@ fun RssReaderApp(container: AppContainer) {
                                 listState = timelineListState,
                                 onOpenArticle = { id -> pushFromHome(AppRoute.Article(id)) },
                                 onOpenServerSettings = { pushFromHome(AppRoute.ServerSettings) },
+                                onOpenSearch = { pushFromHome(AppRoute.Search) },
+                                onOpenStarred = {
+                                    pushFromHome(AppRoute.ScopedTimeline(filterWire = "starred", title = "星标文章"))
+                                },
+                                onOpenManageFeeds = { tabState.select(1) },
+                                onOpenSettings = { tabState.select(2) },
                             )
 
                             1 -> FeedsScreen(

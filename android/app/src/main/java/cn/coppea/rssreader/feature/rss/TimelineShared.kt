@@ -39,7 +39,8 @@ internal const val TimelineSwipeFullFraction = 0.25f
 /** 时间线行操作按钮槽宽：68dp 时文字区 60dp，刚好放下「取消星标」（14sp 四字约 56dp），再窄会裁字。 */
 internal val TimelineSwipeActionWidth = 68.dp
 
-internal const val TIMELINE_SWIPE_FOOTER = "右滑星标，左滑标为已读/未读，长按批量标为已读。"
+internal const val TIMELINE_SWIPE_FOOTER =
+    "右滑星标，左滑标为已读/未读，长按文章批量标为已读；在左侧抽屉里长按分组或订阅源可整组标为已读。"
 
 internal fun formatFeedRefreshResult(res: RefreshFeedResultDto): String = when (res.status) {
     "error" -> res.error ?: "刷新失败"
