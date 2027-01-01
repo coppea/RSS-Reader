@@ -12,6 +12,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiBarButton
+import ui.feice.mochi.basic.MochiDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastState
@@ -51,6 +54,7 @@ fun AiSettingsScreen(
 
     var summaryBaseUrl by remember { mutableStateOf("") }
     var summaryApiKey by remember { mutableStateOf("") }
+    var confirmClearKey by remember { mutableStateOf<String?>(null) }
     var summaryKeyPreview by remember { mutableStateOf("") }
     var clearSummaryKey by remember { mutableStateOf(false) }
     var summaryModels by remember { mutableStateOf("") }
@@ -148,6 +152,9 @@ fun AiSettingsScreen(
     }
 
     val dirty = !loading && baseline != null && currentInput() != baseline
+    val summaryKeyClearable = summaryKeyPreview.isNotBlank()
+    val translateKeyClearable = translateKeyPreview.isNotBlank() &&
+        (translateProvider == "custom" || clearTranslateKey)
 
     SettingsFormScaffold(
         title = "AI 总结与翻译",
@@ -188,16 +195,13 @@ fun AiSettingsScreen(
                     summaryApiKey = it
                     if (it.isNotBlank()) clearSummaryKey = false
                 },
-                placeholder = if (summaryKeyPreview.isNotBlank() && !clearSummaryKey) "已保存：$summaryKeyPreview" else "留空保持不变",
+                placeholder = when {
+                    clearSummaryKey && summaryKeyPreview.isNotBlank() -> "保存后将清空已存 Key"
+                    summaryKeyPreview.isNotBlank() -> "已保存：$summaryKeyPreview"
+                    else -> "留空保持不变"
+                },
                 secure = true,
             )
-            if (summaryKeyPreview.isNotBlank() && !clearSummaryKey) {
-                MochiListButton(
-                    text = "清空已存总结 Key",
-                    destructive = true,
-                    onClick = { clearSummaryKey = true },
-                )
-            }
             MochiListTextFieldRow(
                 label = "模型",
                 value = summaryModels,
@@ -306,16 +310,13 @@ fun AiSettingsScreen(
                         translateApiKey = it
                         if (it.isNotBlank()) clearTranslateKey = false
                     },
-                    placeholder = if (translateKeyPreview.isNotBlank() && !clearTranslateKey) "已保存：$translateKeyPreview" else "可选",
+                    placeholder = when {
+                        clearTranslateKey && translateKeyPreview.isNotBlank() -> "保存后将清空已存 Key"
+                        translateKeyPreview.isNotBlank() -> "已保存：$translateKeyPreview"
+                        else -> "可选"
+                    },
                     secure = true,
                 )
-                if (translateKeyPreview.isNotBlank() && !clearTranslateKey) {
-                    MochiListButton(
-                        text = "清空已存翻译 Key",
-                        destructive = true,
-                        onClick = { clearTranslateKey = true },
-                    )
-                }
                 MochiListTextFieldRow(
                     label = "模型",
                     value = translateModel,
@@ -379,8 +380,57 @@ fun AiSettingsScreen(
             }
         }
 
+        if (summaryKeyClearable || translateKeyClearable) {
+            MochiListSection(
+                footer = "清空 Key 需点击右上角「保存」后生效；保存前原 Key 仍可使用。",
+            ) {
+                if (summaryKeyClearable) {
+                    MochiListButton(
+                        text = if (clearSummaryKey) "撤销清空已存总结 Key" else "清空已存总结 Key",
+                        destructive = !clearSummaryKey,
+                        centered = true,
+                        onClick = {
+                            if (clearSummaryKey) clearSummaryKey = false else confirmClearKey = "summary"
+                        },
+                    )
+                }
+                if (translateKeyClearable) {
+                    MochiListButton(
+                        text = if (clearTranslateKey) "撤销清空已存翻译 Key" else "清空已存翻译 Key",
+                        destructive = !clearTranslateKey,
+                        centered = true,
+                        onClick = {
+                            if (clearTranslateKey) clearTranslateKey = false else confirmClearKey = "translate"
+                        },
+                    )
+                }
+            }
+        }
+
         SettingsFormError(form)
     }
+
+    MochiDialog(
+        visible = confirmClearKey != null,
+        onDismissRequest = { confirmClearKey = null },
+        title = if (confirmClearKey == "translate") "清空已存翻译 Key？" else "清空已存总结 Key？",
+        message = "已保存的 Key 将被清空，需点击右上角「保存」后才会生效；保存前原 Key 仍可使用。",
+        actions = persistentListOf(
+            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+                confirmClearKey = null
+            },
+            MochiDialogAction("清空", MochiDialogActionRole.Destructive) {
+                if (confirmClearKey == "translate") {
+                    clearTranslateKey = true
+                    translateApiKey = ""
+                } else {
+                    clearSummaryKey = true
+                    summaryApiKey = ""
+                }
+                confirmClearKey = null
+            },
+        ),
+    )
 
     SettingsLeaveGuard(form = form, dirty = dirty, onDiscard = onSaved)
 }
