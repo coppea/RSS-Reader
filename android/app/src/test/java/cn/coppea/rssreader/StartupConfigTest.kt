@@ -2,7 +2,6 @@ package cn.coppea.rssreader
 
 import cn.coppea.rssreader.core.security.SecretStore
 import cn.coppea.rssreader.feature.rss.EntryFilter
-import cn.coppea.rssreader.feature.rss.FeedDto
 import cn.coppea.rssreader.feature.rss.RssClient
 import cn.coppea.rssreader.feature.rss.RssServerConfig
 import cn.coppea.rssreader.feature.rss.RssStore
@@ -28,26 +27,14 @@ class StartupConfigTest {
     }
 
     @Test
-    fun homeTabChromeOnlyDependsOnBadgeAndFeedErrors() {
+    fun homeTabChromeOnlyDependsOnUnreadBadge() {
         val notReady = RssUiState(unreadTotal = 8)
         assertNull(homeTabChromeFor(notReady).unreadBadge)
-        assertFalse(homeTabChromeFor(notReady).hasFeedError)
 
         val ready = RssServerConfig(base = "https://rss.example.com", apiToken = "t")
         assertNull(homeTabChromeFor(RssUiState(config = ready, unreadTotal = 0)).unreadBadge)
         assertEquals("5", homeTabChromeFor(RssUiState(config = ready, unreadTotal = 5)).unreadBadge)
         assertEquals("99+", homeTabChromeFor(RssUiState(config = ready, unreadTotal = 120)).unreadBadge)
-
-        val withError = RssUiState(
-            config = ready,
-            feeds = listOf(FeedDto(id = 1, url = "https://a.example/rss", title = "A", lastError = "timeout")),
-        )
-        assertTrue(homeTabChromeFor(withError).hasFeedError)
-        val okFeed = RssUiState(
-            config = ready,
-            feeds = listOf(FeedDto(id = 1, url = "https://a.example/rss", title = "A")),
-        )
-        assertFalse(homeTabChromeFor(okFeed).hasFeedError)
     }
 
     @Test

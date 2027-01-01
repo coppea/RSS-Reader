@@ -64,6 +64,7 @@ import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
+import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
@@ -71,6 +72,7 @@ import ui.feice.mochi.theme.MochiTheme
 fun FeedsScreen(
     store: RssStore,
     toast: MochiToastState,
+    backTitle: (String) -> String,
     onOpenScopedTimeline: (AppRoute.ScopedTimeline) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenServerSettings: () -> Unit,
@@ -205,6 +207,7 @@ fun FeedsScreen(
         MochiLazyCompactTitleScaffold(
             title = "订阅",
             listState = listState,
+            navigationIcon = { MochiBackButton(history = backTitle) },
             actions = {
                 if (state.config.isReady) {
                     MochiBarIconButton(

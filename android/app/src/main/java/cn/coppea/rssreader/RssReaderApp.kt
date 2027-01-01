@@ -46,10 +46,9 @@ import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 import ui.feice.mochi.navigation.typed.MochiTypedNavHost
 import ui.feice.mochi.navigation.typed.rememberMochiTypedNavigator
 
-/** 根导航壳只关心两项数据：未读角标与订阅错误提示；其余状态变化不应触发整棵根树重组。 */
+/** 根导航壳只关心未读角标；其余状态变化不应触发整棵根树重组。 */
 internal data class HomeTabChrome(
     val unreadBadge: String? = null,
-    val hasFeedError: Boolean = false,
 )
 
 internal fun homeTabChromeFor(state: RssUiState): HomeTabChrome = HomeTabChrome(
@@ -58,7 +57,6 @@ internal fun homeTabChromeFor(state: RssUiState): HomeTabChrome = HomeTabChrome(
         state.unreadTotal > 99 -> "99+"
         else -> "${state.unreadTotal}"
     },
-    hasFeedError = state.feeds.any { !it.lastError.isNullOrBlank() },
 )
 
 @Composable
@@ -76,16 +74,15 @@ fun RssReaderApp(container: AppContainer) {
         val chrome by chromeFlow.collectAsState(initial = HomeTabChrome())
         val appScope = rememberCoroutineScope()
         val timelineListState = rememberLazyListState()
-        val feedsListState = rememberLazyListState()
         var homeBarRevealTick by remember { mutableIntStateOf(0) }
 
         val backTitle: (String) -> String = { route ->
             when (val decoded = nav.decodeRoute(route)) {
                 is AppRoute.Home -> when (tabState.selectedIndex) {
-                    1 -> "订阅"
-                    2 -> "设置"
+                    1 -> "设置"
                     else -> "阅读"
                 }
+                is AppRoute.Feeds -> "订阅"
                 is AppRoute.ScopedTimeline -> decoded.title
                 is AppRoute.Search -> "搜索文章"
                 is AppRoute.Article -> "正文"
@@ -103,9 +100,10 @@ fun RssReaderApp(container: AppContainer) {
         }
 
         val unreadBadge = chrome.unreadBadge
-        val hasFeedError = chrome.hasFeedError
 
-        val tabs = remember(unreadBadge, hasFeedError) {
+        // 第 2 期删掉「订阅」Tab（订阅管理改为从抽屉进入的二级路由 AppRoute.Feeds）；
+        // 第 3 期会再删「设置」Tab，届时这里整段移除，只剩阅读页 + 抽屉。
+        val tabs = remember(unreadBadge) {
             persistentListOf(
                 MochiTabItem(
                     label = "阅读",
@@ -115,15 +113,6 @@ fun RssReaderApp(container: AppContainer) {
                     badge = unreadBadge,
                 ) { tint ->
                     MochiLucideIcon("newspaper", tint = tint)
-                },
-                MochiTabItem(
-                    label = "订阅",
-                    selectedIcon = { tint ->
-                        MochiLucideIcon("rss", tint = tint, style = MochiIconStyle.Filled)
-                    },
-                    badge = if (hasFeedError) "" else null,
-                ) { tint ->
-                    MochiLucideIcon("rss", tint = tint)
                 },
                 MochiTabItem(
                     label = "设置",
@@ -161,11 +150,8 @@ fun RssReaderApp(container: AppContainer) {
                         state = tabState,
                         revealTick = homeBarRevealTick,
                         onReselect = { index ->
-                            appScope.launch {
-                                when (index) {
-                                    0 -> timelineListState.animateScrollToItem(0)
-                                    1 -> feedsListState.animateScrollToItem(0)
-                                }
+                            if (index == 0) {
+                                appScope.launch { timelineListState.animateScrollToItem(0) }
                             }
                         },
                     ) { index ->
@@ -181,24 +167,8 @@ fun RssReaderApp(container: AppContainer) {
                                 onOpenStarred = {
                                     pushFromHome(AppRoute.ScopedTimeline(filterWire = "starred", title = "星标文章"))
                                 },
-                                onOpenManageFeeds = { tabState.select(1) },
-                                onOpenSettings = { tabState.select(2) },
-                            )
-
-                            1 -> FeedsScreen(
-                                store = container.rssStore,
-                                toast = toast,
-                                listState = feedsListState,
-                                onOpenScopedTimeline = { route -> pushFromHome(route) },
-                                onOpenSearch = { pushFromHome(AppRoute.Search) },
-                                onOpenServerSettings = { pushFromHome(AppRoute.ServerSettings) },
-                                onCreateRuleForFeed = { feedId ->
-                                    pushFromHome(AppRoute.RuleEditor(presetFeedId = feedId))
-                                },
-                                onCreateRuleForGroup = { groupName ->
-                                    pushFromHome(AppRoute.RuleEditor(presetGroup = groupName))
-                                },
-                                onOpenRules = { pushFromHome(AppRoute.Rules) },
+                                onOpenManageFeeds = { pushFromHome(AppRoute.Feeds) },
+                                onOpenSettings = { tabState.select(1) },
                             )
 
                             else -> SettingsScreen(
@@ -216,6 +186,24 @@ fun RssReaderApp(container: AppContainer) {
                             )
                         }
                     }
+                }
+
+                entry<AppRoute.Feeds> {
+                    FeedsScreen(
+                        store = container.rssStore,
+                        toast = toast,
+                        backTitle = backTitle,
+                        onOpenScopedTimeline = { route -> nav.push(route) },
+                        onOpenSearch = { nav.push(AppRoute.Search) },
+                        onOpenServerSettings = { nav.push(AppRoute.ServerSettings) },
+                        onCreateRuleForFeed = { feedId ->
+                            nav.push(AppRoute.RuleEditor(presetFeedId = feedId))
+                        },
+                        onCreateRuleForGroup = { groupName ->
+                            nav.push(AppRoute.RuleEditor(presetGroup = groupName))
+                        },
+                        onOpenRules = { nav.push(AppRoute.Rules) },
+                    )
                 }
 
                 entry<AppRoute.ScopedTimeline> { route ->

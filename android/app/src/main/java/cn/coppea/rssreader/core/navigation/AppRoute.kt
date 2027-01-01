@@ -10,6 +10,10 @@ sealed interface AppRoute {
     data object Home : AppRoute
 
     @Serializable
+    @SerialName("feeds")
+    data object Feeds : AppRoute
+
+    @Serializable
     @SerialName("scoped_timeline")
     data class ScopedTimeline(
         val feedId: Long? = null,
