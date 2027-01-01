@@ -31,7 +31,7 @@
 | B0 | spike：Kotlin 2.5.0 + `miuix 0.9.5-rc08` + 最小 `MiuixTheme` 页 + 单测/lint/assembleRelease(R8) | **完成**（b7dc804，CI run 53185928424 全绿） |
 | B1 | 主题挂根（`RssTheme → MiuixTheme`；AppTones isDark 来源；`ArticlePalette` 改派生；`defaultTextStyles`） | **完成**（508a3e3，CI run 53187276107 全绿） |
 | B2 | 开关与输入（MochiSwitch 19 / MochiListTextFieldRow 17 / MochiListPickerRow 14 / MochiSearchBar 3，共 53 处） | **完成**（fac5792 + f09000c，CI run 53188723759 全绿） |
-| B3 | 反馈与浮层（Toast→Snackbar 36 / Dialog 18 / Sheet 10 / Loading 8 / PageMenu 6） | 未开始 |
+| B3 | 反馈与浮层（toast.show 94 + showUndo 3 / MochiDialog 9 / MochiSheet 6 / 加载指示 4 / 页面菜单 3 宿主 + 2 个下拉） | **完成**（997e88b + 8d289da + 34c7d0e，CI run 53190720340 全绿） |
 | B4 | 列表与设置行体系（Section 64 / Row 78 / Button 52 / Tile 15 / LeadingStyle 16 / TrailingValue 14 / StatusChip 9） | 未开始 |
 | B5 | 壳层（BackButton 23 / BarIconButton 23 / CompactTitleScaffold 14 / TabBar / PageMenuHost） | 未开始 |
 | B6 | 缺口自建 + 图标（SwipeRow 7 / EmptyState 11 / LoadMore / Lightbox 2 / Segmented 4 / ChipGroup 3 / Capsule+Pill+CompactSurface 24；Lucide 83 → MiuixIcons） | 未开始 |
@@ -63,6 +63,16 @@
 - **`0.9.5-rc08` 没有密码行组件**（`SecureTextFieldPreference` / `SecureTextField` 只在 main 上有）：3 处 `secure = true` 退回基础 `TextField` + `OutputTransformation` 掩码（只改显示、不改 state 真值、长度不变）。代价：观感是胶囊输入框而非设置行，且 `placeholder` 的提示文案（如「已保存：sk-…」）没有对应位；真机看观感后再定是否自建密码行。
 - 搜索框：`InputField` 的展开态收在封装里、首次点击才展开（不自动抢焦点）；三个调用点（搜索页 / 范围时间线 / 文章页内查找）除换组件外逻辑未动。
 - 单测、`lintRelease`、`assembleRelease`（R8）全绿，未改任何既有测试。
+
+### B3 实测结论（2027-01-02，CI run 53190720340）
+
+- 按实际调用点重算（原批次表含 import 与反复引用）：`toast.show` 94 + `showUndo` 3（17 个文件传 `AppToastState`）；`MochiDialog` 9（含 `core/ui/UnsavedChangesGuard`）；`MochiSheet` 6（FeedsScreen 3 / ArticleScreen 1 / FeedEditorSheet 1 / TimelineEntryRows 1）；`MochiActivityIndicator` 4；`MochiPageMenuHost` 3（只有 ScopedTimelineScreen 真挂了 2 个 `MochiBarIconDropdown`，Feeds/Search 的宿主是空壳）。
+- **Toast → `AppToastState`（`core/ui/AppToast.kt`）+ 根 `AppToastHost`**：委托 `SnackbarHostState`；`show(title, subtitle)` 拼成 `"title\nsubtitle"`（Snackbar 文本上限 2 行、超出省略），时长 `SnackbarDuration.Custom(2200)`；`showUndo` 用 `actionLabel` + `Custom(5000)`，只有 `SnackbarResult.ActionPerformed` 才回调。**语义差异**：原为顶部胶囊「替换当前」，现为底部 Snackbar「排队/堆叠」；`icon` 参数无对应位（项目未用）。宿主覆盖全屏但只有自身占位，加 navigationBars/ime padding。
+- **Dialog → `MiuixDialog`（`core/ui/MiuixDialog.kt`）**：`WindowDialog` 窗口级渲染（不依赖 Scaffold 宿主）；沿用 `(visible, onDismissRequest, title, message, actions)` 形态与 `MiuixDialogActionRole.{Default,Cancel,Destructive}`；动作横排 `TextButton`：Cancel 中性、Destructive `error` 红底、Default 主色。
+- **Sheet → `MiuixSheet`（`core/ui/MiuixSheet.kt`）**：`WindowBottomSheet`（窗口级）；原 `MochiSheetHeader` 的 title/关闭/右侧按钮迁到 `title / startAction / endAction` 参数，正文放进 `Column(verticalScroll)`；`rememberSaveableMochiSheetState()` → `rememberAppSheetState()`（`AppSheetState` 保留 `show()/hide()/isVisible`，调用点零改）；`EntryQuickActionSheet`/`FeedEditorSheet` 的 `state` 参数类型改 `AppSheetState`。
+- **Loading → miuix `CircularProgressIndicator`**（`size = 24.dp`、`ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange)`）。
+- **页面菜单**：`MochiPageMenuHost` 直接删（miuix 窗口级菜单不需要宿主）；ScopedTimelineScreen 两处 `MochiBarIconDropdown` → `WindowIconDropdownMenu(entry = DropdownEntry(items = [DropdownItem(text, icon, onClick)]))`，`onItemClick(index)` 分派改成每项自带 `onClick`，`menuOpen` 状态删除。**已知取舍**：`MochiItem.divider = true` 的分隔线未保留（`WindowIconDropdownMenu` 的 `entries` 重载可在多组之间画线，单组内不画）。
+- 单测、`lintRelease`、`assembleRelease`（R8）全绿，未改任何测试。
 
 ## 4. 文档索引
 
