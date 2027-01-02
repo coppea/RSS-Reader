@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.TextFieldPreference
@@ -67,12 +68,20 @@ fun MiuixTextFieldRow(
 
     if (secure) {
         // 基础 TextField 是胶囊输入框而非设置行：标题浮在胶囊内，提示文案不入界面（rc08 无密码行组件）。
+        // keyboardType=Password 让输入法按密码字段处理（无联想、无候选、直接上屏）：
+        // 只靠 OutputTransformation 打码时 IME 仍把该框当普通文本框，中文输入法会把字母先拼成候选，
+        // 真机表现为「打了字不上屏 / 调不动输入法」（Token、AI Key 都走这条）。调用方显式指定其它类型时保留。
+        val secureKeyboardOptions = if (keyboardOptions.keyboardType == KeyboardType.Text) {
+            KeyboardOptions(keyboardType = KeyboardType.Password)
+        } else {
+            keyboardOptions
+        }
         TextField(
             state = state,
             modifier = modifier,
             label = title,
             enabled = enabled,
-            keyboardOptions = keyboardOptions,
+            keyboardOptions = secureKeyboardOptions,
             lineLimits = TextFieldLineLimits.SingleLine,
             outputTransformation = MaskOutputTransformation,
         )
