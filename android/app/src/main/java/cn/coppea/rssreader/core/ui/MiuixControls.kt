@@ -71,8 +71,13 @@ fun MiuixTextFieldRow(
         // keyboardType=Password 让输入法按密码字段处理（无联想、无候选、直接上屏）：
         // 只靠 OutputTransformation 打码时 IME 仍把该框当普通文本框，中文输入法会把字母先拼成候选，
         // 真机表现为「打了字不上屏 / 调不动输入法」（Token、AI Key 都走这条）。调用方显式指定其它类型时保留。
-        val secureKeyboardOptions = if (keyboardOptions.keyboardType == KeyboardType.Text) {
-            KeyboardOptions(keyboardType = KeyboardType.Password)
+        // 注意默认 KeyboardOptions 的 keyboardType 是 Unspecified（不是 Text），两种都要换成 Password，
+        // 否则传下去仍是 Unspecified → 最终按 Text 处理（V2.64 只判断 Text 没生效，真机 inputType=0x208001）。
+        val secureKeyboardOptions = if (
+            keyboardOptions.keyboardType == KeyboardType.Text ||
+                keyboardOptions.keyboardType == KeyboardType.Unspecified
+        ) {
+            KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
         } else {
             keyboardOptions
         }
