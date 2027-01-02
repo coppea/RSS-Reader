@@ -23,8 +23,8 @@ HSPLcn/coppea/rssreader/feature/rss/LocalSearchTokenizer;->**(**)**
 Lcn/coppea/rssreader/feature/rss/RssClient;
 HSPLcn/coppea/rssreader/feature/rss/RssClient;->**(**)**
 Lcn/coppea/rssreader/feature/rss/RssModelsKt;
-HSPLcn/coppea/rssreader/feature/rss/RssFormatters;
-HSPLcn/coppea/rssreader/feature/rss/EntrySummaryDto;
+Lcn/coppea/rssreader/feature/rss/RssFormatters;
+Lcn/coppea/rssreader/feature/rss/EntrySummaryDto;
 Lcn/coppea/rssreader/feature/rss/EntryDetailDto;
 Lcn/coppea/rssreader/feature/rss/FeedDto;
 

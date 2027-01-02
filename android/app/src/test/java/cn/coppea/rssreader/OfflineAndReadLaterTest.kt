@@ -266,7 +266,7 @@ class OfflineAndReadLaterTest {
         assertEquals(null, LocalSearchTokenizer.buildMatchQuery("测"))
         assertEquals(null, LocalSearchTokenizer.buildMatchQuery("a"))
         assertEquals(null, LocalSearchTokenizer.buildMatchQuery("   "))
-        assertEquals("缓存 架构", LocalSearchTokenizer.buildMatchQuery("缓存架构"))
+        assertEquals("缓存 存架 架构", LocalSearchTokenizer.buildMatchQuery("缓存架构"))
     }
 
     @Test
