@@ -25,24 +25,33 @@ object ArticleImageInterceptor {
         method: String,
         isForMainFrame: Boolean,
         acceptHeader: String?,
+        secFetchDest: String? = null,
     ): Boolean {
         if (isForMainFrame) return false
         if (!method.equals("GET", ignoreCase = true)) return false
         if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+
+        val dest = secFetchDest?.trim()?.lowercase().orEmpty()
+        if (dest.isNotEmpty() && dest != "image") return false
+
+        val accept = acceptHeader?.trim()?.lowercase().orEmpty()
+        if (accept.contains("text/html") || accept.contains("application/xhtml+xml")) {
+            return false
+        }
 
         val parsed = runCatching { URI(url) }.getOrNull() ?: return false
         val host = parsed.host?.lowercase().orEmpty()
         if (host.isEmpty() || host == "localhost" || host == "127.0.0.1") return false
 
         if (url.contains("/img?")) return true
-        if (acceptHeader?.contains("image/", ignoreCase = true) == true) return true
+        if (accept.startsWith("image/")) return true
 
         val path = parsed.path?.lowercase().orEmpty()
         val ext = path.substringAfterLast('.', missingDelimiterValue = "")
         return ext in IMAGE_EXTENSIONS
     }
 
-    fun sniffImageMimeType(bytes: ByteArray, url: String): String {
+    internal fun sniffImageMagicMimeType(bytes: ByteArray): String? {
         if (bytes.size >= 3 &&
             bytes[0] == 0xFF.toByte() &&
             bytes[1] == 0xD8.toByte() &&
@@ -96,6 +105,11 @@ object ArticleImageInterceptor {
                 return "image/svg+xml"
             }
         }
+        return null
+    }
+
+    fun sniffImageMimeType(bytes: ByteArray, url: String): String {
+        sniffImageMagicMimeType(bytes)?.let { return it }
         val cleanPath = url.substringBefore('?').substringBefore('#').lowercase()
         return when (cleanPath.substringAfterLast('.', missingDelimiterValue = "")) {
             "png" -> "image/png"
@@ -109,6 +123,34 @@ object ArticleImageInterceptor {
         }
     }
 
+    internal fun resolveResponseMimeType(
+        rawContentType: String?,
+        bytes: ByteArray,
+        url: String,
+    ): String {
+        val rawCt = rawContentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        if (rawCt.startsWith("image/")) {
+            return rawCt
+        }
+        sniffImageMagicMimeType(bytes)?.let { return it }
+        if (rawCt.isNotEmpty() && rawCt != "application/octet-stream" && rawCt != "binary/octet-stream") {
+            return rawCt
+        }
+        return sniffImageMimeType(bytes, url)
+    }
+
+    internal fun extractCharset(rawContentType: String?): String? {
+        if (rawContentType.isNullOrBlank()) return null
+        val parts = rawContentType.split(';').drop(1)
+        for (part in parts) {
+            val trimmed = part.trim()
+            if (trimmed.startsWith("charset=", ignoreCase = true)) {
+                return trimmed.substringAfter('=').trim().trim('"', '\'').takeIf { it.isNotEmpty() }
+            }
+        }
+        return null
+    }
+
     @OptIn(ExperimentalCoilApi::class)
     fun intercept(
         request: WebResourceRequest,
@@ -118,7 +160,8 @@ object ArticleImageInterceptor {
         val url = request.url?.toString().orEmpty()
         val headers = request.requestHeaders ?: emptyMap()
         val acceptHeader = headers.entries.firstOrNull { it.key.equals("Accept", ignoreCase = true) }?.value
-        if (!isInterceptableImageRequest(url, request.method.orEmpty(), request.isForMainFrame, acceptHeader)) {
+        val secFetchDest = headers.entries.firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value
+        if (!isInterceptableImageRequest(url, request.method.orEmpty(), request.isForMainFrame, acceptHeader, secFetchDest)) {
             return null
         }
 
@@ -164,15 +207,12 @@ object ArticleImageInterceptor {
                 if (bytes.isEmpty()) {
                     return@use emptyErrorResponse(502, "Empty Body")
                 }
-                val rawCt = res.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
-                val mime = if (!rawCt.isNullOrBlank() && rawCt.startsWith("image/")) {
-                    rawCt
-                } else {
-                    sniffImageMimeType(bytes, url)
-                }
+                val rawContentType = res.header("Content-Type")
+                val mime = resolveResponseMimeType(rawContentType, bytes, url)
+                val encoding = if (!mime.startsWith("image/")) extractCharset(rawContentType) else null
                 WebResourceResponse(
                     mime,
-                    null,
+                    encoding,
                     res.code,
                     res.message.ifBlank { "OK" },
                     mapOf("Access-Control-Allow-Origin" to "*"),

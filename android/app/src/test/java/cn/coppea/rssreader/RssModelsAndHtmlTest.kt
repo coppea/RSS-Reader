@@ -451,4 +451,99 @@ class RssModelsAndHtmlTest {
             ArticleImageInterceptor.sniffImageMimeType("<svg viewBox='0 0 1 1'></svg>".toByteArray(), "https://a/b"),
         )
     }
+
+    @Test
+    fun articleImageInterceptorSkipsIframeDocumentsAndPreservesNonImageMimeTypes() {
+        val navAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8"
+        val bilibiliPlayer = "https://player.bilibili.com/player.html?autoplay=0&bvid=BV1Hi2rzXE4Y&isOutside=true&p=1"
+
+        // Iframe document navigation with Sec-Fetch-Dest: iframe must not be intercepted
+        assertFalse(
+            ArticleImageInterceptor.isInterceptableImageRequest(
+                url = bilibiliPlayer,
+                method = "GET",
+                isForMainFrame = false,
+                acceptHeader = navAccept,
+                secFetchDest = "iframe",
+            ),
+        )
+        // Older WebViews without Sec-Fetch-Dest must still skip HTML navigation Accept headers
+        assertFalse(
+            ArticleImageInterceptor.isInterceptableImageRequest(
+                url = bilibiliPlayer,
+                method = "GET",
+                isForMainFrame = false,
+                acceptHeader = navAccept,
+                secFetchDest = null,
+            ),
+        )
+        // Any explicit non-image Sec-Fetch-Dest must be skipped even for image-like URLs or /img?
+        for (dest in listOf("iframe", "document", "script", "video", "empty")) {
+            assertFalse(
+                "Expected false for Sec-Fetch-Dest=$dest",
+                ArticleImageInterceptor.isInterceptableImageRequest(
+                    url = "https://rss.example.com/img?u=abc&r=1&s=2",
+                    method = "GET",
+                    isForMainFrame = false,
+                    acceptHeader = "image/avif,image/webp,*/*",
+                    secFetchDest = dest,
+                ),
+            )
+        }
+        // Genuine image requests remain intercepted
+        assertTrue(
+            ArticleImageInterceptor.isInterceptableImageRequest(
+                url = "https://cdn.example.com/avatar",
+                method = "GET",
+                isForMainFrame = false,
+                acceptHeader = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+                secFetchDest = "image",
+            ),
+        )
+
+        // Upstream HTML Content-Type must not be coerced to image/jpeg
+        assertEquals(
+            "text/html",
+            ArticleImageInterceptor.resolveResponseMimeType(
+                rawContentType = "text/html; charset=utf-8",
+                bytes = "<!doctype html><html></html>".toByteArray(),
+                url = bilibiliPlayer,
+            ),
+        )
+        // Valid image Content-Type preserved
+        assertEquals(
+            "image/webp",
+            ArticleImageInterceptor.resolveResponseMimeType(
+                rawContentType = "image/webp; charset=binary",
+                bytes = byteArrayOf(1, 2, 3),
+                url = "https://cdn.example/x",
+            ),
+        )
+        // Real magic bytes still recover mislabeled image responses
+        assertEquals(
+            "image/png",
+            ArticleImageInterceptor.resolveResponseMimeType(
+                rawContentType = "application/octet-stream",
+                bytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47),
+                url = "https://cdn.example/x",
+            ),
+        )
+        assertEquals(
+            "image/jpeg",
+            ArticleImageInterceptor.resolveResponseMimeType(
+                rawContentType = "text/plain",
+                bytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()),
+                url = "https://cdn.example/x",
+            ),
+        )
+        // Missing Content-Type falls back to extension sniffing
+        assertEquals(
+            "image/webp",
+            ArticleImageInterceptor.resolveResponseMimeType(
+                rawContentType = null,
+                bytes = byteArrayOf(1, 2, 3),
+                url = "https://cdn.example/photo.webp",
+            ),
+        )
+    }
 }
