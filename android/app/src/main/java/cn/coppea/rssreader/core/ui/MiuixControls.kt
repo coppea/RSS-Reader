@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.intl.LocaleList
-import java.util.Locale
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.TextFieldPreference
@@ -52,7 +51,7 @@ val AppUrlKeyboardOptions = KeyboardOptions(
     keyboardType = KeyboardType.Uri,
     autoCorrectEnabled = false,
     capitalization = KeyboardCapitalization.None,
-    hintLocales = LocaleList(Locale.forLanguageTag("en")),
+    hintLocales = LocaleList("en"),
 )
 
 /** 文本输入行：`value` 为真源，输入框内改动实时回写 `onValueChange`；`secure = true` 时显示掩码。 */
