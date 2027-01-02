@@ -6,11 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MiuixBackButton
-import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
+import cn.coppea.rssreader.core.ui.MiuixSwitchRow
 import kotlinx.collections.immutable.persistentListOf
-import top.yukonga.miuix.kmp.basic.Switch
 
 @Composable
 fun ReadingSettingsScreen(
@@ -37,27 +36,19 @@ fun ReadingSettingsScreen(
                     store.updatePrefs { it.copy(defaultFilter = target) }
                 },
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "列表显示缩略图",
-                trailing = {
-                    Switch(
-                        checked = state.prefs.showThumbnails,
-                        onCheckedChange = { checked ->
-                            store.updatePrefs { it.copy(showThumbnails = checked) }
-                        },
-                    )
+                checked = state.prefs.showThumbnails,
+                onCheckedChange = { checked ->
+                    store.updatePrefs { it.copy(showThumbnails = checked) }
                 },
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "音量键上下切换",
                 subtitle = "阅读时按音量上键切换上一篇，音量下键切换下一篇",
-                trailing = {
-                    Switch(
-                        checked = state.prefs.volumeKeySwitch,
-                        onCheckedChange = { checked ->
-                            store.updatePrefs { it.copy(volumeKeySwitch = checked) }
-                        },
-                    )
+                checked = state.prefs.volumeKeySwitch,
+                onCheckedChange = { checked ->
+                    store.updatePrefs { it.copy(volumeKeySwitch = checked) }
                 },
             )
         }

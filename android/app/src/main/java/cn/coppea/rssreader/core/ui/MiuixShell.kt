@@ -59,7 +59,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 形态规则（对应 Folo 式三 Tab + 二级页）：
  * - 顶层 Tab 页（无 `navigationIcon`）用 miuix `TopAppBar` 大标题，滚动折叠；
  * - 二级页（有 `navigationIcon`）用 `SmallTopAppBar` 小标题，返回键固定；
- * - 页面底色 `surface`（miuix：浅色 #F7F7F7 / 深色 #000000），内容左右 16dp；
+ * - 页面底色 `surface`（miuix：浅色 #F7F7F7 / 深色 #000000）；
+ * - 水平边距统一对齐 miuix 官方口径：卡片左右 12dp、行内 16dp、标题/脚注 28dp；
  * - 底部留白按 [appContentBottomPadding]（无底栏 = 导航栏 + 40dp；有底栏 = max(导航栏 + 40dp, 底栏 + 16dp)）。
  */
 
@@ -180,7 +181,7 @@ fun MiuixButton(
 
 /**
  * 页面骨架（滚动版，对应旧 `MochiCompactTitleScaffold`）：
- * 顶栏 + 一个自带 `verticalScroll` 的 `Column`；内容左右 16dp、块间距 `contentSpacing`。
+ * 顶栏 + 一个自带 `verticalScroll` 的 `Column`；块间距 `contentSpacing`，水平边距由内部 `MiuixListSection` 按官方 12dp/28dp 控制。
  * `largeTitle = true` 时用大标题 `TopAppBar`（滚动折叠），用于顶层页。
  */
 @Composable
@@ -226,7 +227,7 @@ fun MiuixScrollScaffold(
                         if (largeTitle) Modifier.nestedScroll(behavior.nestedScrollConnection) else Modifier,
                     )
                     .verticalScroll(scrollState)
-                    .padding(start = 16.dp, end = 16.dp, bottom = appContentBottomPadding()),
+                    .padding(bottom = appContentBottomPadding()),
                 verticalArrangement = Arrangement.spacedBy(contentSpacing),
                 content = content,
             )
@@ -236,7 +237,7 @@ fun MiuixScrollScaffold(
 
 /**
  * 页面骨架（懒加载版，对应旧 `MochiLazyCompactTitleScaffold`）：
- * 顶栏 + `LazyColumn`（左右 16dp，块间距 `contentSpacing`，同时作为懒加载分组的项间距）。
+ * 顶栏 + `LazyColumn`（左右 12dp，块间距 `contentSpacing`，同时作为懒加载分组的项间距）。
  * `searchBar` 是列表第 0 项，随内容滚走（旧骨架的行为）。
  * 传了 `onRefresh` 时用 miuix `PullToRefresh` 包住列表：下拉松开触发挂起刷新，刷新期间显示指示器。
  */
@@ -295,8 +296,8 @@ fun MiuixLazyScaffold(
                                 },
                             ),
                         contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
+                            start = 12.dp,
+                            end = 12.dp,
                             bottom = appContentBottomPadding(),
                         ),
                         verticalArrangement = Arrangement.spacedBy(contentSpacing),

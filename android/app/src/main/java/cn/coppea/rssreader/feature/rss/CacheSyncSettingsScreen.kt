@@ -19,10 +19,10 @@ import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
+import cn.coppea.rssreader.core.ui.MiuixSwitchRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Switch
 
 @Composable
 fun CacheSyncSettingsScreen(
@@ -86,15 +86,11 @@ fun CacheSyncSettingsScreen(
                     store.updatePrefs { it.copy(offlineMaxArticles = max) }
                 },
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "仅 Wi-Fi 后台预缓存",
-                trailing = {
-                    Switch(
-                        checked = state.prefs.offlineWifiOnly,
-                        onCheckedChange = { checked ->
-                            store.updatePrefs { it.copy(offlineWifiOnly = checked) }
-                        },
-                    )
+                checked = state.prefs.offlineWifiOnly,
+                onCheckedChange = { checked ->
+                    store.updatePrefs { it.copy(offlineWifiOnly = checked) }
                 },
             )
             MiuixListButton(

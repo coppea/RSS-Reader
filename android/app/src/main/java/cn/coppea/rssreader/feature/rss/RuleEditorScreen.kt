@@ -25,11 +25,11 @@ import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
+import cn.coppea.rssreader.core.ui.MiuixSwitchRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -391,14 +391,10 @@ fun RuleEditorScreen(
                 placeholder = "100（数字越小越先执行）",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "启用此规则",
-                trailing = {
-                    Switch(
-                        checked = enabled,
-                        onCheckedChange = { enabled = it },
-                    )
-                },
+                checked = enabled,
+                onCheckedChange = { enabled = it },
             )
         }
 
@@ -459,17 +455,13 @@ fun RuleEditorScreen(
                     },
                     placeholder = if (cond.op == "regex") "输入正则表达式" else "输入关键词",
                 )
-                MiuixListRow(
+                MiuixSwitchRow(
                     title = "区分大小写",
-                    trailing = {
-                        Switch(
-                            checked = cond.caseSensitive,
-                            onCheckedChange = { checked ->
-                                conditions = conditions.mapIndexed { i, item ->
-                                    if (i == idx) item.copy(caseSensitive = checked) else item
-                                }
-                            },
-                        )
+                    checked = cond.caseSensitive,
+                    onCheckedChange = { checked ->
+                        conditions = conditions.mapIndexed { i, item ->
+                            if (i == idx) item.copy(caseSensitive = checked) else item
+                        }
                     },
                 )
                 MiuixListButton(
@@ -483,41 +475,49 @@ fun RuleEditorScreen(
         }
 
         MiuixListSection(header = "执行动作") {
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "隐藏文章",
                 subtitle = "从默认阅读列表移入「规则隐藏」",
-                trailing = { Switch(checked = actionHide, onCheckedChange = { actionHide = it }) },
+                checked = actionHide,
+                onCheckedChange = { actionHide = it },
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "折叠显示",
                 subtitle = "列表中收起为单行标题",
-                trailing = { Switch(checked = actionCollapse, onCheckedChange = { actionCollapse = it }) },
+                checked = actionCollapse,
+                onCheckedChange = { actionCollapse = it },
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "自动标为已读",
-                trailing = { Switch(checked = actionMarkRead, onCheckedChange = { actionMarkRead = it }) },
+                checked = actionMarkRead,
+                onCheckedChange = { actionMarkRead = it },
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "自动加星标",
-                trailing = { Switch(checked = actionStar, onCheckedChange = { actionStar = it }) },
+                checked = actionStar,
+                onCheckedChange = { actionStar = it },
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "自动抓取原文",
                 subtitle = "入库时自动抓取正文",
-                trailing = { Switch(checked = actionAutoExtract, onCheckedChange = { actionAutoExtract = it }) },
+                checked = actionAutoExtract,
+                onCheckedChange = { actionAutoExtract = it },
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "跳过 AI 处理",
                 subtitle = "不自动触发总结和翻译",
-                trailing = { Switch(checked = actionSkipAi, onCheckedChange = { actionSkipAi = it }) },
+                checked = actionSkipAi,
+                onCheckedChange = { actionSkipAi = it },
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "打开时自动总结",
-                trailing = { Switch(checked = actionAutoSummary, onCheckedChange = { actionAutoSummary = it }) },
+                checked = actionAutoSummary,
+                onCheckedChange = { actionAutoSummary = it },
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "打开时自动翻译",
-                trailing = { Switch(checked = actionAutoTranslate, onCheckedChange = { actionAutoTranslate = it }) },
+                checked = actionAutoTranslate,
+                onCheckedChange = { actionAutoTranslate = it },
             )
             MiuixTextFieldRow(
                 title = "打标签",
@@ -528,15 +528,11 @@ fun RuleEditorScreen(
         }
 
         MiuixListSection(header = "应用与预览") {
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "保存后立即回放存量文章",
                 subtitle = "可随时停用或删除规则撤销",
-                trailing = {
-                    Switch(
-                        checked = replayAfter,
-                        onCheckedChange = { replayAfter = it },
-                    )
-                },
+                checked = replayAfter,
+                onCheckedChange = { replayAfter = it },
             )
             MiuixListButton(
                 text = if (previewing) "正在预览…" else "预览命中效果",
@@ -572,7 +568,7 @@ fun RuleEditorScreen(
                 text = errorText.orEmpty(),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = 28.dp),
             )
         }
 

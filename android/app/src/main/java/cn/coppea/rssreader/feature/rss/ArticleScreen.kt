@@ -115,7 +115,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -930,10 +929,7 @@ fun ArticleScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CircularProgressIndicator(
-            size = 24.dp,
-            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange),
-        )
+                    CircularProgressIndicator(size = 24.dp)
                     Text(
                         text = if (extracting) "正在抓取原文…" else "加载中…",
                         style = MiuixTheme.textStyles.footnote1,
@@ -1367,7 +1363,7 @@ fun ArticleScreen(
                     color = cs.error,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
 

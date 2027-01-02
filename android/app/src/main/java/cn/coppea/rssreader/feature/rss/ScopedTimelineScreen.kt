@@ -312,7 +312,7 @@ fun ScopedTimelineScreen(
         when {
             loading && displayedEntries.isEmpty() -> {
                 item(key = "loading") {
-                    TimelineLoadingItem(orange)
+                    TimelineLoadingItem()
                 }
             }
 

@@ -29,7 +29,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 
 /**
  * 时间线行左右滑「松手即执行」的武装阈值：滑过行宽 1/4 即触发（实际取 max(行宽×0.25, 按钮槽宽+32dp)）。
@@ -169,17 +168,14 @@ internal fun LazyListScope.timelineErrorBanner(error: String, onRetry: () -> Uni
 }
 
 @Composable
-internal fun TimelineLoadingItem(orange: Color) {
+internal fun TimelineLoadingItem() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 64.dp),
         contentAlignment = Alignment.Center,
     ) {
-        CircularProgressIndicator(
-            size = 24.dp,
-            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange),
-        )
+        CircularProgressIndicator(size = 24.dp)
     }
 }
 

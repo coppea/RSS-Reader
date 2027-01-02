@@ -51,7 +51,6 @@ import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -178,10 +177,7 @@ fun TimelineScreen(
                                 .padding(top = 96.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            CircularProgressIndicator(
-            size = 24.dp,
-            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange),
-        )
+                            CircularProgressIndicator(size = 24.dp)
                         }
                     }
                 } else {
@@ -255,7 +251,7 @@ fun TimelineScreen(
             when {
                 state.loading && state.entries.isEmpty() -> {
                     item(key = "loading") {
-                        TimelineLoadingItem(orange)
+                        TimelineLoadingItem()
                     }
                 }
 
@@ -383,7 +379,7 @@ private fun GroupFilterChipRow(
                 tint = if (unreadOnly) accent else cs.onSurfaceVariantSummary,
             )
         }
-        // 标题区本身已带 16dp 页边距：contentPadding 归零，胶囊左缘才和下方卡片对齐
+        // 标题区本身已带 12dp 页边距：contentPadding 归零，胶囊左缘才和下方卡片对齐
         AppChipGroup(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(0.dp),

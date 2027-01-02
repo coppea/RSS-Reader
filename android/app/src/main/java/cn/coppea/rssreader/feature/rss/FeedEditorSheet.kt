@@ -2,7 +2,6 @@ package cn.coppea.rssreader.feature.rss
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -19,7 +18,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppSheetState
-import cn.coppea.rssreader.core.ui.AppSuggestionField
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
@@ -28,10 +26,11 @@ import cn.coppea.rssreader.core.ui.MiuixListDisclosure
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixSheet
+import cn.coppea.rssreader.core.ui.MiuixSuggestionRow
+import cn.coppea.rssreader.core.ui.MiuixSwitchRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Switch
 
 @Composable
 fun FeedEditorSheet(
@@ -169,16 +168,15 @@ fun FeedEditorSheet(
                     onValueChange = { titleInput = it },
                     placeholder = if (isNew) "留空自动读取" else "订阅源备注名称",
                 )
+                // 分组：可自由输入，获焦后在行下方内联展开已有分组候选，避免手输误差产生重复分组。
+                MiuixSuggestionRow(
+                    title = "分组",
+                    value = groupInput,
+                    onValueChange = { groupInput = it },
+                    suggestions = groupSuggestions,
+                    placeholder = "默认",
+                )
             }
-
-            // 分组：可自由输入，也带出已有分组候选，避免手输误差产生重复分组。
-            AppSuggestionField(
-                value = groupInput,
-                onValueChange = { groupInput = it },
-                suggestions = groupSuggestions,
-                placeholder = "分组（默认）",
-                modifier = Modifier.fillMaxWidth(),
-            )
 
             if (!errorText.isNullOrBlank()) {
                 MiuixListSection {
@@ -197,35 +195,23 @@ fun FeedEditorSheet(
                     expanded = advancedExpanded,
                     onExpandedChange = { advancedExpanded = it },
                 ) {
-                    MiuixListRow(
+                    MiuixSwitchRow(
                         title = "走海外代理/中继",
                         subtitle = "适用于国内直连超时的源",
-                        trailing = {
-                            Switch(
-                                checked = useProxy,
-                                onCheckedChange = { useProxy = it },
-                            )
-                        },
+                        checked = useProxy,
+                        onCheckedChange = { useProxy = it },
                     )
-                    MiuixListRow(
+                    MiuixSwitchRow(
                         title = "自动抓取原文",
                         subtitle = "新文章入库时提前抓取正文，只对之后入库的文章生效",
-                        trailing = {
-                            Switch(
-                                checked = fetchFulltext,
-                                onCheckedChange = { fetchFulltext = it },
-                            )
-                        },
+                        checked = fetchFulltext,
+                        onCheckedChange = { fetchFulltext = it },
                     )
                     if (!isNew) {
-                        MiuixListRow(
+                        MiuixSwitchRow(
                             title = "启用定时更新",
-                            trailing = {
-                                Switch(
-                                    checked = enabled,
-                                    onCheckedChange = { enabled = it },
-                                )
-                            },
+                            checked = enabled,
+                            onCheckedChange = { enabled = it },
                         )
                     }
                 }

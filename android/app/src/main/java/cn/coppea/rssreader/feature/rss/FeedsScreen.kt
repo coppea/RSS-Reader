@@ -60,7 +60,6 @@ import cn.coppea.rssreader.core.ui.rows
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -232,10 +231,7 @@ fun FeedsScreen(
                             .padding(top = 96.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(
-        size = 24.dp,
-        colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange),
-    )
+                        CircularProgressIndicator(size = 24.dp)
                     }
                 }
             } else {

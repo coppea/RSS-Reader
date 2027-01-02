@@ -18,10 +18,10 @@ import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
+import cn.coppea.rssreader.core.ui.MiuixSwitchRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Switch
 
 private val TRANSLATE_PROVIDERS = listOf("bilibili", "shared", "custom")
 private val TRANSLATE_PROVIDER_LABELS = persistentListOf("B站免费", "复用总结", "自定义")
@@ -211,15 +211,11 @@ fun AiSettingsScreen(
                 onValueChange = { summaryPromptExtra = it },
                 placeholder = "可选附加总结要求",
             )
-            MiuixListRow(
+            MiuixSwitchRow(
                 title = "摘要补充背景知识",
                 subtitle = "在摘要与作者立场后另附一行模型常识背景，可能不准确，默认关闭",
-                trailing = {
-                    Switch(
-                        checked = summaryBackground,
-                        onCheckedChange = { summaryBackground = it },
-                    )
-                },
+                checked = summaryBackground,
+                onCheckedChange = { summaryBackground = it },
             )
             MiuixListButton(
                 text = if (testingSummary) "正在测试总结通道…" else "保存并测试总结通道",

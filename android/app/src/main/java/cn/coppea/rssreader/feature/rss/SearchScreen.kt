@@ -174,7 +174,7 @@ fun SearchScreen(
 
             loading && displayedEntries.isEmpty() -> {
                 item(key = "loading") {
-                    TimelineLoadingItem(orange)
+                    TimelineLoadingItem()
                 }
             }
 

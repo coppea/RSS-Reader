@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +56,13 @@ object MiuixListDefaults {
     val SectionSpacing: Dp = 28.dp
 }
 
+/**
+ * `MiuixListSection` 的卡片水平外边距。
+ * 页面级默认 12dp（对齐 miuix 官方口径：Card 左右 12dp + 行内 16dp = 标题/脚注 28dp）；
+ * `MiuixSheet` 内部已自带边距，会通过此 Local 覆写为 0dp，避免双重缩进。
+ */
+internal val LocalMiuixSectionHorizontalPadding: ProvidableCompositionLocal<Dp> = compositionLocalOf { 12.dp }
+
 /** 列表分组：标题 `SmallTitle` + 卡片 `Card` + 脚注文字。 */
 @Composable
 fun MiuixListSection(
@@ -61,14 +71,19 @@ fun MiuixListSection(
     footer: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val horizontal = LocalMiuixSectionHorizontalPadding.current
+    val textHorizontal = horizontal + 16.dp
     Column(modifier = modifier.fillMaxWidth()) {
         if (header != null) {
-            SmallTitle(text = header)
+            SmallTitle(
+                text = header,
+                insideMargin = PaddingValues(horizontal = textHorizontal, vertical = 8.dp),
+            )
         }
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = horizontal),
         ) {
             content()
         }
@@ -77,7 +92,7 @@ fun MiuixListSection(
                 text = footer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 28.dp)
+                    .padding(horizontal = textHorizontal)
                     .padding(top = 6.dp),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

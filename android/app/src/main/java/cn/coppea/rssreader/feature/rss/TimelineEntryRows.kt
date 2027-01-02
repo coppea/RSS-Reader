@@ -296,7 +296,7 @@ internal fun EntryQuickActionSheet(
                     color = cs.onSurfaceVariantSummary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
                 MiuixListSection {
                     MiuixListButton(
