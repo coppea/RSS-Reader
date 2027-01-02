@@ -10,8 +10,8 @@ import kotlin.math.hypot
 
 fun Modifier.onLongPressOverlay(
     key: Any,
-    onTouchDown: (() -> Unit)? = null,
     onLongPress: () -> Unit,
+    onTouchDown: (() -> Unit)? = null,
 ): Modifier = pointerInput(key) {
     val timeoutMs = viewConfiguration.longPressTimeoutMillis
     val touchSlop = viewConfiguration.touchSlop

@@ -37,10 +37,12 @@ class AppContainer(context: Context) {
     val httpClient: OkHttpClient = HttpClientFactory.createDefaultClient()
     val streamHttpClient: OkHttpClient = HttpClientFactory.createStreamClient(httpClient)
     val refreshHttpClient: OkHttpClient = HttpClientFactory.createRefreshClient(httpClient)
-    val imageHttpClient: OkHttpClient = HttpClientFactory.createImageClient(
-        base = httpClient,
-        cacheDir = appContext.cacheDir.resolve("webview_img_cache"),
-    )
+    val imageHttpClient: OkHttpClient by lazy {
+        HttpClientFactory.createImageClient(
+            base = httpClient,
+            cacheDir = appContext.cacheDir.resolve("webview_img_cache"),
+        )
+    }
     val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
         .okHttpClient { httpClient }
         .memoryCache {
@@ -56,11 +58,13 @@ class AppContainer(context: Context) {
         }
         .crossfade(false)
         .build()
-    val articleWebViewPool: ArticleWebViewPool = ArticleWebViewPool(
-        appContext = appContext,
-        imageLoader = imageLoader,
-        imageHttpClient = imageHttpClient,
-    )
+    val articleWebViewPool: ArticleWebViewPool by lazy {
+        ArticleWebViewPool(
+            appContext = appContext,
+            imageLoader = imageLoader,
+            imageHttpClient = imageHttpClient,
+        )
+    }
 
     val rssStore: RssStore = RssStore(
         context = appContext,
@@ -76,8 +80,8 @@ class AppContainer(context: Context) {
         val prefs = rssStore.state.value.prefs
         syncScope.launch {
             SyncScheduler.schedule(appContext, prefs.bgSyncIntervalHours, prefs.offlineWifiOnly)
+            registerNetworkCallback()
         }
-        registerNetworkCallback()
     }
 
     private fun registerNetworkCallback() {
@@ -97,13 +101,15 @@ class AppContainer(context: Context) {
         }
     }
 
-    private val appVersion: Pair<String, Int> = readAppVersion(appContext)
-    val appUpdater: AppUpdater = AppUpdater(
-        context = appContext,
-        baseClient = httpClient,
-        localTag = appVersion.first,
-        localVersionCode = appVersion.second,
-    )
+    private val appVersion: Pair<String, Int> by lazy { readAppVersion(appContext) }
+    val appUpdater: AppUpdater by lazy {
+        AppUpdater(
+            context = appContext,
+            baseClient = httpClient,
+            localTag = appVersion.first,
+            localVersionCode = appVersion.second,
+        )
+    }
 
     private fun readAppVersion(context: Context): Pair<String, Int> {
         val pkgInfo = runCatching {

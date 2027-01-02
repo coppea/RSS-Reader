@@ -32,14 +32,30 @@ object ArticleHtmlBuilder {
     @Volatile
     private var cachedJs: String? = null
 
+    @Volatile
+    private var assetLoader: ((String) -> String)? = null
+
     fun installAssets(css: String, js: String) {
         cachedCss = css
         cachedJs = js
     }
 
-    private fun staticCss(): String = cachedCss ?: readFallback("article.css").also { cachedCss = it }
+    fun bindAssetLoader(loader: (String) -> String) {
+        assetLoader = loader
+    }
 
-    private fun staticJs(): String = cachedJs ?: readFallback("article.js").also { cachedJs = it }
+    fun preloadAssets() {
+        staticCss()
+        staticJs()
+    }
+
+    private fun staticCss(): String =
+        cachedCss ?: runCatching { assetLoader?.invoke("article.css") }.getOrNull()?.also { cachedCss = it }
+            ?: readFallback("article.css").also { cachedCss = it }
+
+    private fun staticJs(): String =
+        cachedJs ?: runCatching { assetLoader?.invoke("article.js") }.getOrNull()?.also { cachedJs = it }
+            ?: readFallback("article.js").also { cachedJs = it }
 
     private fun readFallback(fileName: String): String {
         val candidates = listOf(

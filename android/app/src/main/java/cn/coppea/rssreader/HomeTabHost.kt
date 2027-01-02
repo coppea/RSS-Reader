@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.ui.LocalAppBottomBarInset
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
@@ -97,6 +98,13 @@ fun HomeTabHost(
     val density = LocalDensity.current
     val background = MiuixTheme.colorScheme.surface
     val pagerState = rememberPagerState(initialPage = state.selectedIndex) { tabs.size }
+    var preloadAdjacentTabs by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        // 冷启首帧仅组合当前 Tab；首帧落稳后再预组合相邻页，保证切 Tab 零延迟
+        delay(220L)
+        preloadAdjacentTabs = true
+    }
 
     val navBottomPx = WindowInsets.navigationBars.getBottom(density)
     // 底栏实际高度含系统导航栏，量出来后固定给页面底部留白，显隐时不跳动。
@@ -172,7 +180,7 @@ fun HomeTabHost(
         CompositionLocalProvider(LocalAppBottomBarInset provides bottomInset) {
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = if (preloadAdjacentTabs) 1 else 0,
                 userScrollEnabled = false,
                 modifier = Modifier
                     .fillMaxSize()

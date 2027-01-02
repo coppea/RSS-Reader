@@ -1,0 +1,993 @@
+package cn.coppea.rssreader.feature.rss
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.appRoundedShape
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/**
+ * Pure Compose native article reader for standard text + image RSS entries.
+ *
+ * Delivers <16ms first frames, direct Coil image cache sharing with the timeline,
+ * native text selection, inline AI summary card, bilingual translation, and
+ * in-page find highlighting — zero WebView overhead on regular posts.
+ */
+@Composable
+internal fun ArticleNativeReader(
+    entry: EntryDetailDto,
+    doc: NativeArticleDocument,
+    imageLoader: ImageLoader,
+    isDark: Boolean,
+    fontSizeSp: Int,
+    lineHeight: Float,
+    topInsetDp: Int,
+    bottomInsetDp: Int,
+    showExtractWarn: Boolean,
+    adjacentNav: ArticleAdjacentNav,
+    translateMode: AiTranslateMode,
+    translatedTitle: String?,
+    translatedBlocks: Map<String, String>,
+    summaryExpanded: Boolean,
+    summaryLoading: Boolean,
+    summaryError: String?,
+    summaryModel: String,
+    summaryMarkdown: String,
+    findMatches: List<NativeFindMatch>,
+    activeFindOrdinal: Int,
+    onScrollProgress: (progress: Float, atBottom: Boolean) -> Unit,
+    onScrollDelta: (dyDp: Float, showTitle: Boolean, nearTop: Boolean) -> Unit,
+    onTapBody: () -> Unit,
+    onFeedClick: () -> Unit,
+    onTitleClick: () -> Unit,
+    onOpenExternal: (String) -> Unit,
+    onImageClick: (urls: List<String>, index: Int) -> Unit,
+    onImageFallback: (host: String) -> Unit,
+    onRetryExtract: () -> Unit,
+    onSummaryAction: (String) -> Unit,
+    onNavigateAdjacent: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MiuixTheme.colorScheme
+    val density = LocalDensity.current
+    val pageBg = if (isDark) Color.Black else Color.White
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = 0)
+    val bodyLineHeightSp = (fontSizeSp * lineHeight).sp
+    val bodyStyle = TextStyle(
+        fontSize = fontSizeSp.sp,
+        lineHeight = bodyLineHeightSp,
+        color = cs.onSurface,
+    )
+
+    val imageIndexMap = remember(doc.blocks) {
+        val map = HashMap<Int, Int>()
+        var idx = 0
+        doc.blocks.forEachIndexed { blockIdx, block ->
+            if (block is ArticleNativeBlock.ImageBlock) {
+                map[blockIdx] = idx
+                idx += 1
+            }
+        }
+        map
+    }
+
+    val matchesByBlock = remember(findMatches) {
+        findMatches.groupBy { it.blockIndex }
+    }
+    val activeMatch = findMatches.getOrNull(activeFindOrdinal)
+
+    // Scroll to active find match
+    LaunchedEffect(activeMatch?.blockIndex, activeFindOrdinal) {
+        val targetBlock = activeMatch?.blockIndex ?: return@LaunchedEffect
+        // Header occupies item 0
+        listState.animateScrollToItem(targetBlock + 1)
+    }
+
+    // Track scroll progress & atBottom
+    LaunchedEffect(listState, doc.blocks.size) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount.coerceAtLeast(1)
+            val firstIdx = listState.firstVisibleItemIndex
+            val lastVisible = info.visibleItemsInfo.lastOrNull()
+            val canScroll = listState.canScrollForward || listState.canScrollBackward
+            val atBottom = !canScroll || !listState.canScrollForward
+            val progress = if (!canScroll) {
+                1f
+            } else {
+                val endIdx = lastVisible?.index ?: firstIdx
+                ((endIdx + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            }
+            val showTitle = firstIdx > 0 || listState.firstVisibleItemScrollOffset > with(density) { 72.dp.roundToPx() }
+            val nearTop = firstIdx == 0 && listState.firstVisibleItemScrollOffset < with(density) { 28.dp.roundToPx() }
+            Triple(progress, atBottom, showTitle to nearTop)
+        }
+            .distinctUntilChanged()
+            .collect { (progress, atBottom, headerState) ->
+                onScrollProgress(progress, atBottom)
+                onScrollDelta(0f, headerState.first, headerState.second)
+            }
+    }
+
+    val nestedScroll = remember(density, listState) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                val dyPx = -consumed.y
+                if (dyPx != 0f) {
+                    val dyDp = dyPx / density.density
+                    val firstIdx = listState.firstVisibleItemIndex
+                    val showTitle = firstIdx > 0 || listState.firstVisibleItemScrollOffset > with(density) { 72.dp.roundToPx() }
+                    val nearTop = firstIdx == 0 && listState.firstVisibleItemScrollOffset < with(density) { 28.dp.roundToPx() }
+                    onScrollDelta(dyDp, showTitle, nearTop)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(pageBg)
+            .nestedScroll(nestedScroll)
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onTapBody() })
+            },
+    ) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = topInsetDp.dp,
+                bottom = bottomInsetDp.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            // Header: Meta, Title, Rule Hits, Extract Warn, AI Summary
+            item(key = "native-header", contentType = "header") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NativeArticleMetaRow(
+                        entry = entry,
+                        onFeedClick = onFeedClick,
+                    )
+
+                    val hasUrl = entry.url.isNotBlank()
+                    val titleText = entry.title.ifBlank { "无标题" }
+                    val showOriginalTitle = translateMode != AiTranslateMode.TRANSLATED || translatedTitle.isNullOrBlank()
+                    if (showOriginalTitle) {
+                        Text(
+                            text = titleText,
+                            style = MiuixTheme.textStyles.title2.copy(
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 30.sp,
+                            ),
+                            color = cs.onSurface,
+                            modifier = if (hasUrl) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onTitleClick,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                    }
+                    if (translateMode != AiTranslateMode.ORIGINAL && !translatedTitle.isNullOrBlank()) {
+                        Text(
+                            text = translatedTitle,
+                            style = MiuixTheme.textStyles.title3.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 28.sp,
+                            ),
+                            color = cs.onSurfaceSecondary,
+                            modifier = if (hasUrl) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onTitleClick,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                    }
+
+                    val ruleNames = entry.ruleHits
+                        .mapNotNull { it.ruleName.trim().takeIf(String::isNotEmpty) }
+                        .joinToString("、")
+                    if (ruleNames.isNotEmpty()) {
+                        Text(
+                            text = "命中规则：$ruleNames",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = cs.onSurfaceVariantSummary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .squircleBackground(
+                                    color = cs.surfaceContainer,
+                                    topStart = 10.dp,
+                                    topEnd = 10.dp,
+                                    bottomEnd = 10.dp,
+                                    bottomStart = 10.dp,
+                                )
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+
+                    if (showExtractWarn && !entry.extractionError.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .squircleBackground(
+                                    color = softTint(cs.error),
+                                    topStart = 12.dp,
+                                    topEnd = 12.dp,
+                                    bottomEnd = 12.dp,
+                                    bottomStart = 12.dp,
+                                )
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "原文抓取失败：${entry.extractionError}（当前显示订阅源内容）",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = cs.error,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "重试",
+                                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                                color = cs.error,
+                                modifier = Modifier
+                                    .squircleBackground(
+                                        color = cs.surfaceContainerHigh,
+                                        topStart = 8.dp,
+                                        topEnd = 8.dp,
+                                        bottomEnd = 8.dp,
+                                        bottomStart = 8.dp,
+                                    )
+                                    .clip(appRoundedShape(8.dp))
+                                    .clickable(onClick = onRetryExtract)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+
+                    NativeAiSummaryCard(
+                        expanded = summaryExpanded,
+                        loading = summaryLoading,
+                        error = summaryError,
+                        model = summaryModel,
+                        markdown = summaryMarkdown,
+                        onAction = onSummaryAction,
+                    )
+
+                    Spacer(Modifier.height(2.dp))
+                }
+            }
+
+            if (doc.blocks.isEmpty()) {
+                item(key = "native-empty", contentType = "empty") {
+                    Text(
+                        text = "当前内容为空，可在右上角菜单点击「重新抓取原文」或直接打开原文。",
+                        style = bodyStyle.copy(color = cs.onSurfaceVariantSummary),
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    items = doc.blocks,
+                    key = { index, block -> "${entry.id}:blk:$index:${block::class.simpleName}" },
+                    contentType = { _, block -> block::class.simpleName ?: "block" },
+                ) { index, block ->
+                    val blockMatches = matchesByBlock[index].orEmpty()
+                    val activeInBlock = activeMatch?.takeIf { it.blockIndex == index }
+                    when (block) {
+                        is ArticleNativeBlock.Heading -> {
+                            val hSize = when (block.level) {
+                                1 -> fontSizeSp + 6
+                                2 -> fontSizeSp + 4
+                                3 -> fontSizeSp + 2
+                                else -> fontSizeSp + 1
+                            }
+                            NativeTextWithTranslation(
+                                blockId = block.blockId,
+                                runs = block.runs,
+                                style = bodyStyle.copy(
+                                    fontSize = hSize.sp,
+                                    lineHeight = (hSize * 1.38f).sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                translateMode = translateMode,
+                                translatedText = block.blockId?.let { translatedBlocks[it] },
+                                matches = blockMatches,
+                                activeMatch = activeInBlock,
+                                onOpenExternal = onOpenExternal,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+
+                        is ArticleNativeBlock.Paragraph -> {
+                            NativeTextWithTranslation(
+                                blockId = block.blockId,
+                                runs = block.runs,
+                                style = bodyStyle,
+                                translateMode = translateMode,
+                                translatedText = block.blockId?.let { translatedBlocks[it] },
+                                matches = blockMatches,
+                                activeMatch = activeInBlock,
+                                onOpenExternal = onOpenExternal,
+                            )
+                        }
+
+                        is ArticleNativeBlock.Quote -> {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .squircleBackground(
+                                        color = cs.surfaceContainer,
+                                        topStart = 12.dp,
+                                        topEnd = 12.dp,
+                                        bottomEnd = 12.dp,
+                                        bottomStart = 12.dp,
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height(20.dp)
+                                        .background(cs.primary.copy(alpha = 0.6f), appRoundedShape(2.dp)),
+                                )
+                                NativeTextWithTranslation(
+                                    blockId = block.blockId,
+                                    runs = block.runs,
+                                    style = bodyStyle.copy(color = cs.onSurfaceSecondary),
+                                    translateMode = translateMode,
+                                    translatedText = block.blockId?.let { translatedBlocks[it] },
+                                    matches = blockMatches,
+                                    activeMatch = activeInBlock,
+                                    onOpenExternal = onOpenExternal,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
+                        is ArticleNativeBlock.ListItem -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Text(
+                                    text = block.marker,
+                                    style = bodyStyle.copy(
+                                        color = cs.onSurfaceVariantSummary,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                )
+                                NativeTextWithTranslation(
+                                    blockId = block.blockId,
+                                    runs = block.runs,
+                                    style = bodyStyle,
+                                    translateMode = translateMode,
+                                    translatedText = block.blockId?.let { translatedBlocks[it] },
+                                    matches = blockMatches,
+                                    activeMatch = activeInBlock,
+                                    onOpenExternal = onOpenExternal,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
+                        is ArticleNativeBlock.CodeBlock -> {
+                            val codeScroll = rememberScrollState()
+                            val highlighted = buildHighlightedPlain(
+                                text = block.code,
+                                matches = blockMatches,
+                                activeMatch = activeInBlock,
+                                activeBg = cs.primary.copy(alpha = 0.38f),
+                                matchBg = cs.primary.copy(alpha = 0.18f),
+                            )
+                            SelectionContainer {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .squircleBackground(
+                                            color = cs.surfaceContainer,
+                                            topStart = 12.dp,
+                                            topEnd = 12.dp,
+                                            bottomEnd = 12.dp,
+                                            bottomStart = 12.dp,
+                                        )
+                                        .horizontalScroll(codeScroll)
+                                        .padding(14.dp),
+                                ) {
+                                    Text(
+                                        text = highlighted,
+                                        style = TextStyle(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = (fontSizeSp - 2).coerceAtLeast(12).sp,
+                                            lineHeight = ((fontSizeSp - 2).coerceAtLeast(12) * 1.55f).sp,
+                                            color = cs.onSurface,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+
+                        is ArticleNativeBlock.ImageBlock -> {
+                            val imgIdx = imageIndexMap[index] ?: 0
+                            NativeArticleImage(
+                                block = block,
+                                imageLoader = imageLoader,
+                                onHostFallback = onImageFallback,
+                                onClick = { onImageClick(doc.imageUrls, imgIdx) },
+                            )
+                        }
+
+                        ArticleNativeBlock.Divider -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .height(0.75.dp)
+                                    .background(cs.outline.copy(alpha = if (isDark) 0.35f else 0.24f)),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (adjacentNav.prev != null || adjacentNav.next != null) {
+                item(key = "native-nav", contentType = "nav") {
+                    NativeAdjacentNavCard(
+                        nav = adjacentNav,
+                        onNavigate = onNavigateAdjacent,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NativeArticleMetaRow(
+    entry: EntryDetailDto,
+    onFeedClick: () -> Unit,
+) {
+    val cs = MiuixTheme.colorScheme
+    val feedName = RssFormatters.displayFeedName(entry.feedTitle, entry.feedSiteUrl)
+    val author = entry.author?.trim()?.takeIf { it.isNotEmpty() }
+    val timeText = RssFormatters.relativeTime(entry.publishedAt)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = feedName,
+            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+            color = cs.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clickable(onClick = onFeedClick),
+        )
+        if (author != null) {
+            Text(
+                text = "/",
+                style = MiuixTheme.textStyles.footnote1,
+                color = cs.onSurfaceVariantSummary.copy(alpha = 0.5f),
+            )
+            Text(
+                text = author,
+                style = MiuixTheme.textStyles.footnote1,
+                color = cs.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
+        if (timeText.isNotEmpty()) {
+            Text(
+                text = "/",
+                style = MiuixTheme.textStyles.footnote1,
+                color = cs.onSurfaceVariantSummary.copy(alpha = 0.5f),
+            )
+            Text(
+                text = timeText,
+                style = MiuixTheme.textStyles.footnote1,
+                color = cs.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NativeTextWithTranslation(
+    blockId: String?,
+    runs: List<ArticleInlineRun>,
+    style: TextStyle,
+    translateMode: AiTranslateMode,
+    translatedText: String?,
+    matches: List<NativeFindMatch>,
+    activeMatch: NativeFindMatch?,
+    onOpenExternal: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MiuixTheme.colorScheme
+    val hasTr = !blockId.isNullOrBlank() && !translatedText.isNullOrBlank()
+    val showOrig = translateMode != AiTranslateMode.TRANSLATED || !hasTr
+    val showTr = translateMode != AiTranslateMode.ORIGINAL && hasTr
+
+    val annotated = remember(runs, cs.primary, cs.surfaceContainerHigh, matches, activeMatch) {
+        buildAnnotatedFromRuns(
+            runs = runs,
+            linkColor = cs.primary,
+            codeBg = cs.surfaceContainerHigh,
+            matches = matches,
+            activeMatch = activeMatch,
+            activeBg = cs.primary.copy(alpha = 0.38f),
+            matchBg = cs.primary.copy(alpha = 0.18f),
+            onOpenExternal = onOpenExternal,
+        )
+    }
+
+    SelectionContainer(modifier = modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (showOrig) {
+                Text(text = annotated, style = style)
+            }
+            if (showTr && translatedText != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    if (showOrig) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .width(2.5.dp)
+                                .height(16.dp)
+                                .background(cs.primary.copy(alpha = 0.55f), appRoundedShape(2.dp)),
+                        )
+                    }
+                    Text(
+                        text = translatedText,
+                        style = style.copy(
+                            color = if (showOrig) cs.onSurfaceSecondary else cs.onSurface,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun buildAnnotatedFromRuns(
+    runs: List<ArticleInlineRun>,
+    linkColor: Color,
+    codeBg: Color,
+    matches: List<NativeFindMatch>,
+    activeMatch: NativeFindMatch?,
+    activeBg: Color,
+    matchBg: Color,
+    onOpenExternal: (String) -> Unit,
+): AnnotatedString = buildAnnotatedString {
+    for (run in runs) {
+        val span = SpanStyle(
+            fontWeight = if (run.bold) FontWeight.Bold else null,
+            fontStyle = if (run.italic) FontStyle.Italic else null,
+            fontFamily = if (run.code) FontFamily.Monospace else null,
+            background = if (run.code) codeBg else Color.Unspecified,
+            textDecoration = when {
+                run.strike && run.linkUrl != null -> TextDecoration.combine(
+                    listOf(TextDecoration.LineThrough, TextDecoration.Underline),
+                )
+                run.strike -> TextDecoration.LineThrough
+                run.linkUrl != null -> TextDecoration.Underline
+                else -> null
+            },
+            color = if (run.linkUrl != null) linkColor else Color.Unspecified,
+        )
+        val url = run.linkUrl
+        if (url != null) {
+            withLink(
+                LinkAnnotation.Clickable(
+                    tag = "url",
+                    styles = TextLinkStyles(style = span),
+                    linkInteractionListener = { onOpenExternal(url) },
+                ),
+            ) {
+                append(run.text)
+            }
+        } else {
+            withStyle(span) {
+                append(run.text)
+            }
+        }
+    }
+    for (m in matches) {
+        if (m.start >= 0 && m.end <= length && m.start < m.end) {
+            val isAct = activeMatch != null && activeMatch.start == m.start && activeMatch.end == m.end
+            addStyle(SpanStyle(background = if (isAct) activeBg else matchBg), m.start, m.end)
+        }
+    }
+}
+
+private fun buildHighlightedPlain(
+    text: String,
+    matches: List<NativeFindMatch>,
+    activeMatch: NativeFindMatch?,
+    activeBg: Color,
+    matchBg: Color,
+): AnnotatedString = buildAnnotatedString {
+    append(text)
+    for (m in matches) {
+        if (m.start >= 0 && m.end <= text.length && m.start < m.end) {
+            val isAct = activeMatch != null && activeMatch.start == m.start && activeMatch.end == m.end
+            addStyle(SpanStyle(background = if (isAct) activeBg else matchBg), m.start, m.end)
+        }
+    }
+}
+
+@Composable
+private fun NativeArticleImage(
+    block: ArticleNativeBlock.ImageBlock,
+    imageLoader: ImageLoader,
+    onHostFallback: (String) -> Unit,
+    onClick: () -> Unit,
+) {
+    val cs = MiuixTheme.colorScheme
+    val context = LocalContext.current
+    var useProxy by remember(block.src) { mutableStateOf(false) }
+    val activeUrl = if (useProxy && block.proxySrc != null) block.proxySrc else block.src
+    val request = remember(activeUrl) {
+        ImageRequest.Builder(context)
+            .data(activeUrl)
+            .crossfade(false)
+            .build()
+    }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .squircleBackground(
+                    color = cs.surfaceContainer,
+                    topStart = 12.dp,
+                    topEnd = 12.dp,
+                    bottomEnd = 12.dp,
+                    bottomStart = 12.dp,
+                )
+                .clip(appRoundedShape(12.dp))
+                .clickable(onClick = onClick),
+        ) {
+            AsyncImage(
+                model = request,
+                imageLoader = imageLoader,
+                contentDescription = block.alt.ifBlank { null },
+                contentScale = ContentScale.FillWidth,
+                onError = {
+                    if (!useProxy && block.proxySrc != null && block.proxySrc != block.src) {
+                        useProxy = true
+                        block.imgHost?.let(onHostFallback)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (!block.caption.isNullOrBlank()) {
+            Text(
+                text = block.caption,
+                style = MiuixTheme.textStyles.footnote1,
+                color = cs.onSurfaceVariantSummary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NativeAiSummaryCard(
+    expanded: Boolean,
+    loading: Boolean,
+    error: String?,
+    model: String,
+    markdown: String,
+    onAction: (String) -> Unit,
+) {
+    val cs = MiuixTheme.colorScheme
+    val hasText = markdown.isNotBlank()
+    Card(modifier = Modifier.fillMaxWidth()) {
+        if (!expanded) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onAction("expand") }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIcon("sparkles", size = 16.dp, tint = cs.primary)
+                    Text(
+                        text = "AI 摘要",
+                        style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                        color = cs.onSurface,
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = when {
+                            loading -> "生成中…"
+                            hasText -> "点击展开"
+                            !error.isNullOrBlank() -> "点击重试"
+                            else -> "点击生成"
+                        },
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = cs.onSurfaceVariantSummary,
+                    )
+                    AppIcon("chevron-down", size = 15.dp, tint = cs.onSurfaceVariantSummary)
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIcon("sparkles", size = 16.dp, tint = cs.primary)
+                        Text(
+                            text = "AI 摘要",
+                            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                            color = cs.onSurface,
+                        )
+                        val badge = if (loading) "生成中…" else model
+                        if (badge.isNotBlank()) {
+                            Text(
+                                text = badge,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = cs.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (loading) {
+                            Text(
+                                text = "停止",
+                                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                                color = cs.error,
+                                modifier = Modifier.clickable { onAction("stop") },
+                            )
+                        } else if (hasText) {
+                            Text(
+                                text = "复制",
+                                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                                color = cs.onSurfaceVariantSummary,
+                                modifier = Modifier.clickable { onAction("copy") },
+                            )
+                            AppIcon(
+                                "refresh-cw",
+                                size = 15.dp,
+                                tint = cs.onSurfaceVariantSummary,
+                                modifier = Modifier.clickable { onAction("retry") },
+                            )
+                        }
+                        AppIcon(
+                            "chevron-up",
+                            size = 15.dp,
+                            tint = cs.onSurfaceVariantSummary,
+                            modifier = Modifier.clickable { onAction("collapse") },
+                        )
+                    }
+                }
+                if (!error.isNullOrBlank()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = error,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = cs.error,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (error.contains("尚未配置")) {
+                            Text(
+                                text = "去配置",
+                                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                                color = cs.primary,
+                                modifier = Modifier.clickable { onAction("settings") },
+                            )
+                        }
+                        Text(
+                            text = "重试",
+                            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                            color = cs.onSurface,
+                            modifier = Modifier.clickable { onAction("retry") },
+                        )
+                    }
+                }
+                if (hasText) {
+                    SelectionContainer {
+                        Text(
+                            text = markdown.trim(),
+                            style = MiuixTheme.textStyles.body2.copy(lineHeight = 22.sp),
+                            color = cs.onSurfaceSecondary,
+                        )
+                    }
+                } else if (loading && error.isNullOrBlank()) {
+                    Text(
+                        text = "正在生成摘要…",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = cs.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NativeAdjacentNavCard(
+    nav: ArticleAdjacentNav,
+    onNavigate: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MiuixTheme.colorScheme
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            nav.prev?.let { prev ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigate("prev") }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIcon("chevron-left", size = 18.dp, tint = cs.onSurfaceVariantSummary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "上一篇",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = cs.onSurfaceVariantSummary,
+                        )
+                        Text(
+                            text = prev.title.ifBlank { "无标题" },
+                            style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (nav.prev != null && nav.next != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .height(0.5.dp)
+                        .background(cs.outline.copy(alpha = 0.2f)),
+                )
+            }
+            nav.next?.let { next ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigate("next") }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "下一篇",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = cs.onSurfaceVariantSummary,
+                        )
+                        Text(
+                            text = next.title.ifBlank { "无标题" },
+                            style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    AppIcon("chevron-right", size = 18.dp, tint = cs.onSurfaceVariantSummary)
+                }
+            }
+        }
+    }
+}

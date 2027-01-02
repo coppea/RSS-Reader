@@ -1,0 +1,55 @@
+# Baseline Profile rules for rss-reader (ART HRF format)
+# Covers cold startup, home tab navigation, timeline scroll, and article reader hot paths.
+
+# App startup & shell
+Lcn/coppea/rssreader/RssApplication;
+HSPLcn/coppea/rssreader/RssApplication;->**(**)**
+Lcn/coppea/rssreader/MainActivity;
+HSPLcn/coppea/rssreader/MainActivity;->**(**)**
+Lcn/coppea/rssreader/AppContainer;
+HSPLcn/coppea/rssreader/AppContainer;->**(**)**
+Lcn/coppea/rssreader/RssReaderAppKt;
+HSPLcn/coppea/rssreader/RssReaderAppKt;->**(**)**
+Lcn/coppea/rssreader/HomeTabHostKt;
+HSPLcn/coppea/rssreader/HomeTabHostKt;->**(**)**
+
+# Core RSS data & sync pipeline
+Lcn/coppea/rssreader/feature/rss/RssStore;
+HSPLcn/coppea/rssreader/feature/rss/RssStore;->**(**)**
+Lcn/coppea/rssreader/feature/rss/SqliteLocalRssStorage;
+HSPLcn/coppea/rssreader/feature/rss/SqliteLocalRssStorage;->**(**)**
+Lcn/coppea/rssreader/feature/rss/LocalSearchTokenizer;
+HSPLcn/coppea/rssreader/feature/rss/LocalSearchTokenizer;->**(**)**
+Lcn/coppea/rssreader/feature/rss/RssClient;
+HSPLcn/coppea/rssreader/feature/rss/RssClient;->**(**)**
+Lcn/coppea/rssreader/feature/rss/RssModelsKt;
+HSPLcn/coppea/rssreader/feature/rss/RssFormatters;
+HSPLcn/coppea/rssreader/feature/rss/EntrySummaryDto;
+Lcn/coppea/rssreader/feature/rss/EntryDetailDto;
+Lcn/coppea/rssreader/feature/rss/FeedDto;
+
+# Timeline & reader UI hot paths
+Lcn/coppea/rssreader/feature/rss/TimelineScreenKt;
+HSPLcn/coppea/rssreader/feature/rss/TimelineScreenKt;->**(**)**
+Lcn/coppea/rssreader/feature/rss/TimelineEntryRowsKt;
+HSPLcn/coppea/rssreader/feature/rss/TimelineEntryRowsKt;->**(**)**
+Lcn/coppea/rssreader/feature/rss/TimelineSharedKt;
+HSPLcn/coppea/rssreader/feature/rss/TimelineSharedKt;->**(**)**
+Lcn/coppea/rssreader/feature/rss/ArticleScreenKt;
+HSPLcn/coppea/rssreader/feature/rss/ArticleScreenKt;->**(**)**
+Lcn/coppea/rssreader/feature/rss/ArticleNativeParser;
+HSPLcn/coppea/rssreader/feature/rss/ArticleNativeParser;->**(**)**
+Lcn/coppea/rssreader/feature/rss/ArticleNativeReaderKt;
+HSPLcn/coppea/rssreader/feature/rss/ArticleNativeReaderKt;->**(**)**
+Lcn/coppea/rssreader/feature/rss/ArticleHtmlBuilder;
+Lcn/coppea/rssreader/feature/rss/ArticleWebViewPool;
+Lcn/coppea/rssreader/feature/rss/ArticleImageInterceptor;
+
+# Compose, miuix & networking framework hot classes
+HSPLandroidx/compose/runtime/**;->**(**)**
+HSPLandroidx/compose/ui/**;->**(**)**
+HSPLandroidx/compose/foundation/lazy/**;->**(**)**
+HSPLtop/yukonga/miuix/kmp/**;->**(**)**
+HSPLkotlinx/serialization/json/**;->**(**)**
+HSPLokhttp3/**;->**(**)**
+HSPLcoil/**;->**(**)**

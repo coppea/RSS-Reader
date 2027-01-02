@@ -163,14 +163,14 @@ class ArticleWebViewPool(
         lastDark = isDark
         if (warmUpScheduled) return
         warmUpScheduled = true
-        mainHandler.post {
+        mainHandler.postDelayed({
             Looper.myQueue().addIdleHandler {
                 if (idle == null) {
                     runCatching { idle = createAndLoadShell(appContext, lastDark) }
                 }
                 false
             }
-        }
+        }, 650L)
     }
 
     fun warmStandby(isDark: Boolean) {

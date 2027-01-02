@@ -302,6 +302,8 @@ internal fun prerenderArticleOnTouchDown(
         scope.launch(Dispatchers.Default) {
             val sourceMode = resolveArticleBodySource(detail)
             val bodyHtml = resolveArticleBody(detail)
+            // Native Compose articles render Frame 0 straight from memory cache with zero WebView overhead.
+            if (ArticleNativeParser.canRenderNatively(bodyHtml)) return@launch
             val baseUrl = detail.url.ifBlank { serverBase.ifBlank { "https://localhost/" } }
             val renderKey = "$sourceMode:${detail.id}:${bodyHtml.hashCode()}:${serverBase.hashCode()}"
             val showExtractWarn = sourceMode == "feed" &&
@@ -415,10 +417,9 @@ internal fun LazyListScope.timelineEntriesSection(
             Box(
                 modifier = Modifier.onLongPressOverlay(
                     key = entry.id,
+                    onLongPress = { onLongPress(entry) },
                     onTouchDown = onTouchDownEntry?.let { cb -> { cb(entry) } },
-                ) {
-                    onLongPress(entry)
-                },
+                ),
             ) {
                 if (isCollapsed) {
                     CollapsedEntryRow(

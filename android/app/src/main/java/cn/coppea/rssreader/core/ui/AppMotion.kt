@@ -10,20 +10,20 @@ import kotlin.math.PI
  * 参数值与 mochi 同名档位一致，保证动效节奏不因迁移改变。
  */
 object AppMotion {
-    /** 浮层出现：response 0.42s，阻尼比 0.86（约 1% 过冲）。对应旧 `MochiMotionTokens.Present`。 */
-    val Present: SpringSpec<Float> = token(0.42f, 0.86f)
+    /** 浮层出现：response 0.28s，阻尼比 0.88，轻快落位。 */
+    val Present: SpringSpec<Float> = token(0.28f, 0.88f)
 
-    /** 小浮层弹出：response 0.36s，阻尼比 0.78。对应旧 `MochiMotionTokens.Pop`。 */
-    val Pop: SpringSpec<Float> = token(0.36f, 0.78f)
+    /** 小浮层弹出：response 0.24s，阻尼比 0.82。 */
+    val Pop: SpringSpec<Float> = token(0.24f, 0.82f)
 
-    /** 控件位移：response 0.34s，阻尼比 0.86，阈值 0.5px。对应旧 `MochiMotionTokens.Control`。 */
-    val Control: SpringSpec<Float> = token(0.34f, 0.86f, visibilityThreshold = 0.5f)
+    /** 控件位移：response 0.24s，阻尼比 0.88，阈值 0.5px。 */
+    val Control: SpringSpec<Float> = token(0.24f, 0.88f, visibilityThreshold = 0.5f)
 
-    /** 收起与落定：response 0.28s，临界阻尼，阈值 0.5px。对应旧 `MochiMotionTokens.Settle`。 */
-    val Settle: SpringSpec<Float> = token(0.28f, 1f, visibilityThreshold = 0.5f)
+    /** 收起与落定：response 0.22s，临界阻尼，阈值 0.5px。 */
+    val Settle: SpringSpec<Float> = token(0.22f, 1f, visibilityThreshold = 0.5f)
 
-    /** 武装脉冲：response 0.25s，阻尼 0.8（滑行动作行过阈值时用）。 */
-    val Pulse: SpringSpec<Float> = token(0.25f, 0.8f)
+    /** 武装脉冲：response 0.20s，阻尼 0.82（滑行动作行过阈值时用）。 */
+    val Pulse: SpringSpec<Float> = token(0.20f, 0.82f)
 
     /** 按响应时间与阻尼比生成弹簧（`visibilityThreshold` 按需覆盖）。 */
     fun spring(response: Float, damping: Float, visibilityThreshold: Float = 0.0005f): SpringSpec<Float> =
