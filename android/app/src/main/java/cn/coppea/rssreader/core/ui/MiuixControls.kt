@@ -1,8 +1,16 @@
 package cn.coppea.rssreader.core.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.OutputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,32 +20,57 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.TextFieldPreference
+import top.yukonga.miuix.kmp.preference.TextFieldPreferenceDefaults
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * B2（开关与输入）迁到 miuix 的三个薄封装。
  *
  * 这三处不是「加一层抽象」的爱好，而是各有必须收口的转换：
  * - 文本行：miuix 用 `TextFieldState`（新状态式输入），这里把外部的 `value/onValueChange` 与它双向同步；
- *   密码行：0.9.5-rc08 既没有 `SecureTextFieldPreference` 也没有 `SecureTextField`（main 才加），
- *   退回基础 `TextField` + 只影响显示的掩码 `OutputTransformation`（真值仍在 state 里，长度不变、光标映射不偏）；
+ *   密码行：0.9.5-rc08 还没有 `SecureTextFieldPreference`，这里自建与 `TextFieldPreference`
+ *   对齐的 `SecureTextFieldPreferenceRow`（`BasicSecureTextField` + 内存态 `TextFieldState` +
+ *   placeholder + 显隐切换按钮），避免退回灰底胶囊输入框；
  * - 选择行：用 `WindowDropdownPreference`（窗口级渲染，不依赖 miuix `Scaffold` 的 popup host）。
  *   `Overlay*Preference` 需要 `Scaffold` 祖先提供 `MiuixPopupHost`，B5 壳层迁移前各页还是 Mochi 脚手架，
  *   用 Overlay 变体弹出内容不会渲染；
  * - 搜索框：`InputField` 的展开态需要外部持有，这里收成「常驻可见」的搜索框。
  */
 
-/** 显示层掩码：每字符一个圆点，长度不变，不改写 state 里的真实文本。 */
-private val MaskOutputTransformation = OutputTransformation {
-    if (length > 0) replace(0, length, "•".repeat(length))
-}
+/**
+ * 密码字段键盘选项：当调用方未指定或使用普通文本类型时，强制切到 `KeyboardType.Password` 并关闭自动纠错，
+ * 避免中文输入法先拼候选导致 Token / AI Key 无法直接上屏。
+ */
+internal fun resolveSecureKeyboardOptions(keyboardOptions: KeyboardOptions): KeyboardOptions =
+    if (
+        keyboardOptions.keyboardType == KeyboardType.Text ||
+            keyboardOptions.keyboardType == KeyboardType.Unspecified
+    ) {
+        KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
+    } else {
+        keyboardOptions
+    }
 
-/** 文本输入行：`value` 为真源，输入框内改动实时回写 `onValueChange`；`secure = true` 时显示掩码。 */
+/** 文本输入行：`value` 为真源，输入框内改动实时回写 `onValueChange`；`secure = true` 时渲染密码设置行。 */
 @Composable
 fun MiuixTextFieldRow(
     title: String,
@@ -49,7 +82,12 @@ fun MiuixTextFieldRow(
     secure: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
-    val state = rememberTextFieldState(initialText = value)
+    // 密码值只保存在内存中，避免 rememberTextFieldState 写入 savedInstanceState。
+    val state = if (secure) {
+        remember { TextFieldState(initialText = value) }
+    } else {
+        rememberTextFieldState(initialText = value)
+    }
     val currentValue by rememberUpdatedState(value)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
 
@@ -67,28 +105,13 @@ fun MiuixTextFieldRow(
     }
 
     if (secure) {
-        // 基础 TextField 是胶囊输入框而非设置行：标题浮在胶囊内，提示文案不入界面（rc08 无密码行组件）。
-        // keyboardType=Password 让输入法按密码字段处理（无联想、无候选、直接上屏）：
-        // 只靠 OutputTransformation 打码时 IME 仍把该框当普通文本框，中文输入法会把字母先拼成候选，
-        // 真机表现为「打了字不上屏 / 调不动输入法」（Token、AI Key 都走这条）。调用方显式指定其它类型时保留。
-        // 注意默认 KeyboardOptions 的 keyboardType 是 Unspecified（不是 Text），两种都要换成 Password，
-        // 否则传下去仍是 Unspecified → 最终按 Text 处理（V2.64 只判断 Text 没生效，真机 inputType=0x208001）。
-        val secureKeyboardOptions = if (
-            keyboardOptions.keyboardType == KeyboardType.Text ||
-                keyboardOptions.keyboardType == KeyboardType.Unspecified
-        ) {
-            KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
-        } else {
-            keyboardOptions
-        }
-        TextField(
+        SecureTextFieldPreferenceRow(
             state = state,
+            title = title,
             modifier = modifier,
-            label = title,
+            placeholder = placeholder,
             enabled = enabled,
-            keyboardOptions = secureKeyboardOptions,
-            lineLimits = TextFieldLineLimits.SingleLine,
-            outputTransformation = MaskOutputTransformation,
+            keyboardOptions = resolveSecureKeyboardOptions(keyboardOptions),
         )
     } else {
         TextFieldPreference(
@@ -99,6 +122,149 @@ fun MiuixTextFieldRow(
             enabled = enabled,
             keyboardOptions = keyboardOptions,
         )
+    }
+}
+
+/** 对齐 miuix `TextFieldPreference` 观感与布局的密码设置行（支持 placeholder 与显隐切换）。 */
+@Composable
+private fun SecureTextFieldPreferenceRow(
+    state: TextFieldState,
+    title: String,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    enabled: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    val titleColor = BasicComponentDefaults.titleColor()
+    val colors = TextFieldPreferenceDefaults.textFieldPreferenceColors()
+    val insideMargin = BasicComponentDefaults.InsideMargin
+    val textColor = if (enabled) colors.textColor else colors.disabledTextColor
+    val placeholderColor = if (enabled) colors.placeholderColor else colors.disabledPlaceholderColor
+    val resolvedTitleColor = if (enabled) titleColor.color else titleColor.disabledColor
+
+    val layoutDirection = LocalLayoutDirection.current
+    val textAlign = if (layoutDirection == LayoutDirection.Ltr) TextAlign.Right else TextAlign.Left
+    val textStyle = MiuixTheme.textStyles.headline1.copy(
+        color = textColor,
+        fontWeight = FontWeight.Medium,
+        textAlign = textAlign,
+    )
+    val rowMargin = remember(insideMargin, layoutDirection) {
+        PaddingValues(
+            start = insideMargin.calculateStartPadding(layoutDirection),
+            top = insideMargin.calculateTopPadding(),
+            end = 4.dp,
+            bottom = insideMargin.calculateBottomPadding(),
+        )
+    }
+    var revealed by remember { mutableStateOf(false) }
+
+    BasicSecureTextField(
+        state = state,
+        modifier = modifier.fillMaxWidth(),
+        enabled = enabled,
+        textStyle = textStyle,
+        keyboardOptions = keyboardOptions,
+        cursorBrush = remember(colors.cursorColor) { SolidColor(colors.cursorColor) },
+        textObfuscationMode = if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+        decorator = { innerTextField ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SecureTextFieldPreferenceLayout(
+                    insideMargin = rowMargin,
+                    modifier = Modifier.weight(1f),
+                    title = {
+                        Text(
+                            text = title,
+                            fontSize = MiuixTheme.textStyles.headline1.fontSize,
+                            fontWeight = FontWeight.Medium,
+                            color = resolvedTitleColor,
+                        )
+                    },
+                    textField = {
+                        if (placeholder.isNotEmpty() && state.text.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = textStyle,
+                                color = placeholderColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        innerTextField()
+                    },
+                )
+                IconButton(
+                    onClick = { revealed = !revealed },
+                    enabled = enabled,
+                    modifier = Modifier.padding(end = 5.dp),
+                    minWidth = 40.dp,
+                    minHeight = 40.dp,
+                ) {
+                    AppIcon(
+                        name = if (revealed) "eye-off" else "eye",
+                        size = 18.dp,
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        contentDescription = if (revealed) "隐藏内容" else "显示内容",
+                    )
+                }
+            }
+        },
+    )
+}
+
+/** 标题最多占行宽一半，其余宽度留给右对齐的输入框（与 miuix `TextFieldPreferenceLayout` 一致）。 */
+@Composable
+private fun SecureTextFieldPreferenceLayout(
+    insideMargin: PaddingValues,
+    title: @Composable () -> Unit,
+    textField: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Layout(
+        content = {
+            Box { title() }
+            Box(contentAlignment = Alignment.CenterEnd, propagateMinConstraints = true) { textField() }
+        },
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .padding(insideMargin),
+    ) { (titleMeasurable, textFieldMeasurable), constraints ->
+        val spacing = 13.dp.roundToPx()
+        val horizontalMargin = insideMargin.calculateLeftPadding(layoutDirection).roundToPx() +
+            insideMargin.calculateRightPadding(layoutDirection).roundToPx()
+        val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+
+        val titlePlaceable: Placeable
+        val textFieldPlaceable: Placeable
+        if (constraints.hasBoundedWidth) {
+            val titleMaxWidth = ((constraints.maxWidth + horizontalMargin) / 2).coerceAtMost(constraints.maxWidth)
+            titlePlaceable = titleMeasurable.measure(looseConstraints.copy(maxWidth = titleMaxWidth))
+            val textFieldWidth = (constraints.maxWidth - titlePlaceable.width - spacing).coerceAtLeast(0)
+            textFieldPlaceable = textFieldMeasurable.measure(
+                looseConstraints.copy(minWidth = textFieldWidth, maxWidth = textFieldWidth),
+            )
+        } else {
+            titlePlaceable = titleMeasurable.measure(looseConstraints)
+            textFieldPlaceable = textFieldMeasurable.measure(looseConstraints)
+        }
+
+        val width = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            maxOf(
+                titlePlaceable.width + spacing + textFieldPlaceable.width,
+                titlePlaceable.width * 2 - horizontalMargin,
+                constraints.minWidth,
+            )
+        }
+        val height = constraints.constrainHeight(maxOf(titlePlaceable.height, textFieldPlaceable.height))
+        layout(width, height) {
+            titlePlaceable.placeRelative(0, (height - titlePlaceable.height) / 2)
+            textFieldPlaceable.placeRelative(
+                width - textFieldPlaceable.width,
+                (height - textFieldPlaceable.height) / 2,
+            )
+        }
     }
 }
 
