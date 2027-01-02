@@ -9,6 +9,7 @@ import java.text.Collator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 @Serializable
 data class FeedDto(
@@ -450,12 +451,27 @@ data class ReaderPrefs(
     val showThumbnails: Boolean = true,
     val defaultFilter: EntryFilter = EntryFilter.UNREAD,
     val volumeKeySwitch: Boolean = false,
+    val articleFontSizeSp: Int = DEFAULT_ARTICLE_FONT_SIZE_SP,
+    val articleLineHeight: Float = DEFAULT_ARTICLE_LINE_HEIGHT,
     val bgSyncIntervalHours: Int = 2,
     val offlineWifiOnly: Boolean = true,
     val offlineMaxArticles: Int = 200,
     val updateProxyCustomUrl: String = "",
 ) {
     companion object {
+        const val DEFAULT_ARTICLE_FONT_SIZE_SP = 16
+        const val MIN_ARTICLE_FONT_SIZE_SP = 14
+        const val MAX_ARTICLE_FONT_SIZE_SP = 22
+        val FONT_SIZE_OPTIONS = (MIN_ARTICLE_FONT_SIZE_SP..MAX_ARTICLE_FONT_SIZE_SP).toList()
+        val FONT_SIZE_LABELS = FONT_SIZE_OPTIONS.map { "${it}sp" }
+
+        const val DEFAULT_ARTICLE_LINE_HEIGHT = 1.75f
+        val LINE_HEIGHT_OPTIONS = listOf(1.55f, 1.75f, 1.95f)
+        val LINE_HEIGHT_LABELS = listOf("紧凑", "舒适", "宽松")
+
+        fun lineHeightIndex(value: Float): Int =
+            LINE_HEIGHT_OPTIONS.indices.minByOrNull { idx -> abs(LINE_HEIGHT_OPTIONS[idx] - value) } ?: 1
+
         val BG_SYNC_INTERVALS = listOf(0, 1, 2, 6)
         val BG_SYNC_LABELS = listOf("关闭", "每 1 小时", "每 2 小时", "每 6 小时")
         val OFFLINE_MAX_OPTIONS = listOf(100, 200, 500)

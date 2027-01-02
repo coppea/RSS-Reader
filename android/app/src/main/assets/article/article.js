@@ -1,8 +1,7 @@
 (function() {
   var bridge = window.RssBridge;
 
-  // Detect & convert iframes, <video> tags, and video links into auto-loading inline players
-  // (paused embeds show the platform cover; mounted lazily when near the viewport)
+  // Detect & convert iframes, <video> tags, and video links into lazily mounted inline players
   var TRUSTED_EMBED_HOSTS = {
     'player.bilibili.com': 1,
     'www.youtube.com': 1,
@@ -288,7 +287,6 @@
   var PURE_SYMBOL = /^[\d\s.,:%$€¥£+\-*/=<>()[\]{}|\\/_~!?@#&^'"`·—–…]+$/;
   var PURE_URL = /^https?:\/\/\S+$/i;
 
-  // Per-article DOM enhancement: run once on initial load and again after each in-place swap
   function enhanceContent() {
     var iframes = Array.prototype.slice.call(document.querySelectorAll('#content iframe'));
     iframes.forEach(function(frame) {
@@ -378,7 +376,6 @@
       });
     });
 
-    // Annotate translatable leaf blocks for the in-app translation bridge
     var candidates = document.querySelectorAll('#content p, #content h1, #content h2, #content h3, #content h4, #content h5, #content h6, #content li, #content blockquote, #content figcaption, #content td, #content th');
     blocks = [];
     var bIdx = 0;
@@ -471,8 +468,9 @@
     }
   };
 
-  // Emit bridge.onScroll ONLY when atBottom actually flips (avoids 60-120Hz JNI chatter; native scroll handles chrome hiding)
+  // Throttled scroll progress & atBottom reporting to minimize JNI chatter
   var lastAtBottom = null;
+  var lastProgress = -1;
   var ticking = false;
   function report() {
     ticking = false;
@@ -482,11 +480,13 @@
     var scrollH = Math.max(docEl ? (docEl.scrollHeight || 0) : 0, bodyEl ? (bodyEl.scrollHeight || 0) : 0);
     var vh = window.innerHeight || (docEl ? docEl.clientHeight : 0) || 1;
     var maxScroll = Math.max(0, scrollH - vh);
+    var progress = maxScroll > 0 ? Math.min(1, Math.max(0, y / maxScroll)) : 1;
     var atBottom = maxScroll <= 24 || (y + vh) >= (scrollH - 64);
-    if (atBottom !== lastAtBottom) {
+    if (atBottom !== lastAtBottom || Math.abs(progress - lastProgress) >= 0.015) {
       lastAtBottom = atBottom;
-      if (bridge) {
-        try { bridge.onScroll(0, false, atBottom); } catch (e) {}
+      lastProgress = progress;
+      if (bridge && typeof bridge.onScroll === 'function') {
+        try { bridge.onScroll(progress, atBottom); } catch (e) {}
       }
     }
   }
@@ -506,210 +506,58 @@
   }
   setTimeout(scheduleReport, 180);
 
-  // Inline retry button on extraction failure banner (delegated: the banner node is replaced on article swap)
+  // Delegated click handlers: retry banner, feed meta button, in-page anchors, and blank-area tap
   document.addEventListener('click', function(ev) {
     var t = ev.target;
-    var btn = t && t.closest ? t.closest('#warn-retry-btn') : null;
-    if (btn && bridge && typeof bridge.onRetryExtract === 'function') {
-      try { bridge.onRetryExtract(); } catch (e) {}
-    }
-  });
+    if (!t || !t.closest) return;
 
-  // Preserve in-page anchor jumps inside content even when <base> points at another article after a swap
-  document.addEventListener('click', function(ev) {
-    var t = ev.target;
-    var a = t && t.closest ? t.closest('#content a[href^="#"]') : null;
-    if (!a) return;
-    var href = a.getAttribute('href') || '';
-    if (href.length < 2) return;
-    ev.preventDefault();
-    var id = href.slice(1);
-    var target = null;
+    var retryBtn = t.closest('#warn-retry-btn');
+    if (retryBtn) {
+      if (bridge && typeof bridge.onRetryExtract === 'function') {
+        try { bridge.onRetryExtract(); } catch (e) {}
+      }
+      return;
+    }
+
+    var feedBtn = t.closest('.meta-feed');
+    if (feedBtn) {
+      ev.preventDefault();
+      if (bridge && typeof bridge.onFeedClick === 'function') {
+        try { bridge.onFeedClick(); } catch (e) {}
+      }
+      return;
+    }
+
+    var anchor = t.closest('#content a[href^="#"]');
+    if (anchor) {
+      var href = anchor.getAttribute('href') || '';
+      if (href.length >= 2) {
+        ev.preventDefault();
+        var id = href.slice(1);
+        var target = null;
+        try {
+          target = document.getElementById(id) || document.getElementsByName(id)[0];
+        } catch (e) {}
+        if (target && target.scrollIntoView) target.scrollIntoView();
+      }
+      return;
+    }
+
+    if (t.closest('a, button, img, video, iframe, .video-embed, .ai-summary-inline, .meta-feed, .warn-note')) {
+      return;
+    }
+    var sel = '';
     try {
-      target = document.getElementById(id) || document.getElementsByName(id)[0];
+      sel = window.getSelection ? String(window.getSelection() || '') : '';
     } catch (e) {}
-    if (target && target.scrollIntoView) target.scrollIntoView();
+    if (sel.length > 0) return;
+
+    if (bridge && typeof bridge.onTapBody === 'function') {
+      try { bridge.onTapBody(); } catch (e) {}
+    }
   });
 
-  // Inoreader-style compact pull-up indicator at bottom of article to open original page
-  var pullFooter = null;
-  var pullLabel = null;
-  var pullRing = null;
-  var RING_C = 59.69;
-  var pullStartY = 0;
-  var pullStartX = 0;
-  var pullEligible = false;
-  var pullArmed = false;
-  function resetPullFooter() {
-    pullArmed = false;
-    if (pullFooter) {
-      pullFooter.classList.remove('is-pulling');
-      pullFooter.classList.remove('is-armed');
-      pullFooter.style.opacity = '';
-      pullFooter.style.transform = '';
-    }
-    if (pullRing) pullRing.style.strokeDashoffset = String(RING_C);
-    if (pullLabel) pullLabel.textContent = '上拉打开原文';
-  }
-  function isNearBottom(slackPx) {
-    var y = window.scrollY || document.documentElement.scrollTop || 0;
-    var docEl = document.documentElement;
-    var bodyEl = document.body;
-    var scrollH = Math.max(docEl ? (docEl.scrollHeight || 0) : 0, bodyEl ? (bodyEl.scrollHeight || 0) : 0);
-    var vh = window.innerHeight || (docEl ? docEl.clientHeight : 0) || 1;
-    var maxScroll = Math.max(0, scrollH - vh);
-    return maxScroll <= slackPx || (y + vh) >= (scrollH - slackPx);
-  }
-  document.addEventListener('touchstart', function(ev) {
-    if (!pullFooter || !ev.touches || ev.touches.length !== 1) {
-      pullEligible = false;
-      return;
-    }
-    pullStartY = ev.touches[0].clientY;
-    pullStartX = ev.touches[0].clientX;
-    pullEligible = isNearBottom(16);
-  }, { passive: true });
-  document.addEventListener('touchmove', function(ev) {
-    if (!pullFooter || !pullEligible || !ev.touches || ev.touches.length !== 1) return;
-    var t = ev.touches[0];
-    var dy = pullStartY - t.clientY;
-    var dx = Math.abs(t.clientX - pullStartX);
-    if (dx > 20 && dx > dy) {
-      pullEligible = false;
-      resetPullFooter();
-      return;
-    }
-    if (dy > 8 && isNearBottom(24)) {
-      var p = Math.min(1, (dy - 8) / 80);
-      pullFooter.classList.add('is-pulling');
-      pullFooter.style.opacity = String(Math.min(1, 0.25 + p * 0.75));
-      var ty = Math.round((1 - p) * 12 - p * 4);
-      var sc = (0.94 + p * 0.06).toFixed(3);
-      pullFooter.style.transform = 'translate(-50%, ' + ty + 'px) scale(' + sc + ')';
-      if (pullRing) pullRing.style.strokeDashoffset = (RING_C * (1 - p)).toFixed(2);
-      if (p >= 1 && !pullArmed) {
-        pullArmed = true;
-        pullFooter.classList.add('is-armed');
-        if (pullLabel) pullLabel.textContent = '松开打开原文';
-        if (bridge && typeof bridge.onPullOpenHaptic === 'function') {
-          try { bridge.onPullOpenHaptic(); } catch (e) {}
-        }
-      } else if (p < 1 && pullArmed) {
-        pullArmed = false;
-        pullFooter.classList.remove('is-armed');
-        if (pullLabel) pullLabel.textContent = '上拉打开原文';
-      }
-    } else if (dy <= 8) {
-      resetPullFooter();
-    }
-  }, { passive: true });
-  function finishPull() {
-    var wasArmed = pullArmed;
-    pullEligible = false;
-    resetPullFooter();
-    if (wasArmed && bridge && typeof bridge.onPullOpenOriginal === 'function') {
-      try { bridge.onPullOpenOriginal(); } catch (e) {}
-    }
-  }
-  function cancelPull() {
-    pullEligible = false;
-    resetPullFooter();
-  }
-  document.addEventListener('touchend', finishPull, { passive: true });
-  document.addEventListener('touchcancel', cancelPull, { passive: true });
-
-  // Pull-down at the top of the article to re-extract full text (mirror of the bottom pull gesture)
-  var pullTop = null;
-  var pullTopLabel = null;
-  var pullTopRing = null;
-  var PULL_TOP_RING_C = 59.69;
-  var pullTopStartY = 0;
-  var pullTopStartX = 0;
-  var pullTopEligible = false;
-  var pullTopArmed = false;
-  function isNearTop(slackPx) {
-    var y = window.scrollY || document.documentElement.scrollTop || 0;
-    return y <= slackPx;
-  }
-  function resetPullTop() {
-    pullTopArmed = false;
-    if (pullTop) {
-      pullTop.classList.remove('is-pulling');
-      pullTop.classList.remove('is-armed');
-      pullTop.style.opacity = '';
-      pullTop.style.transform = '';
-    }
-    if (pullTopRing) pullTopRing.style.strokeDashoffset = String(PULL_TOP_RING_C);
-    if (pullTopLabel) pullTopLabel.textContent = '下拉抓取原文';
-  }
-  document.addEventListener('touchstart', function(ev) {
-    if (!pullTop) {
-      pullTopEligible = false;
-      return;
-    }
-    if (!ev.touches || ev.touches.length !== 1) {
-      pullTopEligible = false;
-      resetPullTop();
-      return;
-    }
-    pullTopStartY = ev.touches[0].clientY;
-    pullTopStartX = ev.touches[0].clientX;
-    pullTopEligible = isNearTop(4);
-  }, { passive: true });
-  document.addEventListener('touchmove', function(ev) {
-    if (!pullTop || !pullTopEligible) return;
-    if (!ev.touches || ev.touches.length !== 1) {
-      resetPullTop();
-      return;
-    }
-    var t = ev.touches[0];
-    var dy = t.clientY - pullTopStartY;
-    var dx = Math.abs(t.clientX - pullTopStartX);
-    if (dx > 20 && dx > Math.abs(dy)) {
-      pullTopEligible = false;
-      resetPullTop();
-      return;
-    }
-    if (dy > 8 && isNearTop(8)) {
-      var p = Math.min(1, (dy - 8) / 80);
-      pullTop.classList.add('is-pulling');
-      pullTop.style.opacity = String(Math.min(1, 0.25 + p * 0.75));
-      var ty = Math.round((p - 1) * 10);
-      var sc = (0.94 + p * 0.06).toFixed(3);
-      pullTop.style.transform = 'translate(-50%, ' + ty + 'px) scale(' + sc + ')';
-      if (pullTopRing) pullTopRing.style.strokeDashoffset = (PULL_TOP_RING_C * (1 - p)).toFixed(2);
-      if (p >= 1 && !pullTopArmed) {
-        pullTopArmed = true;
-        pullTop.classList.add('is-armed');
-        if (pullTopLabel) pullTopLabel.textContent = '松开抓取原文';
-        if (bridge && typeof bridge.onPullOpenHaptic === 'function') {
-          try { bridge.onPullOpenHaptic(); } catch (e) {}
-        }
-      } else if (p < 1 && pullTopArmed) {
-        pullTopArmed = false;
-        pullTop.classList.remove('is-armed');
-        if (pullTopLabel) pullTopLabel.textContent = '下拉抓取原文';
-      }
-    } else if (dy <= 8) {
-      resetPullTop();
-    }
-  }, { passive: true });
-  function finishPullTop() {
-    var wasArmed = pullTopArmed;
-    pullTopEligible = false;
-    resetPullTop();
-    if (wasArmed && bridge && typeof bridge.onRetryExtract === 'function') {
-      try { bridge.onRetryExtract(); } catch (e) {}
-    }
-  }
-  function cancelPullTop() {
-    pullTopEligible = false;
-    resetPullTop();
-  }
-  document.addEventListener('touchend', finishPullTop, { passive: true });
-  document.addEventListener('touchcancel', cancelPullTop, { passive: true });
-
-  // Inline Folo-style AI summary card. Native owns streaming state; this only renders the DOM.
+  // 1B Inline AI summary card styled after miuix Card. Native owns streaming state; this only renders DOM.
   var summaryRoot = null;
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var summaryChromeSig = '';
@@ -915,14 +763,8 @@
     }
   };
 
-  // ---- In-place article swap -------------------------------------------------
+  // ---- In-place article swap & pool reset ------------------------------------
   function refreshRefs() {
-    pullFooter = document.getElementById('pull-open-footer');
-    pullLabel = document.getElementById('pull-open-label');
-    pullRing = document.getElementById('pull-open-ring');
-    pullTop = document.getElementById('pull-refresh-top');
-    pullTopLabel = document.getElementById('pull-refresh-label');
-    pullTopRing = document.getElementById('pull-refresh-ring');
     summaryRoot = document.getElementById('ai-summary-inline');
   }
 
@@ -969,6 +811,37 @@
     }
   }
 
+  window.__resetArticle = function() {
+    if (videoObserver) {
+      try { videoObserver.disconnect(); } catch (e) {}
+    }
+    seenEmbedUrls = {};
+    blocks = [];
+    imgs = [];
+    document.body.setAttribute('data-tr-mode', 'original');
+    var meta = document.querySelector('.article-meta');
+    if (meta) meta.innerHTML = '';
+    var titleEl = document.getElementById('article-title');
+    if (titleEl) {
+      titleEl.innerHTML = '';
+      titleEl.removeAttribute('data-tr-hide');
+    }
+    var titleTrEl = document.getElementById('title-tr');
+    if (titleTrEl) {
+      titleTrEl.textContent = '';
+      titleTrEl.removeAttribute('data-has');
+    }
+    replaceSlot('rule-hit-note', '', summaryRoot, false);
+    replaceSlot('warn-note', '', summaryRoot, false);
+    var content = document.getElementById('content');
+    if (content) content.innerHTML = '';
+    refreshRefs();
+    resetSummaryCard();
+    lastAtBottom = null;
+    lastProgress = -1;
+    window.scrollTo(0, 0);
+  };
+
   window.__applyArticle = function(payload) {
     if (!payload) return;
     if (videoObserver) {
@@ -977,10 +850,6 @@
     seenEmbedUrls = {};
     blocks = [];
     imgs = [];
-    pullEligible = false;
-    pullArmed = false;
-    pullTopEligible = false;
-    pullTopArmed = false;
 
     window.scrollTo(0, 0);
     updateDocumentBase(payload.baseUrl);
@@ -999,18 +868,15 @@
       titleTrEl.textContent = '';
       titleTrEl.removeAttribute('data-has');
     }
-    replaceSlot('pull-refresh-top', payload.pullTopHtml, meta, false);
     replaceSlot('rule-hit-note', payload.ruleHitHtml, summaryRoot || content, false);
     replaceSlot('warn-note', payload.warnHtml, summaryRoot || content, false);
     if (content) content.innerHTML = String(payload.bodyHtml || '');
-    replaceSlot('pull-open-footer', payload.pullFooterHtml, content, true);
 
     refreshRefs();
-    resetPullFooter();
-    resetPullTop();
     resetSummaryCard();
     enhanceContent();
     lastAtBottom = null;
+    lastProgress = -1;
     scheduleReport();
   };
 

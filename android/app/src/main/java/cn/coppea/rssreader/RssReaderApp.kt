@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import cn.coppea.rssreader.core.navigation.AppNavEntry
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.RssTheme
+import cn.coppea.rssreader.core.theme.appIsDark
 import cn.coppea.rssreader.core.ui.AppToastHost
 import cn.coppea.rssreader.core.ui.LocalAppBack
 import cn.coppea.rssreader.core.ui.rememberAppToastState
@@ -66,6 +68,10 @@ internal fun homeTabChromeFor(state: RssUiState): HomeTabChrome = HomeTabChrome(
 @Composable
 fun RssReaderApp(container: AppContainer) {
     RssTheme {
+        val isDark = appIsDark()
+        LaunchedEffect(Unit) {
+            container.articleWebViewPool.scheduleWarmUp(isDark)
+        }
         // miuix-nav：栈里每项是「uid + 路由」。每次 push 换新 uid，允许同一路由在栈里出现多次
         // （同源时间线 / 同一篇文章会被反复打开）；uid 跟着栈一起存盘，进程重建后仍不冲突。
         val nav = rememberNavController<AppNavEntry>(AppNavEntry(uid = 0L, route = AppRoute.Home))
@@ -223,6 +229,7 @@ fun RssReaderApp(container: AppContainer) {
                             store = container.rssStore,
                             imageLoader = container.imageLoader,
                             clipboardHelper = container.clipboardHelper,
+                            webViewPool = container.articleWebViewPool,
                             toast = toast,
                             onOpenAiSettings = { pushRoute(AppRoute.AiSettings) },
                             onOpenFeed = { scopedRoute -> pushRoute(scopedRoute) },

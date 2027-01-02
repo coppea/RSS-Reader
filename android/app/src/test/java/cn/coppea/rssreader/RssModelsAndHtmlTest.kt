@@ -8,6 +8,7 @@ import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.EntryFilter
 import cn.coppea.rssreader.feature.rss.FeedDto
 import cn.coppea.rssreader.feature.rss.OpmlImportResultDto
+import cn.coppea.rssreader.feature.rss.ReaderPrefs
 import cn.coppea.rssreader.feature.rss.RetentionStatusDto
 import cn.coppea.rssreader.feature.rss.RssFormatters
 import cn.coppea.rssreader.feature.rss.RuleDto
@@ -131,7 +132,10 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("window.__applyTranslationTitle"))
         assertTrue(html.contains("window.__applyTranslationBlock"))
         assertFalse(html.contains("window.__scrollByViewport"))
-        assertTrue(html.contains("bridge.onScroll(0, false, atBottom)"))
+        assertTrue(html.contains("bridge.onScroll(progress, atBottom)"))
+        assertTrue(html.contains("bridge.onTapBody()"))
+        assertTrue(html.contains("bridge.onFeedClick()"))
+        assertTrue(html.contains("window.__resetArticle = function"))
         assertTrue(html.contains("var lastAtBottom = null;"))
         assertTrue(html.contains("setTimeout(scheduleReport, 180)"))
         assertTrue(html.contains("data-tr-mode=\"original\""))
@@ -150,35 +154,22 @@ class RssModelsAndHtmlTest {
         assertTrue(!html.contains("点击加载播放器"))
         assertTrue(html.contains("preload = 'metadata'"))
         assertTrue(html.contains("#content a[href]"))
-        assertTrue(html.contains("--top-inset: 112px;"))
-        assertTrue(html.contains("--bottom-inset: 112px;"))
-        assertTrue(html.contains("class=\"status-bar-fade\""))
-        assertTrue(html.contains("--status-fade: 56px;"))
-        assertTrue(html.contains("--status-fade-end: rgba(0,0,0,0);"))
-        assertTrue(html.contains("padding: var(--top-inset) 18px var(--bottom-inset) 18px;"))
-        assertTrue(html.contains("pull-open-footer"))
-        assertTrue(html.contains("pull-open-ring"))
-        assertTrue(html.contains("上拉打开原文"))
-        assertTrue(html.contains("松开打开原文"))
-        assertTrue(html.contains("pull-refresh-top"))
-        assertTrue(html.contains("pull-refresh-ring"))
-        assertTrue(html.contains("下拉抓取原文"))
-        assertTrue(html.contains("松开抓取原文"))
-        assertTrue(html.contains("isNearTop"))
-        assertTrue(!html.contains("内置浏览器"))
-        assertTrue(html.contains("opacity: 0;"))
-        assertTrue(html.contains("visibility: hidden;"))
-        assertTrue(html.contains("pointer-events: none;"))
-        assertTrue(html.contains("is-pulling"))
-        assertTrue(html.contains("bridge.onPullOpenOriginal"))
+        assertTrue(html.contains("--top-inset: 104px;"))
+        assertTrue(html.contains("--bottom-inset: 96px;"))
+        assertFalse(html.contains("status-bar-fade"))
+        assertFalse(html.contains("pull-open-footer"))
+        assertFalse(html.contains("pull-refresh-top"))
+        assertTrue(html.contains("padding: var(--top-inset) 20px var(--bottom-inset) 20px;"))
         assertTrue(html.contains("warn-retry-btn"))
         assertTrue(html.contains("bridge.onRetryExtract"))
-        // AI 摘要卡片内嵌在正文顶部（WebView 内渲染），胶囊与原生面板不再承载摘要
+        // 1B: AI 摘要卡片内嵌在正文顶部（miuix Card 风格，零紫色变量）
         assertTrue(html.contains("class=\"ai-summary-inline\" id=\"ai-summary-inline\""))
         assertTrue(html.contains("window.__applyAiSummary"))
         assertTrue(html.contains("bridge.onSummaryAction"))
-        assertTrue(html.contains("--ai-bg: "))
-        assertTrue(html.contains("--ai-accent: "))
+        assertTrue(html.contains("--card-bg: "))
+        assertTrue(html.contains("--accent: "))
+        assertFalse(html.contains("--ai-accent:"))
+        assertFalse(html.contains("--ai-bg:"))
         assertTrue(html.indexOf("id=\"ai-summary-inline\"") < html.indexOf("id=\"content\""))
         assertTrue(!html.contains("弹窗播放"))
 
@@ -191,12 +182,9 @@ class RssModelsAndHtmlTest {
             lineHeight = 1.75f,
             topInsetDp = 128,
             bottomInsetDp = 132,
-            statusFadeDp = 64,
         )
         assertTrue(customInsetHtml.contains("--top-inset: 128px;"))
         assertTrue(customInsetHtml.contains("--bottom-inset: 132px;"))
-        assertTrue(customInsetHtml.contains("--status-fade: 64px;"))
-        assertTrue(customInsetHtml.contains("--status-fade-end: rgba(255,255,255,0);"))
 
         val styleJs = ArticleHtmlBuilder.buildStyleUpdateJs(
             isDark = false,
@@ -204,25 +192,26 @@ class RssModelsAndHtmlTest {
             lineHeight = 1.95f,
             topInsetDp = 124,
             bottomInsetDp = 128,
-            statusFadeDp = 64,
         )
         assertTrue(styleJs.contains("#FFFFFF"))
         assertTrue(styleJs.contains("20px"))
         assertTrue(styleJs.contains("1.95"))
         assertTrue(styleJs.contains("r.setProperty('--top-inset','124px');"))
         assertTrue(styleJs.contains("r.setProperty('--bottom-inset','128px');"))
-        assertTrue(styleJs.contains("r.setProperty('--status-fade','64px');"))
-        assertTrue(styleJs.contains("r.setProperty('--status-fade-start','rgba(255,255,255,0.88)');"))
-        assertTrue(styleJs.contains("r.setProperty('--status-fade-mid','rgba(255,255,255,0.42)');"))
-        assertTrue(styleJs.contains("r.setProperty('--status-fade-end','rgba(255,255,255,0)');"))
-        assertTrue(styleJs.contains("r.setProperty('--ai-accent','#AF52DE');"))
-        assertTrue(styleJs.contains("r.setProperty('--ai-bg','rgba(175,82,222,0.05)');"))
+        assertTrue(styleJs.contains("r.setProperty('--accent','#3482FF');"))
+        assertFalse(styleJs.contains("--ai-accent"))
+        assertFalse(styleJs.contains("--status-fade"))
 
-        assertEquals(112, ArticleHtmlBuilder.resolveTopInsetDp(44f, 0f))
-        assertEquals(116, ArticleHtmlBuilder.resolveTopInsetDp(48f, 60f))
-        assertEquals(124, ArticleHtmlBuilder.resolveTopInsetDp(48f, 112f))
-        assertEquals(60, ArticleHtmlBuilder.resolveStatusFadeDp(44f))
-        assertEquals(40, ArticleHtmlBuilder.resolveStatusFadeDp(0f))
+        assertEquals(114, ArticleHtmlBuilder.resolveTopInsetDp(44f, 0f))
+        assertEquals(118, ArticleHtmlBuilder.resolveTopInsetDp(48f, 60f))
+        assertEquals(126, ArticleHtmlBuilder.resolveTopInsetDp(48f, 112f))
+        assertEquals(112, ArticleHtmlBuilder.resolveBottomInsetDp(24f, 0f, hasBottomBar = true))
+        assertEquals(120, ArticleHtmlBuilder.resolveBottomInsetDp(24f, 96f, hasBottomBar = true))
+        assertEquals(64, ArticleHtmlBuilder.resolveBottomInsetDp(24f, 96f, hasBottomBar = false))
+
+        assertEquals(0, ReaderPrefs.lineHeightIndex(1.5f))
+        assertEquals(1, ReaderPrefs.lineHeightIndex(1.75f))
+        assertEquals(2, ReaderPrefs.lineHeightIndex(2.0f))
 
         assertEquals("渤海拾贝", RssFormatters.displayFeedName("渤海拾贝", "https://www.bohaishibei.com/"))
         assertEquals("www.bohaishibei.com", RssFormatters.displayFeedName("   ", "https://www.bohaishibei.com/"))

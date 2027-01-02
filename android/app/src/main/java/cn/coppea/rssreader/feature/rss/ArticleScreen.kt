@@ -1,26 +1,14 @@
 package cn.coppea.rssreader.feature.rss
 
-import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color as AndroidColor
-import android.os.Handler
-import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,20 +18,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,135 +41,89 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appIsDark
 import cn.coppea.rssreader.core.theme.appTone
-import cn.coppea.rssreader.core.ui.AppCapsuleShape
 import cn.coppea.rssreader.core.ui.AppEmptyState
 import cn.coppea.rssreader.core.ui.AppIcon
-import cn.coppea.rssreader.core.ui.SettingsErrorRow
-import cn.coppea.rssreader.core.ui.AppLightbox
-import cn.coppea.rssreader.core.ui.AppMotion
-import cn.coppea.rssreader.core.ui.AppSegmentedControl
+import cn.coppea.rssreader.core.ui.AppImageLightbox
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.CustomTabsHelper
-import cn.coppea.rssreader.core.ui.MiuixBackButton
-import cn.coppea.rssreader.core.ui.MiuixBarIconButton
 import cn.coppea.rssreader.core.ui.MiuixButton
-import cn.coppea.rssreader.core.ui.MiuixIconButton
-import cn.coppea.rssreader.core.ui.MiuixListIconTile
-import cn.coppea.rssreader.core.ui.MiuixListRow
-import cn.coppea.rssreader.core.ui.MiuixListSection
-import cn.coppea.rssreader.core.ui.MiuixSearchField
-import cn.coppea.rssreader.core.ui.MiuixSheet
-import cn.coppea.rssreader.core.ui.AppCapsuleSurface
 import cn.coppea.rssreader.core.ui.rememberAppLightboxState
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
-import coil.compose.AsyncImage
 import kotlin.math.roundToInt
-import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val LIGHTBOX_KEY = "article-image"
-
-private class RssWebBridge(
-    private val onImageClickCb: (urlsJson: String, index: Int) -> Unit,
-    private val onImageFallbackCb: (host: String) -> Unit,
-    private val onScrollCb: (progress: Float, hideBar: Boolean, atBottom: Boolean) -> Unit,
-    private val onBlocksReadyCb: (blocksJson: String) -> Unit,
-    private val onPullOpenHapticCb: () -> Unit,
-    private val onPullOpenOriginalCb: () -> Unit,
-    private val onRetryExtractCb: () -> Unit,
-    private val onSummaryActionCb: (action: String) -> Unit,
-) {
-    private val mainHandler = Handler(Looper.getMainLooper())
-
-    @JavascriptInterface
-    fun onImageClick(urlsJson: String, index: Int) {
-        mainHandler.post { onImageClickCb(urlsJson, index) }
-    }
-
-    @JavascriptInterface
-    fun onImageFallback(host: String) {
-        mainHandler.post { onImageFallbackCb(host) }
-    }
-
-    @JavascriptInterface
-    fun onScroll(progress: Float, hideBar: Boolean, atBottom: Boolean) {
-        mainHandler.post { onScrollCb(progress.coerceIn(0f, 1f), hideBar, atBottom) }
-    }
-
-    @JavascriptInterface
-    fun onBlocksReady(blocksJson: String) {
-        mainHandler.post { onBlocksReadyCb(blocksJson) }
-    }
-
-    @JavascriptInterface
-    fun onPullOpenHaptic() {
-        mainHandler.post { onPullOpenHapticCb() }
-    }
-
-    @JavascriptInterface
-    fun onPullOpenOriginal() {
-        mainHandler.post { onPullOpenOriginalCb() }
-    }
-
-    @JavascriptInterface
-    fun onRetryExtract() {
-        mainHandler.post { onRetryExtractCb() }
-    }
-
-    @JavascriptInterface
-    fun onSummaryAction(action: String) {
-        mainHandler.post { onSummaryActionCb(action) }
-    }
-}
 
 private class ScrollAccumulator {
     var dyDp: Float = 0f
 }
 
-private fun attachRssBridge(webView: WebView, bridge: RssWebBridge) {
-    webView.addJavascriptInterface(bridge, "RssBridge")
+private data class ArticleScreenSlice(
+    val cachedDetail: EntryDetailDto? = null,
+    val summaryFallback: EntrySummaryDto? = null,
+    val feed: FeedDto? = null,
+    val prevId: Long? = null,
+    val nextId: Long? = null,
+    val serverBase: String = "",
+    val fontSizeSp: Int = ReaderPrefs.DEFAULT_ARTICLE_FONT_SIZE_SP,
+    val lineHeight: Float = ReaderPrefs.DEFAULT_ARTICLE_LINE_HEIGHT,
+)
+
+private fun buildArticleScreenSlice(st: RssUiState, activeEntryId: Long): ArticleScreenSlice {
+    val cached = st.entryCache[activeEntryId]
+    val summary = st.entries.firstOrNull { it.id == activeEntryId }
+    val feedId = cached?.feedId ?: summary?.feedId
+    val feed = feedId?.let { id -> st.feeds.firstOrNull { it.id == id } }
+    val navIds = st.articleNavIds.ifEmpty { st.navigableIds }
+    val idx = navIds.indexOf(activeEntryId)
+    return ArticleScreenSlice(
+        cachedDetail = cached,
+        summaryFallback = summary,
+        feed = feed,
+        prevId = if (idx > 0) navIds[idx - 1] else null,
+        nextId = if (idx >= 0 && idx < navIds.lastIndex) navIds[idx + 1] else null,
+        serverBase = st.config.normalizedBase,
+        fontSizeSp = st.prefs.articleFontSizeSp,
+        lineHeight = st.prefs.articleLineHeight,
+    )
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun ArticleScreen(
     initialEntryId: Long,
     store: RssStore,
     imageLoader: ImageLoader,
     clipboardHelper: ClipboardHelper,
+    webViewPool: ArticleWebViewPool,
     toast: AppToastState,
     onOpenAiSettings: () -> Unit = {},
     onOpenFeed: (AppRoute.ScopedTimeline) -> Unit = {},
@@ -195,38 +131,42 @@ fun ArticleScreen(
     onFeedDeleted: () -> Unit = {},
     onRegisterVolumeNav: (((Boolean, Boolean) -> Boolean)?) -> Unit = {},
 ) {
-    val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val cs = MiuixTheme.colorScheme
     val isDark = appIsDark()
-    val orange = appTone(AppTone.Orange)
     val amber = appTone(AppTone.Amber)
-    val blue = appTone(AppTone.Blue)
     val jsonCodec = remember { Json { ignoreUnknownKeys = true } }
 
     var activeEntryId by remember(initialEntryId) { mutableStateOf(initialEntryId) }
-    var detail by remember(activeEntryId) { mutableStateOf(state.entryCache[activeEntryId]) }
-    var loadingEntry by remember(activeEntryId) { mutableStateOf(detail == null) }
+
+    val initialSlice = remember(store, activeEntryId) {
+        buildArticleScreenSlice(store.state.value, activeEntryId)
+    }
+    val sliceFlow = remember(store, activeEntryId) {
+        store.state
+            .map { buildArticleScreenSlice(it, activeEntryId) }
+            .distinctUntilChanged()
+    }
+    val slice by sliceFlow.collectAsState(initial = initialSlice)
+
+    var detail by remember(activeEntryId) { mutableStateOf(initialSlice.cachedDetail) }
+    var loadingEntry by remember(activeEntryId) { mutableStateOf(initialSlice.cachedDetail == null) }
     var extracting by remember(activeEntryId) { mutableStateOf(false) }
     var loadError by remember(activeEntryId) { mutableStateOf<String?>(null) }
     var reloadNonce by remember(activeEntryId) { mutableIntStateOf(0) }
 
-    // 单一正文视图：有抽取正文就看抽取正文，否则看订阅源内容；正文源变化时联动重置下方状态
     val sourceMode = resolveArticleBodySource(detail)
     var hideChrome by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
-    var railExpanded by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
-    // 滚动累计量只在 WebView 滚动回调内使用，不参与渲染，放进普通对象避免每帧写 snapshot state
-    val scrollAccumulator = remember(activeEntryId, sourceMode) { ScrollAccumulator() }
+    var showTopBarTitle by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
+    var readProgress by remember(activeEntryId, sourceMode) { mutableFloatStateOf(0f) }
     var atBottom by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
+    val scrollAccumulator = remember(activeEntryId, sourceMode) { ScrollAccumulator() }
     var lastLoadedKey by remember { mutableStateOf("") }
-    // 同一 WebView 内首次加载整页文档；之后切换文章/正文源都走 window.__applyArticle 原地替换 DOM
-    var documentLoaded by remember { mutableStateOf(false) }
-    val loadingDocumentKey = remember { mutableStateOf("") }
 
-    // AI Summary & Bilingual Translation state
+    // 1B Inline AI summary state
     var summaryText by remember(activeEntryId, sourceMode) { mutableStateOf("") }
     var summaryModel by remember(activeEntryId, sourceMode) { mutableStateOf("") }
     var summaryLoading by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
@@ -236,7 +176,6 @@ fun ArticleScreen(
     var summaryJob by remember { mutableStateOf<Job?>(null) }
     var summaryRunToken by remember { mutableIntStateOf(0) }
 
-    // 推给 WebView 的摘要按固定间隔采样：SSE 增量很密，不必每个 delta 都转 HTML 并 evaluateJavascript
     val latestSummaryText by rememberUpdatedState(summaryText)
     LaunchedEffect(summaryText, summaryLoading) {
         if (!summaryLoading) displaySummaryText = summaryText
@@ -250,6 +189,7 @@ fun ArticleScreen(
         }
     }
 
+    // Bilingual translation state
     var translateMode by remember(activeEntryId, sourceMode) { mutableStateOf(AiTranslateMode.ORIGINAL) }
     var translatedTitle by remember(activeEntryId, sourceMode) { mutableStateOf<String?>(null) }
     val translatedBlocks = remember(activeEntryId, sourceMode) { mutableStateMapOf<String, String>() }
@@ -261,54 +201,52 @@ fun ArticleScreen(
     var translateJob by remember { mutableStateOf<Job?>(null) }
     var autoTrTriggered by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
 
+    // Sheets, lightbox, fullscreen video
     val lightboxState = rememberAppLightboxState()
     var lightboxUrls by remember { mutableStateOf<List<String>>(emptyList()) }
     var lightboxIndex by remember { mutableIntStateOf(0) }
     var customVideoView by remember { mutableStateOf<View?>(null) }
     var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
-    val readerHubSheet = rememberAppSheetState()
+    val translateSheet = rememberAppSheetState()
+    val appearanceSheet = rememberAppSheetState()
     val feedEditorSheet = rememberAppSheetState()
     var editingFeedTarget by remember { mutableStateOf<FeedDto?>(null) }
 
-    // Find in page state
+    // Find in page
     var findBarOpen by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
     var findQuery by remember(activeEntryId, sourceMode) { mutableStateOf("") }
     var findActiveOrdinal by remember(activeEntryId, sourceMode) { mutableIntStateOf(0) }
     var findTotalMatches by remember(activeEntryId, sourceMode) { mutableIntStateOf(0) }
-    val onFindResultState = rememberUpdatedState<(Int, Int) -> Unit> { ordinal, total ->
-        findActiveOrdinal = ordinal
-        findTotalMatches = total
-    }
 
-    val webViewRef = remember { mutableStateOf<WebView?>(null) }
+    // Pre-warmed pooled WebView
+    val pooled = remember { webViewPool.acquire(context, isDark) }
+    var shellReady by remember(pooled) { mutableStateOf(pooled.shellReady) }
+    val webView = pooled.webView
 
     fun pushTranslationToWebView(targetMode: AiTranslateMode = translateMode, titleOverride: String? = translatedTitle) {
-        val wv = webViewRef.value ?: return
         val titleArg = if (titleOverride != null) jsonCodec.encodeToString(titleOverride) else "null"
         val mapJson = jsonCodec.encodeToString<Map<String, String>>(translatedBlocks.toMap())
         val modeArg = jsonCodec.encodeToString(targetMode.wire)
-        wv.evaluateJavascript(
+        webView.evaluateJavascript(
             "window.__applyTranslation && window.__applyTranslation($titleArg, $mapJson, $modeArg);",
             null,
         )
     }
 
     fun pushTranslationTitleToWebView(titleText: String?, targetMode: AiTranslateMode = translateMode) {
-        val wv = webViewRef.value ?: return
         val titleArg = if (titleText != null) jsonCodec.encodeToString(titleText) else "null"
         val modeArg = jsonCodec.encodeToString(targetMode.wire)
-        wv.evaluateJavascript(
+        webView.evaluateJavascript(
             "window.__applyTranslationTitle && window.__applyTranslationTitle($titleArg, $modeArg);",
             null,
         )
     }
 
     fun pushTranslationBlockToWebView(blockId: String, blockText: String, targetMode: AiTranslateMode = translateMode) {
-        val wv = webViewRef.value ?: return
         val idArg = jsonCodec.encodeToString(blockId)
         val textArg = jsonCodec.encodeToString(blockText)
         val modeArg = jsonCodec.encodeToString(targetMode.wire)
-        wv.evaluateJavascript(
+        webView.evaluateJavascript(
             "window.__applyTranslationBlock && window.__applyTranslationBlock($idArg, $textArg, $modeArg);",
             null,
         )
@@ -351,7 +289,7 @@ fun ArticleScreen(
                         }
                     },
                 ).onFailure { err ->
-                    if (err !is kotlinx.coroutines.CancellationException && summaryRunToken == token) {
+                    if (err !is CancellationException && summaryRunToken == token) {
                         summaryError = err.message ?: "总结失败"
                     }
                 }
@@ -423,7 +361,7 @@ fun ArticleScreen(
                     }
                 },
             ).onFailure { err ->
-                if (err !is kotlinx.coroutines.CancellationException) {
+                if (err !is CancellationException) {
                     translateError = err.message ?: "翻译失败"
                     toast.show("翻译失败", subtitle = translateError)
                 }
@@ -436,11 +374,12 @@ fun ArticleScreen(
         if (rawUrl.isNotBlank()) {
             val ok = CustomTabsHelper.openUrl(context, rawUrl)
             if (!ok) {
-                clipboardHelper.copy("rss_url", rawUrl)
+                runCatching { clipboardHelper.copy("rss_url", rawUrl) }
                 toast.show("未能打开浏览器，已复制链接")
             }
         }
     }
+
     val shareArticle: () -> Unit = {
         val d = detail
         val url = d?.url.orEmpty()
@@ -457,31 +396,67 @@ fun ArticleScreen(
                     },
                 )
             } catch (_: ActivityNotFoundException) {
-                clipboardHelper.copy("rss_url", url)
+                runCatching { clipboardHelper.copy("rss_url", url) }
                 toast.show("未能打开分享面板，已复制链接")
             }
         } else {
             toast.show("该文章缺少原文链接")
         }
     }
-    val latestOpenExternal by rememberUpdatedState(openExternal)
 
-    val navIds = state.articleNavIds.ifEmpty { state.navigableIds }
-    val activeIdx = navIds.indexOf(activeEntryId)
-    val prevId = if (activeIdx > 0) navIds[activeIdx - 1] else null
-    val nextId = if (activeIdx >= 0 && activeIdx < navIds.lastIndex) navIds[activeIdx + 1] else null
+    val triggerRetryExtract: () -> Unit = {
+        val d = detail
+        if (d != null && !extracting) {
+            extracting = true
+            scope.launch {
+                try {
+                    store.extractEntry(d.id)
+                        .onSuccess { res ->
+                            if (res.status == "ok") {
+                                lastLoadedKey = ""
+                                toast.show("已抓取原文")
+                            } else {
+                                toast.show("抓取失败", subtitle = res.error)
+                            }
+                        }
+                        .onFailure { toast.show("抓取失败", subtitle = it.message) }
+                } finally {
+                    extracting = false
+                }
+            }
+        }
+    }
+
+    val openCurrentFeed: () -> Unit = {
+        val d = detail
+        if (d != null) {
+            val feedName = RssFormatters.displayFeedName(d.feedTitle, d.feedSiteUrl)
+            onOpenFeed(
+                AppRoute.ScopedTimeline(
+                    feedId = d.feedId,
+                    title = feedName.ifBlank { "订阅源" },
+                ),
+            )
+        }
+    }
 
     val switchToArticle: (Long) -> Unit = { target ->
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         hideChrome = false
+        showTopBarTitle = false
+        readProgress = 0f
         scrollAccumulator.dyDp = 0f
         atBottom = false
         activeEntryId = target
     }
 
-    LaunchedEffect(activeEntryId, state.entryCache[activeEntryId]) {
-        val cached = state.entryCache[activeEntryId]
-        if (cached != null) detail = cached
+    // Sync cached detail updates from slice
+    LaunchedEffect(activeEntryId, slice.cachedDetail) {
+        val cached = slice.cachedDetail
+        if (cached != null) {
+            detail = cached
+            loadingEntry = false
+        }
     }
 
     // Cancel running streams when switching article or body source
@@ -491,50 +466,21 @@ fun ArticleScreen(
         summaryJob = null
         summaryLoading = false
         translateJob?.cancel()
+        translateJob = null
+        translating = false
     }
 
-    // 音量键：上键切上一篇、下键切下一篇；菜单抽屉/页内查找打开时把音量键还给系统。
-    val onVolumeNavState = rememberUpdatedState<(Boolean, Boolean) -> Boolean> { down, repeated ->
-        if (readerHubSheet.isVisible || findBarOpen) {
-            false
-        } else {
-            if (!repeated) {
-                val target = if (down) nextId else prevId
-                if (target != null) {
-                    switchToArticle(target)
-                } else {
-                    toast.show(if (down) "已是最后一篇" else "已是第一篇")
-                }
-            }
-            true
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onRegisterVolumeNav { down, repeated -> onVolumeNavState.value(down, repeated) }
-        onDispose {
-            onRegisterVolumeNav(null)
-            summaryJob?.cancel()
-            translateJob?.cancel()
-        }
-    }
-
-    // Load entry from API when activeEntryId changes
+    // Load active entry detail & auto-mark read
     LaunchedEffect(activeEntryId, reloadNonce) {
         loadError = null
-        val cached = state.entryCache[activeEntryId]
-        if (cached == null) {
-            loadingEntry = true
-        } else {
-            detail = cached
-            loadingEntry = false
-        }
+        if (detail == null) loadingEntry = true
         store.loadEntry(activeEntryId)
             .onSuccess { d ->
                 detail = d
                 loadingEntry = false
                 if (!d.read) {
                     store.setEntryState(d.id, read = true)
+                        .onFailure { /* keep article visible; error is non-fatal */ }
                 }
             }
             .onFailure { err ->
@@ -543,7 +489,17 @@ fun ArticleScreen(
             }
     }
 
-    // Hydrate AI cache for current article + body source, honoring lazy rule auto-triggers
+    // Best-effort prefetch of adjacent articles for instant prev/next navigation
+    LaunchedEffect(activeEntryId, slice.prevId, slice.nextId, detail != null) {
+        if (detail != null) {
+            val neighbors = listOfNotNull(slice.nextId, slice.prevId)
+            if (neighbors.isNotEmpty()) {
+                store.prefetchEntries(neighbors)
+            }
+        }
+    }
+
+    // Hydrate AI cache & lazy auto-summary
     LaunchedEffect(detail?.id, sourceMode) {
         val d = detail ?: return@LaunchedEffect
         store.getEntryAiCache(d.id, sourceMode)
@@ -564,7 +520,7 @@ fun ArticleScreen(
             }
     }
 
-    // Auto-translate once blocks are ready if rule requested it
+    // Lazy auto-translate once blocks are ready
     LaunchedEffect(translatableBlocks.size, detail?.id, sourceMode) {
         val d = detail ?: return@LaunchedEffect
         if (autoTrTriggered || translatableBlocks.isEmpty()) return@LaunchedEffect
@@ -574,60 +530,65 @@ fun ArticleScreen(
         }
     }
 
+    // Insets & dynamic CSS variables
     val bgInt = if (isDark) AndroidColor.BLACK else AndroidColor.WHITE
     val statusBarTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp().value }
     val navBarBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp().value }
     var measuredTopBarDp by remember { mutableFloatStateOf(0f) }
+    var measuredBottomBarDp by remember { mutableFloatStateOf(0f) }
+    val hasAdjacent = slice.prevId != null || slice.nextId != null
     val topContentInsetDp = ArticleHtmlBuilder.resolveTopInsetDp(
         statusBarTopDp = statusBarTopDp,
         measuredTopBarDp = measuredTopBarDp,
     )
-    val statusFadeDp = ArticleHtmlBuilder.resolveStatusFadeDp(statusBarTopDp)
-    val bottomContentInsetDp = (navBarBottomDp + 104f).roundToInt().coerceAtLeast(104)
-    val styleUpdateJs = remember(isDark, topContentInsetDp, bottomContentInsetDp, statusFadeDp) {
+    val bottomContentInsetDp = ArticleHtmlBuilder.resolveBottomInsetDp(
+        navBarBottomDp = navBarBottomDp,
+        measuredBottomBarDp = measuredBottomBarDp,
+        hasBottomBar = hasAdjacent,
+    )
+
+    val styleUpdateJs = remember(isDark, slice.fontSizeSp, slice.lineHeight, topContentInsetDp, bottomContentInsetDp) {
         ArticleHtmlBuilder.buildStyleUpdateJs(
             isDark = isDark,
+            fontSizeSp = slice.fontSizeSp,
+            lineHeight = slice.lineHeight,
             topInsetDp = topContentInsetDp,
             bottomInsetDp = bottomContentInsetDp,
-            statusFadeDp = statusFadeDp,
         )
     }
-    val latestStyleJs = rememberUpdatedState(styleUpdateJs)
-    val summaryUpdateJs = remember(displaySummaryText, summaryModel, summaryLoading, summaryError, summaryExpanded) {
-        ArticleHtmlBuilder.buildSummaryUpdateJs(
-            expanded = summaryExpanded,
-            loading = summaryLoading,
-            error = summaryError,
-            model = summaryModel,
-            markdown = displaySummaryText,
-        )
-    }
-    val latestSummaryJs = rememberUpdatedState(summaryUpdateJs)
-    val onImageClickState = rememberUpdatedState<(String, Int) -> Unit> { urlsJson, idx ->
+    val latestStyleJs by rememberUpdatedState(styleUpdateJs)
+
+    // Latest callbacks stored for stable bridge/delegate forwarding
+    val latestOpenExternal by rememberUpdatedState(openExternal)
+    val latestOpenFeed by rememberUpdatedState(openCurrentFeed)
+    val latestRetryExtract by rememberUpdatedState(triggerRetryExtract)
+    val latestOnImageClick by rememberUpdatedState<(String, Int) -> Unit> { urlsJson, idx ->
         val list = runCatching {
-            Json.decodeFromString<List<String>>(urlsJson)
+            jsonCodec.decodeFromString<List<String>>(urlsJson)
         }.getOrDefault(emptyList()).filter { it.isNotBlank() }
         if (list.isNotEmpty()) {
-            val safeIdx = idx.coerceIn(0, list.lastIndex)
             lightboxUrls = list
-            lightboxIndex = safeIdx
+            lightboxIndex = idx.coerceIn(0, list.lastIndex)
             lightboxState.open(LIGHTBOX_KEY)
         }
     }
-    val onImageFallbackState = rememberUpdatedState<(String) -> Unit> { host ->
-        store.reportImgHost(host)
-    }
-    val onScrollState = rememberUpdatedState<(Float, Boolean, Boolean) -> Unit> { _, _, bottom ->
+    val latestOnScroll by rememberUpdatedState<(Float, Boolean) -> Unit> { progress, bottom ->
         if (!loadingEntry && !extracting) {
+            readProgress = progress
             atBottom = bottom
+            if (bottom) hideChrome = false
         }
     }
-    val onNativeScrollState = rememberUpdatedState<(Int, Int) -> Unit> { scrollY, oldScrollY ->
+    val latestOnNativeScroll by rememberUpdatedState<(Int, Int) -> Unit> { scrollY, oldScrollY ->
         if (loadingEntry || extracting) return@rememberUpdatedState
+        val yDp = scrollY / density.density
+        if (yDp >= 72f && !showTopBarTitle) {
+            showTopBarTitle = true
+        } else if (yDp < 44f && showTopBarTitle) {
+            showTopBarTitle = false
+        }
         val dyPx = scrollY - oldScrollY
         if (dyPx == 0) return@rememberUpdatedState
-        if (railExpanded) railExpanded = false
-        val yDp = scrollY / density.density
         val dyDp = dyPx / density.density
         val accum = scrollAccumulator
         if (yDp < 28f) {
@@ -647,7 +608,7 @@ fun ArticleScreen(
             accum.dyDp = 0f
         }
     }
-    val onBlocksReadyState = rememberUpdatedState<(String) -> Unit> { blocksJson ->
+    val latestOnBlocksReady by rememberUpdatedState<(String) -> Unit> { blocksJson ->
         val blocks = runCatching {
             jsonCodec.decodeFromString<List<TranslatableBlockDto>>(blocksJson)
         }.getOrDefault(emptyList())
@@ -656,33 +617,7 @@ fun ArticleScreen(
             pushTranslationToWebView(translateMode)
         }
     }
-    val onPullOpenHapticState = rememberUpdatedState<() -> Unit> {
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-    }
-    val onPullOpenOriginalState = rememberUpdatedState<() -> Unit> {
-        detail?.url?.takeIf { it.isNotBlank() }?.let { openExternal(it) }
-    }
-    val onRetryExtractState = rememberUpdatedState<() -> Unit> {
-        val d = detail ?: return@rememberUpdatedState
-        if (extracting) return@rememberUpdatedState
-        extracting = true
-        scope.launch {
-            store.extractEntry(d.id)
-                .onSuccess { res ->
-                    if (res.status == "ok") {
-                        // 正文源变为抽取正文后由渲染 effect 原地重载；这里不保存任何偏好。
-                        lastLoadedKey = ""
-                        toast.show("已抓取原文")
-                    } else {
-                        toast.show("抓取失败", subtitle = res.error)
-                    }
-                }
-                .onFailure { toast.show("抓取失败", subtitle = it.message) }
-            extracting = false
-        }
-    }
-
-    val onSummaryActionState = rememberUpdatedState<(String) -> Unit> { action ->
+    val latestOnSummaryAction by rememberUpdatedState<(String) -> Unit> { action ->
         when (action) {
             "expand" -> {
                 summaryExpanded = true
@@ -709,106 +644,195 @@ fun ArticleScreen(
             "settings" -> onOpenAiSettings()
         }
     }
-
-    val bridge: RssWebBridge = remember {
-        RssWebBridge(
-            onImageClickCb = { urlsJson, idx -> onImageClickState.value(urlsJson, idx) },
-            onImageFallbackCb = { host -> onImageFallbackState.value(host) },
-            onScrollCb = { progress, hidden, bottom -> onScrollState.value(progress, hidden, bottom) },
-            onBlocksReadyCb = { blocksJson -> onBlocksReadyState.value(blocksJson) },
-            onPullOpenHapticCb = { onPullOpenHapticState.value() },
-            onPullOpenOriginalCb = { onPullOpenOriginalState.value() },
-            onRetryExtractCb = { onRetryExtractState.value() },
-            onSummaryActionCb = { action -> onSummaryActionState.value(action) },
-        )
+    val latestOnTapBody by rememberUpdatedState {
+        if (!findBarOpen && !loadingEntry && !extracting) {
+            hideChrome = !hideChrome
+        }
+    }
+    val latestOnFindResult by rememberUpdatedState<(Int, Int) -> Unit> { ordinal, total ->
+        findActiveOrdinal = ordinal
+        findTotalMatches = total
     }
 
+    // Build and push summary JS off the main thread
+    var latestBuiltSummaryJs by remember { mutableStateOf("") }
+    LaunchedEffect(displaySummaryText, summaryModel, summaryLoading, summaryError, summaryExpanded, shellReady) {
+        val js = withContext(Dispatchers.Default) {
+            ArticleHtmlBuilder.buildSummaryUpdateJs(
+                expanded = summaryExpanded,
+                loading = summaryLoading,
+                error = summaryError,
+                model = summaryModel,
+                markdown = displaySummaryText,
+            )
+        }
+        latestBuiltSummaryJs = js
+        if (shellReady) {
+            webView.evaluateJavascript(js, null)
+        }
+    }
+
+    // Wire pooled WebView callbacks & release back to pool on exit
+    DisposableEffect(pooled) {
+        shellReady = pooled.shellReady
+        pooled.bridgeProxy.listener = object : ArticleBridgeListener {
+            override fun onImageClick(urlsJson: String, index: Int) {
+                latestOnImageClick(urlsJson, index)
+            }
+
+            override fun onImageFallback(host: String) {
+                store.reportImgHost(host)
+            }
+
+            override fun onScroll(progress: Float, atBottom: Boolean) {
+                latestOnScroll(progress, atBottom)
+            }
+
+            override fun onBlocksReady(blocksJson: String) {
+                latestOnBlocksReady(blocksJson)
+            }
+
+            override fun onRetryExtract() {
+                latestRetryExtract()
+            }
+
+            override fun onSummaryAction(action: String) {
+                latestOnSummaryAction(action)
+            }
+
+            override fun onTapBody() {
+                latestOnTapBody()
+            }
+
+            override fun onFeedClick() {
+                latestOpenFeed()
+            }
+        }
+        pooled.clientProxy.delegate = object : ArticleWebClientDelegate {
+            override fun onShellReady() {
+                shellReady = true
+            }
+
+            override fun onOpenExternal(url: String) {
+                latestOpenExternal(url)
+            }
+
+            override fun onShowCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
+                customVideoView?.let { customVideoCallback?.onCustomViewHidden() }
+                customVideoView = view
+                customVideoCallback = callback
+            }
+
+            override fun onHideCustomView() {
+                customVideoCallback?.onCustomViewHidden()
+                customVideoCallback = null
+                customVideoView = null
+            }
+        }
+        webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+            latestOnFindResult(activeMatchOrdinal, numberOfMatches)
+        }
+        webView.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            latestOnNativeScroll(scrollY, oldScrollY)
+        }
+        onDispose {
+            summaryJob?.cancel()
+            translateJob?.cancel()
+            customVideoCallback?.onCustomViewHidden()
+            customVideoCallback = null
+            customVideoView = null
+            webViewPool.release(pooled)
+        }
+    }
+
+    // Volume key navigation (disabled while overlays/find are open)
+    val onVolumeNavState = rememberUpdatedState<(Boolean, Boolean) -> Boolean> { down, repeated ->
+        val blocked = translateSheet.isVisible ||
+            appearanceSheet.isVisible ||
+            feedEditorSheet.isVisible ||
+            findBarOpen ||
+            lightboxState.activeKey != null ||
+            customVideoView != null
+        if (blocked) {
+            false
+        } else {
+            if (!repeated) {
+                val target = if (down) slice.nextId else slice.prevId
+                if (target != null) {
+                    switchToArticle(target)
+                } else {
+                    toast.show(if (down) "已是最后一篇" else "已是第一篇")
+                }
+            }
+            true
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onRegisterVolumeNav { down, repeated -> onVolumeNavState.value(down, repeated) }
+        onDispose { onRegisterVolumeNav(null) }
+    }
+
+    // In-place article render when shell is ready and content changes
     LaunchedEffect(
+        shellReady,
         detail?.id,
         detail?.extractedHtml,
         detail?.feedHtml,
         sourceMode,
-        state.config.normalizedBase,
-        webViewRef.value,
-        documentLoaded,
+        slice.serverBase,
     ) {
+        if (!shellReady) return@LaunchedEffect
         val d = detail ?: return@LaunchedEffect
-        val wv = webViewRef.value ?: return@LaunchedEffect
-
         val htmlBody = resolveArticleBody(d)
-        val baseUrl = d.url.ifBlank { state.config.normalizedBase.ifBlank { "https://localhost/" } }
-        val renderKey = "$sourceMode:${d.id}:${htmlBody.hashCode()}:${state.config.normalizedBase.hashCode()}"
+        val baseUrl = d.url.ifBlank { slice.serverBase.ifBlank { "https://localhost/" } }
+        val renderKey = "$sourceMode:${d.id}:${htmlBody.hashCode()}:${slice.serverBase.hashCode()}"
         if (renderKey == lastLoadedKey) return@LaunchedEffect
         lastLoadedKey = renderKey
         hideChrome = false
+        showTopBarTitle = false
+        readProgress = 0f
         scrollAccumulator.dyDp = 0f
         atBottom = false
+
         val showExtractWarn = sourceMode == "feed" &&
             d.extractionStatus == "failed" &&
             !d.extractionError.isNullOrBlank()
-
-        if (!documentLoaded) {
-            loadingDocumentKey.value = renderKey
-            val doc = withContext(Dispatchers.Default) {
-                ArticleHtmlBuilder.buildDocument(
-                    entry = d,
-                    bodyHtml = htmlBody,
-                    serverBase = state.config.normalizedBase,
-                    isDark = isDark,
-                    showExtractWarn = showExtractWarn,
-                    topInsetDp = topContentInsetDp,
-                    bottomInsetDp = bottomContentInsetDp,
-                    statusFadeDp = statusFadeDp,
-                    baseUrl = baseUrl,
-                    renderKey = renderKey,
-                )
-            }
-            wv.scrollTo(0, 0)
-            wv.loadDataWithBaseURL(
-                baseUrl,
-                doc,
-                "text/html",
-                "UTF-8",
-                null,
-            )
-            return@LaunchedEffect
-        }
-
         val applyJs = withContext(Dispatchers.Default) {
             ArticleHtmlBuilder.buildApplyArticleJs(
                 entry = d,
                 bodyHtml = htmlBody,
-                serverBase = state.config.normalizedBase,
+                serverBase = slice.serverBase,
                 baseUrl = baseUrl,
                 showExtractWarn = showExtractWarn,
             )
         }
-        wv.scrollTo(0, 0)
-        wv.clearMatches()
-        wv.evaluateJavascript(applyJs, null)
-        // 原地替换会重置摘要卡片到默认态；紧跟一次当前摘要状态，避免切换期间的状态更新落空
-        wv.evaluateJavascript(latestSummaryJs.value, null)
+        webView.scrollTo(0, 0)
+        webView.clearMatches()
+        webView.evaluateJavascript(applyJs, null)
+        webView.evaluateJavascript(latestStyleJs, null)
+        if (latestBuiltSummaryJs.isNotEmpty()) {
+            webView.evaluateJavascript(latestBuiltSummaryJs, null)
+        }
     }
 
-    LaunchedEffect(styleUpdateJs, isDark) {
-        val wv = webViewRef.value ?: return@LaunchedEffect
-        wv.setBackgroundColor(bgInt)
-        wv.evaluateJavascript(styleUpdateJs, null)
+    // Apply live theme/typography/inset changes with zero reload
+    LaunchedEffect(shellReady, styleUpdateJs, isDark) {
+        webView.setBackgroundColor(bgInt)
+        if (shellReady) {
+            webView.evaluateJavascript(styleUpdateJs, null)
+        }
     }
 
-    LaunchedEffect(summaryUpdateJs) {
-        webViewRef.value?.evaluateJavascript(summaryUpdateJs, null)
-    }
-
-    LaunchedEffect(findBarOpen, findQuery, webViewRef.value) {
-        val wv = webViewRef.value ?: return@LaunchedEffect
+    // Find in page
+    LaunchedEffect(findBarOpen, findQuery, shellReady) {
         if (!findBarOpen || findQuery.isBlank()) {
-            wv.clearMatches()
+            webView.clearMatches()
             findActiveOrdinal = 0
             findTotalMatches = 0
-        } else {
+        } else if (shellReady) {
             delay(250L)
-            wv.findAllAsync(findQuery)
+            webView.findAllAsync(findQuery)
         }
     }
 
@@ -817,579 +841,270 @@ fun ArticleScreen(
         findQuery = ""
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            webViewRef.value?.let { wv ->
-                wv.stopLoading()
-                wv.removeJavascriptInterface("RssBridge")
-                wv.destroy()
-            }
-            webViewRef.value = null
-        }
-    }
-
-    val isStarred = detail?.starred ?: state.entries.firstOrNull { it.id == activeEntryId }?.starred ?: false
-    val isRead = detail?.read ?: state.entries.firstOrNull { it.id == activeEntryId }?.read ?: true
-    val floatingChipBg = cs.surfaceContainerHigh.copy(alpha = 0.84f)
-    // 浅灰实底，靠底色分层（不给正文控件加描边或阴影）
-    val capsuleBg = if (isDark) cs.surfaceContainerHighest else cs.surfaceContainerHigh
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(if (isDark) Color.Black else Color.White),
-    ) {
-        AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    setBackgroundColor(bgInt)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
-                    settings.builtInZoomControls = false
-                    settings.displayZoomControls = false
-                    settings.setSupportZoom(false)
-                    attachRssBridge(this, bridge)
-                    setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
-                        onFindResultState.value(activeMatchOrdinal, numberOfMatches)
-                    }
-                    setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-                        onNativeScrollState.value(scrollY, oldScrollY)
-                    }
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                            if (view == null) {
-                                callback?.onCustomViewHidden()
-                                return
-                            }
-                            customVideoView?.let { customVideoCallback?.onCustomViewHidden() }
-                            customVideoView = view
-                            customVideoCallback = callback
-                        }
-
-                        override fun onHideCustomView() {
-                            customVideoCallback?.onCustomViewHidden()
-                            customVideoCallback = null
-                            customVideoView = null
-                        }
-                    }
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            super.onPageFinished(view, url)
-                            val target = view ?: return
-                            // 只确认当前这份整页文档加载完成；被后续切换打断的旧加载回调直接忽略
-                            target.evaluateJavascript(
-                                "(document.documentElement&&document.documentElement.getAttribute('data-render-key'))||''",
-                            ) { raw ->
-                                val key = runCatching {
-                                    jsonCodec.decodeFromString<String>(raw.orEmpty())
-                                }.getOrNull().orEmpty()
-                                if (key == loadingDocumentKey.value && key.isNotBlank()) {
-                                    documentLoaded = true
-                                    target.evaluateJavascript(latestStyleJs.value, null)
-                                    target.evaluateJavascript(latestSummaryJs.value, null)
-                                }
-                            }
-                        }
-
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                        ): Boolean {
-                            val target = request?.url?.toString().orEmpty()
-                            if (target.isEmpty()) return false
-                            val isHttp = target.startsWith("http://") || target.startsWith("https://")
-                            if (request?.isForMainFrame == false) {
-                                return !isHttp
-                            }
-                            if (isHttp) {
-                                latestOpenExternal(target)
-                            }
-                            return true
-                        }
-                    }
-                    webViewRef.value = this
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        if (loadingEntry || extracting) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background((if (isDark) Color.Black else Color.White).copy(alpha = 0.55f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    CircularProgressIndicator(size = 24.dp)
-                    Text(
-                        text = if (extracting) "正在抓取原文…" else "加载中…",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = cs.onSurfaceVariantSummary,
-                    )
-                }
-            }
-        } else if (!loadError.isNullOrBlank() && detail == null) {
-            AppEmptyState(
-                title = "加载失败",
-                message = loadError,
-                icon = { AppIcon("circle-alert", size = 34.dp, tint = cs.onSurfaceVariantSummary) },
-                action = {
-                    MiuixButton(onClick = { reloadNonce += 1 }) {
-                        Text("重试")
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 12.dp),
-            )
-        }
-
-        // Minimal auto-hiding top bar (Back + menu)
-        AnimatedVisibility(
-            visible = !hideChrome && !findBarOpen,
-            enter = slideInVertically(animationSpec = tween(160)) { -it } + fadeIn(animationSpec = tween(140)),
-            exit = slideOutVertically(animationSpec = tween(160)) { -it } + fadeOut(animationSpec = tween(140)),
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { size ->
-                        if (size.height > 0) {
-                            measuredTopBarDp = with(density) { size.height.toDp().value }
-                        }
-                    }
-                    .statusBarsPadding(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(AppCapsuleShape)
-                            .background(floatingChipBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MiuixBackButton()
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(AppCapsuleShape)
-                            .background(floatingChipBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MiuixBarIconButton(
-                            onClick = { readerHubSheet.show() },
-                            modifier = Modifier.semantics { contentDescription = "更多操作" },
-                        ) {
-                            AppIcon("ellipsis")
-                        }
-                    }
-                }
-            }
-        }
-
-        // Find-in-Page bar replacing the top bar while open
-        AnimatedVisibility(
-            visible = findBarOpen,
-            enter = slideInVertically(animationSpec = tween(160)) { -it } + fadeIn(animationSpec = tween(140)),
-            exit = slideOutVertically(animationSpec = tween(160)) { -it } + fadeOut(animationSpec = tween(140)),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(cs.surfaceContainerHigh.copy(alpha = 0.92f))
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MiuixSearchField(
-                    query = findQuery,
-                    onQueryChange = { findQuery = it },
-                    placeholder = "页内查找",
-                    color = cs.surfaceContainer,
-                    autoFocus = true,
-                    modifier = Modifier.weight(1f),
-                )
-                if (findQuery.isNotBlank()) {
-                    Text(
-                        text = formatFindMatchCounter(findActiveOrdinal, findTotalMatches),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = cs.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 2.dp),
-                    )
-                    MiuixBarIconButton(
-                        onClick = { webViewRef.value?.findNext(false) },
-                        enabled = findTotalMatches > 0,
-                        modifier = Modifier.semantics { contentDescription = "上一个匹配" },
-                    ) {
-                        AppIcon("chevron-up", size = 18.dp, tint = LocalContentColor.current)
-                    }
-                    MiuixBarIconButton(
-                        onClick = { webViewRef.value?.findNext(true) },
-                        enabled = findTotalMatches > 0,
-                        modifier = Modifier.semantics { contentDescription = "下一个匹配" },
-                    ) {
-                        AppIcon("chevron-down", size = 18.dp, tint = LocalContentColor.current)
-                    }
-                }
-                MiuixBarIconButton(
-                    onClick = {
-                        findBarOpen = false
-                        findQuery = ""
-                    },
-                    modifier = Modifier.semantics { contentDescription = "关闭查找" },
-                ) {
-                    AppIcon("x", size = 18.dp, tint = LocalContentColor.current)
-                }
-            }
-        }
-
-        // Right-side quick action capsule (mini toggle pill by default; tap to expand, any scroll collapses)
-        AnimatedVisibility(
-            visible = !findBarOpen && detail != null && !loadingEntry && !extracting,
-            enter = fadeIn(animationSpec = tween(140)),
-            exit = fadeOut(animationSpec = tween(140)),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 12.dp, bottom = 96.dp),
-        ) {
-            val toggleRotation by animateFloatAsState(
-                targetValue = if (railExpanded) 180f else 0f,
-                animationSpec = AppMotion.Pop,
-                label = "capsuleToggleRotation",
-            )
-            Box(
-                modifier = Modifier
-                    .animateContentSize(
-                        animationSpec = CapsuleExpandSpec,
-                        alignment = Alignment.BottomCenter,
-                    )
-                    .clip(AppCapsuleShape)
-                    .background(capsuleBg),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (railExpanded) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            CapsuleStaggerItem(index = 3) {
-                                MiuixIconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            store.setEntryState(activeEntryId, starred = !isStarred)
-                                                .onSuccess { toast.show(if (!isStarred) "已加入星标" else "已取消星标") }
-                                                .onFailure { toast.show("操作失败", subtitle = it.message) }
-                                        }
-                                    },
-                                        modifier = Modifier.semantics { contentDescription = if (isStarred) "取消星标" else "星标" },
-                                ) {
-                                    AppIcon(
-                                        name = "star",
-                                        size = 19.dp,
-                                        tint = if (isStarred) amber else cs.onSurface,
-                                    )
-                                }
-                            }
-                            CapsuleStaggerItem(index = 2) {
-                                MiuixIconButton(
-                                    onClick = shareArticle,
-                                        modifier = Modifier.semantics { contentDescription = "分享" },
-                                ) {
-                                    AppIcon(name = "share-2", size = 18.dp, tint = cs.onSurface)
-                                }
-                            }
-                            CapsuleStaggerItem(index = 1) {
-                                MiuixIconButton(
-                                    onClick = {
-                                        val url = detail?.url.orEmpty()
-                                        if (url.isNotBlank()) {
-                                            openExternal(url)
-                                        } else {
-                                            toast.show("该文章缺少原文链接")
-                                        }
-                                    },
-                                        modifier = Modifier.semantics { contentDescription = "打开原文" },
-                                ) {
-                                    AppIcon(name = "globe", size = 19.dp, tint = cs.onSurface)
-                                }
-                            }
-                            CapsuleStaggerItem(index = 0) {
-                                MiuixIconButton(
-                                    onClick = {
-                                        railExpanded = false
-                                        hideChrome = false
-                                        findBarOpen = true
-                                    },
-                                        modifier = Modifier.semantics { contentDescription = "页内查找" },
-                                ) {
-                                    AppIcon(name = "search", size = 19.dp, tint = cs.onSurface)
-                                }
-                            }
-                        }
-                    }
-                    // 底部常驻把手：展开时 chevron 旋转成朝下，点按展开 / 收起
-                    MiuixIconButton(
-                        onClick = { railExpanded = !railExpanded },
-                        modifier = Modifier.semantics {
-                            contentDescription = if (railExpanded) "收起快捷操作" else "展开快捷操作"
-                        },
-                    ) {
-                        Box(modifier = Modifier.rotate(toggleRotation)) {
-                            AppIcon(name = "chevron-up", size = 20.dp, tint = cs.onSurface)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Bottom prev/next pills shown only when scrolled to the end of the article
-        AnimatedVisibility(
-            visible = atBottom && (prevId != null || nextId != null),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (prevId != null) {
-                    AppCapsuleSurface(
-                        shape = AppCapsuleShape,
-                        color = cs.surfaceContainerHigh.copy(alpha = 0.86f),
-                        contentColor = cs.onSurface,
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
-                        onClick = { switchToArticle(prevId) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            AppIcon("chevron-left", size = 18.dp)
-                            Text(
-                                "上一篇",
-                                style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Medium),
-                            )
-                        }
-                    }
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-                if (nextId != null) {
-                    AppCapsuleSurface(
-                        shape = AppCapsuleShape,
-                        color = cs.surfaceContainerHigh.copy(alpha = 0.86f),
-                        contentColor = cs.onSurface,
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
-                        onClick = { switchToArticle(nextId) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "下一篇",
-                                style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Medium),
-                            )
-                            AppIcon("chevron-right", size = 18.dp)
-                        }
-                    }
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-            }
-        }
-    }
-
-    val currentFeed = detail?.let { d -> state.feeds.firstOrNull { it.id == d.feedId } }
-    val canEditFeed = canEditArticleFeed(currentFeed)
-    val sheetFeedName = detail?.let {
+    val isStarred = detail?.starred ?: slice.summaryFallback?.starred ?: false
+    val isRead = detail?.read ?: slice.summaryFallback?.read ?: true
+    val hasUrl = !detail?.url.isNullOrBlank()
+    val feedName = detail?.let {
+        RssFormatters.displayFeedName(it.feedTitle, it.feedSiteUrl)
+    } ?: slice.summaryFallback?.let {
         RssFormatters.displayFeedName(it.feedTitle, it.feedSiteUrl)
     }.orEmpty()
-    val sheetFeedHost = detail?.let {
-        RssFormatters.hostOf(it.url).ifBlank { RssFormatters.hostOf(it.feedSiteUrl) }
-    }.orEmpty()
+    val canEditFeed = canEditArticleFeed(slice.feed)
+    val pageBg = if (isDark) Color.Black else Color.White
 
-    MiuixSheet(
-        state = readerHubSheet,
-        title = "文章菜单",
-        startAction = {
-            MiuixBarIconButton(
-                onClick = { readerHubSheet.hide() },
-                modifier = Modifier.semantics { contentDescription = "关闭" },
-            ) {
-                AppIcon("x")
-            }
-        },
-        endAction = {
-            if (canEditFeed && currentFeed != null) {
-                MiuixBarIconButton(
-                    onClick = {
-                        editingFeedTarget = currentFeed
-                        readerHubSheet.hide()
-                        feedEditorSheet.show()
-                    },
-                    modifier = Modifier.semantics { contentDescription = "编辑订阅源" },
-                ) {
-                    AppIcon("sliders-horizontal", size = 18.dp)
-                }
-            }
-        },
-    ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(bottom = 20.dp),
+    Scaffold(modifier = Modifier.fillMaxSize()) { _ ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(pageBg),
         ) {
-            MiuixListSection {
-                MiuixListRow(
-                    title = sheetFeedName.ifBlank { "查看订阅源" },
-                    subtitle = sheetFeedHost.ifBlank { null },
-                    leading = {
-                        MiuixListIconTile(containerColor = orange) {
-                            AppIcon("rss", size = 16.dp)
-                        }
-                    },
-                    chevron = detail != null,
-                    onClick = detail?.let { d ->
-                        {
-                            readerHubSheet.hide()
-                            onOpenFeed(
-                                AppRoute.ScopedTimeline(
-                                    feedId = d.feedId,
-                                    title = sheetFeedName.ifBlank { "订阅源" },
-                                ),
-                            )
-                        }
-                    },
-                )
-            }
+            AndroidView(
+                factory = { webView },
+                modifier = Modifier.fillMaxSize(),
+            )
 
-            MiuixListSection(header = "双语阅读") {
-                MiuixListRow(
-                    title = "双语翻译",
-                    subtitle = when {
-                        translating -> "正在翻译 $translateDone/$translateTotal"
-                        !translateError.isNullOrBlank() -> "翻译失败"
-                        translateTotal > 0 && translateDone < translateTotal -> "已停止，已译 $translateDone/$translateTotal"
-                        translatedBlocks.isNotEmpty() -> "已翻译，可切换原文、双语或译文"
-                        else -> "选择下方模式开始翻译"
-                    },
-                    leading = { AppIcon("layers", size = 18.dp) },
-                    trailing = {
-                        if (translating) {
-                            MiuixIconButton(
-                                onClick = {
-                                    translateJob?.cancel()
-                                    translateJob = null
-                                    translating = false
-                                },
-                                modifier = Modifier.semantics { contentDescription = "停止翻译" },
-                            ) {
-                                AppIcon("square", size = 15.dp, tint = cs.error)
-                            }
-                        } else if (translatedBlocks.isNotEmpty()) {
-                            MiuixIconButton(
-                                onClick = {
-                                    startTranslate(
-                                        if (translateMode == AiTranslateMode.ORIGINAL) AiTranslateMode.BILINGUAL else translateMode,
-                                        force = true,
-                                    )
-                                },
-                                modifier = Modifier.semantics { contentDescription = "重新翻译全文" },
-                            ) {
-                                AppIcon("refresh-cw", size = 17.dp)
-                            }
-                        }
-                    },
-                )
+            // Instant header preview when loading an uncached article
+            if (loadingEntry && detail == null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(pageBg)
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = topContentInsetDp.dp,
+                            bottom = bottomContentInsetDp.dp,
+                        ),
+                ) {
+                    val preview = slice.summaryFallback
+                    if (preview != null) {
+                        val previewFeed = RssFormatters.displayFeedName(preview.feedTitle, preview.feedSiteUrl)
+                        val previewMeta = buildList {
+                            preview.author?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                            RssFormatters.relativeTime(preview.publishedAt).takeIf { it.isNotEmpty() }?.let(::add)
+                        }.joinToString(" / ")
+                        Text(
+                            text = if (previewMeta.isEmpty()) previewFeed else "$previewFeed / $previewMeta",
+                            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                            color = cs.primary,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = preview.title.ifBlank { "无标题" },
+                            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.Bold),
+                            color = cs.onSurface,
+                        )
+                        Spacer(Modifier.height(32.dp))
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(size = 24.dp)
+                        Text(
+                            text = "加载中…",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = cs.onSurfaceVariantSummary,
+                        )
+                    }
+                    if (preview == null) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else if (extracting) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .fillMaxSize()
+                        .background(pageBg.copy(alpha = 0.55f)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    AppSegmentedControl(
-                        selectedIndex = AiTranslateMode.entries.indexOf(translateMode),
-                        onSelect = { idx ->
-                            val target = AiTranslateMode.entries.getOrElse(idx) { AiTranslateMode.ORIGINAL }
-                            if (target == AiTranslateMode.ORIGINAL) {
-                                translateMode = AiTranslateMode.ORIGINAL
-                                pushTranslationToWebView(AiTranslateMode.ORIGINAL)
-                            } else {
-                                startTranslate(target, force = false)
-                            }
-                        },
-                        items = AiTranslateMode.entries.map { it.label }.toImmutableList(),
-                        height = 32.dp,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-
-            if (!translateError.isNullOrBlank()) {
-                SettingsErrorRow(
-                    title = "翻译失败",
-                    message = translateError.orEmpty(),
-                    onRetry = {
-                        startTranslate(
-                            if (translateMode == AiTranslateMode.ORIGINAL) AiTranslateMode.BILINGUAL else translateMode,
-                            force = true,
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(size = 24.dp)
+                        Text(
+                            text = "正在抓取原文…",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = cs.onSurfaceVariantSummary,
                         )
+                    }
+                }
+            } else if (!loadError.isNullOrBlank() && detail == null) {
+                AppEmptyState(
+                    title = "加载失败",
+                    message = loadError,
+                    icon = { AppIcon("circle-alert", size = 34.dp, tint = cs.onSurfaceVariantSummary) },
+                    action = {
+                        MiuixButton(onClick = { reloadNonce += 1 }) {
+                            Text("重试")
+                        }
                     },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 12.dp),
                 )
             }
 
-            // 已读状态
-            MiuixListSection {
-                MiuixListRow(
-                    title = if (isRead) "标为未读" else "标为已读",
-                    leading = {
-                        MiuixListIconTile(containerColor = blue) {
-                            AppIcon(if (isRead) "mail" else "check", size = 16.dp)
+            // Minimal auto-hiding miuix SmallTopAppBar + 2dp reading progress bar
+            AnimatedVisibility(
+                visible = !hideChrome && !findBarOpen,
+                enter = slideInVertically(animationSpec = tween(160)) { -it } + fadeIn(animationSpec = tween(140)),
+                exit = slideOutVertically(animationSpec = tween(160)) { -it } + fadeOut(animationSpec = tween(140)),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                ArticleTopBar(
+                    title = feedName,
+                    showTitle = showTopBarTitle,
+                    progress = readProgress,
+                    isStarred = isStarred,
+                    isRead = isRead,
+                    hasUrl = hasUrl,
+                    hasDetail = detail != null,
+                    canEditFeed = canEditFeed,
+                    amberTint = amber,
+                    onToggleStar = {
+                        scope.launch {
+                            store.setEntryState(activeEntryId, starred = !isStarred)
+                                .onSuccess { toast.show(if (!isStarred) "已加入星标" else "已取消星标") }
+                                .onFailure { toast.show("操作失败", subtitle = it.message) }
                         }
                     },
-                    onClick = {
+                    onOpenOriginal = {
+                        val url = detail?.url.orEmpty()
+                        if (url.isNotBlank()) {
+                            openExternal(url)
+                        } else {
+                            toast.show("该文章缺少原文链接")
+                        }
+                    },
+                    onOpenTranslate = { translateSheet.show() },
+                    onOpenAppearance = { appearanceSheet.show() },
+                    onOpenFind = {
+                        hideChrome = false
+                        findBarOpen = true
+                    },
+                    onRetryExtract = triggerRetryExtract,
+                    onShare = shareArticle,
+                    onToggleRead = {
                         scope.launch {
                             store.setEntryState(activeEntryId, read = !isRead)
                                 .onSuccess { toast.show(if (isRead) "已标为未读" else "已标为已读") }
                                 .onFailure { toast.show("操作失败", subtitle = it.message) }
                         }
                     },
+                    onOpenFeed = openCurrentFeed,
+                    onEditFeed = {
+                        slice.feed?.let { target ->
+                            editingFeedTarget = target
+                            feedEditorSheet.show()
+                        }
+                    },
+                    modifier = Modifier.onSizeChanged { size ->
+                        if (size.height > 0) {
+                            measuredTopBarDp = with(density) { size.height.toDp().value }
+                        }
+                    },
+                )
+            }
+
+            // Inline find bar replacing the top bar on solid cs.surface
+            AnimatedVisibility(
+                visible = findBarOpen,
+                enter = slideInVertically(animationSpec = tween(160)) { -it } + fadeIn(animationSpec = tween(140)),
+                exit = slideOutVertically(animationSpec = tween(160)) { -it } + fadeOut(animationSpec = tween(140)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth(),
+            ) {
+                ArticleFindBar(
+                    query = findQuery,
+                    activeOrdinal = findActiveOrdinal,
+                    totalMatches = findTotalMatches,
+                    onQueryChange = { findQuery = it },
+                    onFindPrev = { webView.findNext(false) },
+                    onFindNext = { webView.findNext(true) },
+                    onClose = {
+                        findBarOpen = false
+                        findQuery = ""
+                    },
+                )
+            }
+
+            // Clean miuix bottom bar with [上一篇] [下一篇]
+            AnimatedVisibility(
+                visible = !hideChrome && !findBarOpen && hasAdjacent && detail != null && !loadingEntry && !extracting,
+                enter = slideInVertically(animationSpec = tween(160)) { it } + fadeIn(animationSpec = tween(140)),
+                exit = slideOutVertically(animationSpec = tween(160)) { it } + fadeOut(animationSpec = tween(140)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                ArticleBottomBar(
+                    hasPrev = slice.prevId != null,
+                    hasNext = slice.nextId != null,
+                    onPrev = { slice.prevId?.let(switchToArticle) },
+                    onNext = { slice.nextId?.let(switchToArticle) },
+                    modifier = Modifier.onSizeChanged { size ->
+                        if (size.height > 0) {
+                            measuredBottomBarDp = with(density) { size.height.toDp().value }
+                        }
+                    },
                 )
             }
         }
     }
+
+    ArticleTranslateSheet(
+        state = translateSheet,
+        translateMode = translateMode,
+        translating = translating,
+        translateDone = translateDone,
+        translateTotal = translateTotal,
+        hasTranslatedBlocks = translatedBlocks.isNotEmpty(),
+        translateError = translateError,
+        onSelectMode = { target ->
+            if (target == AiTranslateMode.ORIGINAL) {
+                translateMode = AiTranslateMode.ORIGINAL
+                pushTranslationToWebView(AiTranslateMode.ORIGINAL)
+            } else {
+                startTranslate(target, force = false)
+            }
+        },
+        onStopTranslate = {
+            translateJob?.cancel()
+            translateJob = null
+            translating = false
+        },
+        onRetranslate = {
+            startTranslate(
+                if (translateMode == AiTranslateMode.ORIGINAL) AiTranslateMode.BILINGUAL else translateMode,
+                force = true,
+            )
+        },
+    )
+
+    ArticleAppearanceSheet(
+        state = appearanceSheet,
+        fontSizeSp = slice.fontSizeSp,
+        lineHeight = slice.lineHeight,
+        onFontSizeChange = { next ->
+            store.updatePrefs { it.copy(articleFontSizeSp = next) }
+        },
+        onLineHeightChange = { next ->
+            store.updatePrefs { it.copy(articleLineHeight = next) }
+        },
+        onReset = {
+            store.updatePrefs {
+                it.copy(
+                    articleFontSizeSp = ReaderPrefs.DEFAULT_ARTICLE_FONT_SIZE_SP,
+                    articleLineHeight = ReaderPrefs.DEFAULT_ARTICLE_LINE_HEIGHT,
+                )
+            }
+        },
+    )
 
     editingFeedTarget?.let { targetFeed ->
         FeedEditorSheet(
@@ -1402,58 +1117,12 @@ fun ArticleScreen(
         )
     }
 
-    AppLightbox(
+    AppImageLightbox(
         state = lightboxState,
-        caption = {
-            if (lightboxUrls.size > 1) {
-                val fg = LocalContentColor.current
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppCapsuleSurface(
-                        shape = AppCapsuleShape,
-                        color = fg.copy(alpha = 0.16f),
-                        contentColor = fg,
-                        enabled = lightboxIndex > 0,
-                        onClick = { if (lightboxIndex > 0) lightboxIndex -= 1 },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .semantics { contentDescription = "上一张" },
-                    ) {
-                        AppIcon("chevron-left", size = 20.dp, tint = fg)
-                    }
-                    Text(
-                        text = "${lightboxIndex + 1} / ${lightboxUrls.size}",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = fg,
-                    )
-                    AppCapsuleSurface(
-                        shape = AppCapsuleShape,
-                        color = fg.copy(alpha = 0.16f),
-                        contentColor = fg,
-                        enabled = lightboxIndex < lightboxUrls.lastIndex,
-                        onClick = { if (lightboxIndex < lightboxUrls.lastIndex) lightboxIndex += 1 },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .semantics { contentDescription = "下一张" },
-                    ) {
-                        AppIcon("chevron-right", size = 20.dp, tint = fg)
-                    }
-                }
-            }
-        },
-    ) { key ->
-        if (key == LIGHTBOX_KEY) {
-            AsyncImage(
-                model = lightboxUrls.getOrNull(lightboxIndex).orEmpty(),
-                imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
+        urls = lightboxUrls,
+        initialIndex = lightboxIndex,
+        imageLoader = imageLoader,
+    )
 
     customVideoView?.let { fsView ->
         BackHandler {
@@ -1474,40 +1143,5 @@ fun ArticleScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-    }
-}
-
-// 胶囊展开 / 收起：沿用原来的 AppMotion.Present 节奏（response 0.42s、阻尼 0.86，尾部有极轻回弹），
-// 按像素阈值换算成高度弹簧，点开和滚动收起都更慢、更软
-private val CapsuleExpandSpec: FiniteAnimationSpec<IntSize> = AppMotion.Present.let { present ->
-    spring<IntSize>(
-        dampingRatio = present.dampingRatio,
-        stiffness = present.stiffness,
-        visibilityThreshold = IntSize(1, 1),
-    )
-}
-
-// 展开时上方操作由下往上错峰淡入：离底部把手最近的先出现，带回弹的短弹簧 + 轻微上浮
-@Composable
-private fun CapsuleStaggerItem(
-    index: Int,
-    content: @Composable () -> Unit,
-) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay(index * 45L)
-        progress.animateTo(1f, animationSpec = AppMotion.Pop)
-    }
-    Box(
-        modifier = Modifier.graphicsLayer {
-            val p = progress.value
-            alpha = p.coerceIn(0f, 1f)
-            val scale = 0.82f + 0.18f * p
-            scaleX = scale
-            scaleY = scale
-            translationY = (1f - p) * 12.dp.toPx()
-        },
-    ) {
-        content()
     }
 }

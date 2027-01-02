@@ -1,16 +1,17 @@
 package cn.coppea.rssreader.core.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,12 +26,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * B6 自建分段选择（替换旧 `MochiSegmentedControl` / `MochiSegmentedDefaults`）：
- * 胶囊轨道（`surfaceContainerHigh`）+ 选中块（`surfaceContainer`），各项等宽，点按即切换（不做拖拽选中块与果冻变形）。
- * 选项数 2–5 个、文字短时用；更多选项用 [AppChip]。
+ * Squircle-styled segmented control aligned with miuix / HyperOS surfaces:
+ * track uses `surfaceContainerHigh` (12dp squircle), active segment uses `surfaceContainer`
+ * (10dp squircle) with animated background transition.
  */
 @Composable
 fun AppSegmentedControl(
@@ -50,19 +52,40 @@ fun AppSegmentedControl(
         modifier = modifier
             .then(if (!enabled) Modifier.alpha(0.38f) else Modifier)
             .height(height)
-            .clip(AppCapsuleShape)
-            .background(cs.surfaceContainerHigh)
-            .padding(2.dp),
+            .squircleBackground(
+                color = cs.surfaceContainerHigh,
+                topStart = 12.dp,
+                topEnd = 12.dp,
+                bottomEnd = 12.dp,
+                bottomStart = 12.dp,
+            )
+            .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEachIndexed { index, label ->
             val isSelected = index == current
+            val segmentBg by animateColorAsState(
+                targetValue = if (isSelected) cs.surfaceContainer else Color.Transparent,
+                animationSpec = tween(durationMillis = 150),
+                label = "segmentBg",
+            )
+            val textColor by animateColorAsState(
+                targetValue = if (isSelected) cs.onSurface else cs.onSurfaceVariantSummary,
+                animationSpec = tween(durationMillis = 150),
+                label = "segmentText",
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(AppCapsuleShape)
-                    .background(if (isSelected) cs.surfaceContainer else Color.Transparent)
+                    .squircleBackground(
+                        color = segmentBg,
+                        topStart = 10.dp,
+                        topEnd = 10.dp,
+                        bottomEnd = 10.dp,
+                        bottomStart = 10.dp,
+                    )
+                    .clip(appRoundedShape(10.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = LocalIndication.current,
@@ -76,7 +99,7 @@ fun AppSegmentedControl(
                 Text(
                     text = label,
                     style = if (isSelected) selectedStyle else style,
-                    color = cs.onSurface,
+                    color = textColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     softWrap = false,

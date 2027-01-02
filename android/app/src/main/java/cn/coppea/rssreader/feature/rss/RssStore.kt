@@ -225,6 +225,10 @@ class RssStore(
             showThumbnails = prefsStore.getBoolean(KEY_SHOW_THUMBNAILS, true),
             defaultFilter = EntryFilter.fromWire(prefsStore.getString(KEY_DEFAULT_FILTER, "unread") ?: "unread"),
             volumeKeySwitch = prefsStore.getBoolean(KEY_VOLUME_KEY_SWITCH, false),
+            articleFontSizeSp = prefsStore.getInt(KEY_ARTICLE_FONT_SIZE_SP, ReaderPrefs.DEFAULT_ARTICLE_FONT_SIZE_SP)
+                .coerceIn(ReaderPrefs.MIN_ARTICLE_FONT_SIZE_SP, ReaderPrefs.MAX_ARTICLE_FONT_SIZE_SP),
+            articleLineHeight = prefsStore.getFloat(KEY_ARTICLE_LINE_HEIGHT, ReaderPrefs.DEFAULT_ARTICLE_LINE_HEIGHT)
+                .coerceIn(1.4f, 2.2f),
             bgSyncIntervalHours = prefsStore.getInt(KEY_BG_SYNC_HOURS, 2).coerceIn(0, 6),
             offlineWifiOnly = prefsStore.getBoolean(KEY_OFFLINE_WIFI_ONLY, true),
             offlineMaxArticles = prefsStore.getInt(KEY_OFFLINE_MAX_ARTICLES, OFFLINE_MAX_ARTICLES_DEFAULT)
@@ -358,6 +362,8 @@ class RssStore(
             putBoolean(KEY_SHOW_THUMBNAILS, next.showThumbnails)
             putString(KEY_DEFAULT_FILTER, next.defaultFilter.wire)
             putBoolean(KEY_VOLUME_KEY_SWITCH, next.volumeKeySwitch)
+            putInt(KEY_ARTICLE_FONT_SIZE_SP, next.articleFontSizeSp)
+            putFloat(KEY_ARTICLE_LINE_HEIGHT, next.articleLineHeight)
             putInt(KEY_BG_SYNC_HOURS, next.bgSyncIntervalHours)
             putBoolean(KEY_OFFLINE_WIFI_ONLY, next.offlineWifiOnly)
             putInt(KEY_OFFLINE_MAX_ARTICLES, next.offlineMaxArticles)
@@ -1122,6 +1128,50 @@ class RssStore(
         }
     }
 
+    /**
+     * Best-effort adjacent article prefetch: warms memory cache from SQLite first,
+     * then batch-fetches any remaining uncached IDs from the server.
+     */
+    suspend fun prefetchEntries(entryIds: List<Long>) {
+        val st = _state.value
+        val cfg = st.config
+        if (!cfg.isReady) return
+        val candidates = entryIds.distinct().filter { !st.entryCache.containsKey(it) }
+        if (candidates.isEmpty()) return
+
+        val missing = mutableListOf<Long>()
+        val localHits = withContext(ioDispatcher) {
+            val hits = mutableListOf<EntryDetailDto>()
+            for (id in candidates) {
+                val local = runCatching { storage.getEntryDetail(id) }.getOrNull()
+                if (local != null) {
+                    hits.add(local)
+                } else {
+                    missing.add(id)
+                }
+            }
+            hits
+        }
+        for (detail in localHits) {
+            val ov = _state.value.entryStateOverrides[detail.id]
+            val merged = if (ov != null) detail.copy(read = ov.first, starred = ov.second) else detail
+            putEntryInMemoryCache(merged)
+        }
+        if (missing.isEmpty()) return
+
+        val res = api.getEntriesContents(cfg.normalizedBase, cfg.apiToken, missing)
+        val fetched = res.getOrNull()?.items.orEmpty()
+        if (fetched.isEmpty()) return
+        withContext(ioDispatcher) {
+            runCatching { storage.upsertEntryDetails(fetched) }
+        }
+        for (detail in fetched) {
+            val ov = _state.value.entryStateOverrides[detail.id]
+            val merged = if (ov != null) detail.copy(read = ov.first, starred = ov.second) else detail
+            putEntryInMemoryCache(merged)
+        }
+    }
+
     suspend fun loadEntry(entryId: Long, force: Boolean = false): Result<EntryDetailDto> {
         val st = _state.value
         val cfg = st.config
@@ -1628,6 +1678,8 @@ class RssStore(
         const val KEY_DEFAULT_FILTER = "default_filter"
         // 沿用旧 key，之前开过“音量键翻页”的用户升级后开关保持开启，只是行为变为切篇。
         const val KEY_VOLUME_KEY_SWITCH = "volume_key_scroll"
+        const val KEY_ARTICLE_FONT_SIZE_SP = "article_font_size_sp"
+        const val KEY_ARTICLE_LINE_HEIGHT = "article_line_height"
         const val KEY_BG_SYNC_HOURS = "bg_sync_interval_hours"
         const val KEY_OFFLINE_WIFI_ONLY = "offline_wifi_only"
         const val KEY_OFFLINE_MAX_ARTICLES = "offline_max_articles"

@@ -18,11 +18,37 @@ fun ReadingSettingsScreen(
     val state by store.state.collectAsState()
     val defaultFilterOptions = remember { persistentListOf("未读", "全部") }
     val selectedDefaultFilterIdx = if (state.prefs.defaultFilter == EntryFilter.ALL) 1 else 0
+    val selectedFontSizeIdx = (state.prefs.articleFontSizeSp - ReaderPrefs.MIN_ARTICLE_FONT_SIZE_SP)
+        .coerceIn(0, ReaderPrefs.FONT_SIZE_OPTIONS.lastIndex)
+    val selectedLineHeightIdx = ReaderPrefs.lineHeightIndex(state.prefs.articleLineHeight)
 
     FeatureSettingsScaffold(
         title = "阅读与交互",
         navigationIcon = { MiuixBackButton() },
     ) {
+        MiuixListSection(
+            header = "正文排版",
+            footer = "字号与行距也可在阅读页右上角菜单「排版外观」中即时调整。",
+        ) {
+            MiuixPickerRow(
+                title = "正文字号",
+                options = ReaderPrefs.FONT_SIZE_LABELS,
+                selectedIndex = selectedFontSizeIdx,
+                onSelect = { idx ->
+                    val next = ReaderPrefs.FONT_SIZE_OPTIONS.getOrElse(idx) { ReaderPrefs.DEFAULT_ARTICLE_FONT_SIZE_SP }
+                    store.updatePrefs { it.copy(articleFontSizeSp = next) }
+                },
+            )
+            MiuixPickerRow(
+                title = "正文行距",
+                options = ReaderPrefs.LINE_HEIGHT_LABELS,
+                selectedIndex = selectedLineHeightIdx,
+                onSelect = { idx ->
+                    val next = ReaderPrefs.LINE_HEIGHT_OPTIONS.getOrElse(idx) { ReaderPrefs.DEFAULT_ARTICLE_LINE_HEIGHT }
+                    store.updatePrefs { it.copy(articleLineHeight = next) }
+                },
+            )
+        }
         MiuixListSection(
             header = "列表与交互",
             footer = "所有阅读与交互偏好均即时生效并自动保存在本机。",

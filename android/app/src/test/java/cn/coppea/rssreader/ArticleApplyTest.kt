@@ -35,6 +35,19 @@ class ArticleApplyTest {
     ).jsonObject
 
     @Test
+    fun buildShellDocumentSupportsPrewarmAndPoolReset() {
+        val shell = ArticleHtmlBuilder.buildShellDocument(isDark = false)
+        assertTrue(shell.contains("<html lang=\"zh-CN\" data-render-key=\"shell\">"))
+        assertTrue(shell.contains("id=\"ai-summary-inline\""))
+        assertTrue(shell.contains("id=\"content\""))
+        assertTrue(shell.contains("window.__applyArticle = function"))
+        assertTrue(shell.contains("window.__resetArticle = function"))
+        assertFalse(shell.contains("pull-refresh-top"))
+        assertFalse(shell.contains("pull-open-footer"))
+        assertFalse(shell.contains("status-bar-fade"))
+    }
+
+    @Test
     fun buildDocumentCarriesBaseAndRenderKeyForLoadGuard() {
         val html = ArticleHtmlBuilder.buildDocument(
             entry = sampleEntry(),
@@ -46,7 +59,6 @@ class ArticleApplyTest {
         )
         assertTrue(html.contains("<base id=\"article-base\" href=\"https://article.example.com/post/1\" />"))
         assertTrue(html.contains("<html lang=\"zh-CN\" data-render-key=\"feed:12:123:456\">"))
-        // 初次加载的整页也必须带原地切换入口
         assertTrue(html.contains("window.__applyArticle = function"))
     }
 
@@ -63,7 +75,7 @@ class ArticleApplyTest {
     }
 
     @Test
-    fun buildApplyArticleJsEmitsEscapedJsonPayload() {
+    fun buildApplyArticleJsEmitsEscapedJsonPayloadWithoutLegacyPullSlots() {
         val js = ArticleHtmlBuilder.buildApplyArticleJs(
             entry = sampleEntry(),
             bodyHtml = "<p>正文 <b>\"引号\"</b></p><img src=\"/img?u=1\" />",
@@ -74,20 +86,20 @@ class ArticleApplyTest {
         assertTrue(js.startsWith("window.__applyArticle && window.__applyArticle("))
         val payload = parsePayload(js)
         assertEquals("https://article.example.com/post/1", payload["baseUrl"]!!.jsonPrimitive.content)
-        // innerHTML 字段是转义后的 HTML；JS 解析 JSON 后会还原为原始字符
         assertTrue(payload["titleHtml"]!!.jsonPrimitive.content.contains("&lt;script&gt;"))
         assertTrue(payload["metaHtml"]!!.jsonPrimitive.content.contains("Test &lt;Feed&gt; &amp; &quot;Co&quot;"))
+        assertTrue(payload["metaHtml"]!!.jsonPrimitive.content.contains("class=\"meta-feed\""))
         assertTrue(payload["ruleHitHtml"]!!.jsonPrimitive.content.contains("命中规则：规则 &lt;A&gt;"))
         assertTrue(payload["warnHtml"]!!.jsonPrimitive.content.contains("Timeout &lt;504&gt;"))
         assertTrue(payload["warnHtml"]!!.jsonPrimitive.content.contains("id=\"warn-retry-btn\""))
         val body = payload["bodyHtml"]!!.jsonPrimitive.content
         assertTrue(body.contains("src=\"https://rss.example.com/img?u=1\""))
-        assertTrue(payload["pullTopHtml"]!!.jsonPrimitive.content.contains("id=\"pull-refresh-top\""))
-        assertTrue(payload["pullFooterHtml"]!!.jsonPrimitive.content.contains("id=\"pull-open-footer\""))
+        assertFalse(payload.containsKey("pullTopHtml"))
+        assertFalse(payload.containsKey("pullFooterHtml"))
     }
 
     @Test
-    fun buildApplyArticleJsOmitsPullHandlesAndUsesEmptyHintWhenNoUrlOrBody() {
+    fun buildApplyArticleJsUsesEmptyHintWhenNoBody() {
         val entry = sampleEntry().copy(url = "", ruleHits = emptyList(), extractionStatus = "ok", extractionError = null)
         val js = ArticleHtmlBuilder.buildApplyArticleJs(
             entry = entry,
@@ -99,8 +111,6 @@ class ArticleApplyTest {
         val payload = parsePayload(js)
         assertEquals("", payload["ruleHitHtml"]!!.jsonPrimitive.content)
         assertEquals("", payload["warnHtml"]!!.jsonPrimitive.content)
-        assertEquals("", payload["pullTopHtml"]!!.jsonPrimitive.content)
-        assertEquals("", payload["pullFooterHtml"]!!.jsonPrimitive.content)
         assertTrue(payload["bodyHtml"]!!.jsonPrimitive.content.contains("class=\"empty-hint\""))
     }
 }

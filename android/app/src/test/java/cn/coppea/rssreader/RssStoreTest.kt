@@ -1,6 +1,7 @@
 package cn.coppea.rssreader
 
 import cn.coppea.rssreader.core.security.SecretStore
+import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.EntryFilter
 import cn.coppea.rssreader.feature.rss.EntrySummaryDto
 import cn.coppea.rssreader.feature.rss.FeedDto
@@ -93,8 +94,13 @@ internal class InMemoryRssPrefsStore : RssPrefsStore {
 class RssStoreTest {
     private lateinit var server: HttpServer
     private lateinit var baseUrl: String
+    private lateinit var prefsStore: InMemoryRssPrefsStore
+    private lateinit var secretStore: InMemorySecretStore
     private lateinit var storage: InMemoryLocalRssStorage
     private lateinit var store: RssStore
+
+    @Volatile
+    private var lastRequestBody: String = ""
 
     @Volatile
     private var handler: (HttpExchange) -> Unit = { ex ->
@@ -105,16 +111,18 @@ class RssStoreTest {
     fun setUp() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { ex ->
-            ex.requestBody.use { it.readBytes() }
+            lastRequestBody = ex.requestBody.use { it.readBytes().toString(Charsets.UTF_8) }
             handler(ex)
         }
         server.start()
         baseUrl = "http://127.0.0.1:${server.address.port}"
+        prefsStore = InMemoryRssPrefsStore()
+        secretStore = InMemorySecretStore()
         storage = InMemoryLocalRssStorage()
         val http = OkHttpClient.Builder().build()
         store = RssStore(
-            prefsStore = InMemoryRssPrefsStore(),
-            secretStore = InMemorySecretStore(),
+            prefsStore = prefsStore,
+            secretStore = secretStore,
             api = RssClient(http, http),
             storage = storage,
             legacyCacheFile = null,
@@ -459,5 +467,49 @@ class RssStoreTest {
         assertNull(all.selectedGroup)
         assertEquals(2, timelineQueries.size)
         assertFalse(timelineQueries.last().contains("group="))
+    }
+
+    @Test
+    fun prefetchEntriesWarmsCacheSkippingExistingAndPersistsTypographyPrefs() = runBlocking {
+        val requestedBodies = mutableListOf<String>()
+        handler = { ex ->
+            when (ex.requestURI.path) {
+                "/api/entries/contents" -> {
+                    requestedBodies.add(lastRequestBody)
+                    respond(
+                        ex,
+                        200,
+                        """{"items":[{"id":2,"feed_id":1,"title":"文章2","feed_html":"<p>预取2</p>"}],"missingIds":[]}""",
+                    )
+                }
+                else -> respond(ex, 404, """{"error":"not found"}""")
+            }
+        }
+
+        // 预置 id=1 到本地 SQLite，id=2 走远端批量预取
+        storage.upsertEntryDetail(
+            EntryDetailDto(id = 1L, feedId = 1L, title = "文章1", feedHtml = "<p>本地1</p>"),
+        )
+        store.prefetchEntries(listOf(1L, 2L, 2L))
+        assertEquals(1, requestedBodies.size)
+        assertTrue(requestedBodies.first().contains("2"))
+        assertFalse(requestedBodies.first().contains("1"))
+        assertEquals("<p>本地1</p>", store.state.value.entryCache[1L]?.feedHtml)
+        assertEquals("<p>预取2</p>", store.state.value.entryCache[2L]?.feedHtml)
+
+        // 全部已命中内存缓存时不再发起网络请求
+        store.prefetchEntries(listOf(1L, 2L))
+        assertEquals(1, requestedBodies.size)
+
+        // 正文排版偏好持久化
+        store.updatePrefs { it.copy(articleFontSizeSp = 20, articleLineHeight = 1.95f) }
+        val reloaded = RssStore(
+            prefsStore = prefsStore,
+            secretStore = secretStore,
+            api = RssClient(OkHttpClient(), OkHttpClient()),
+            storage = storage,
+        )
+        assertEquals(20, reloaded.state.value.prefs.articleFontSizeSp)
+        assertEquals(1.95f, reloaded.state.value.prefs.articleLineHeight, 0.001f)
     }
 }

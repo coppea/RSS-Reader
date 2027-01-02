@@ -10,6 +10,7 @@ import cn.coppea.rssreader.core.network.HttpClientFactory
 import cn.coppea.rssreader.core.security.AndroidKeystoreSecretStore
 import cn.coppea.rssreader.core.security.SecretStore
 import cn.coppea.rssreader.core.ui.ClipboardHelper
+import cn.coppea.rssreader.feature.rss.ArticleWebViewPool
 import cn.coppea.rssreader.feature.rss.RssClient
 import cn.coppea.rssreader.feature.rss.RssStore
 import cn.coppea.rssreader.feature.rss.SqliteLocalRssStorage
@@ -33,6 +34,7 @@ class AppContainer(context: Context) {
 
     val secretStore: SecretStore = AndroidKeystoreSecretStore(appContext)
     val clipboardHelper: ClipboardHelper = ClipboardHelper(appContext)
+    val articleWebViewPool: ArticleWebViewPool = ArticleWebViewPool(appContext)
     val httpClient: OkHttpClient = HttpClientFactory.createDefaultClient()
     val streamHttpClient: OkHttpClient = HttpClientFactory.createStreamClient(httpClient)
     val refreshHttpClient: OkHttpClient = HttpClientFactory.createRefreshClient(httpClient)
