@@ -1,5 +1,6 @@
 package cn.coppea.rssreader
 
+import cn.coppea.rssreader.core.ui.AppIconSymbols
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
 import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.RuleHitDto
@@ -12,6 +13,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 
 class ArticleApplyTest {
 
@@ -171,5 +174,18 @@ class ArticleApplyTest {
         assertFalse(shouldShowArticleNavCapsule(hasPrev = true, hasNext = true, hideChrome = true, findBarOpen = false, extracting = false))
         assertFalse(shouldShowArticleNavCapsule(hasPrev = true, hasNext = true, hideChrome = false, findBarOpen = true, extracting = false))
         assertFalse(shouldShowArticleNavCapsule(hasPrev = true, hasNext = true, hideChrome = false, findBarOpen = false, extracting = true))
+    }
+
+    @Test
+    fun chevronUpAndDownRotateChevronForwardInsteadOfFullscreenCorners() {
+        val up = AppIconSymbols.resolveSpec("chevron-up")
+        val down = AppIconSymbols.resolveSpec("chevron-down")
+        val right = AppIconSymbols.resolveSpec("chevron-right")
+
+        assertEquals(MiuixIcons.Symbol.ChevronForward, up?.symbol)
+        assertEquals(-90f, up?.rotationDegrees)
+        assertEquals(MiuixIcons.Symbol.ChevronForward, down?.symbol)
+        assertEquals(90f, down?.rotationDegrees)
+        assertEquals(0f, right?.rotationDegrees)
     }
 }
