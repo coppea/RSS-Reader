@@ -109,17 +109,29 @@ class ArticleWebViewPool(private val appContext: Context) {
     private val jsonCodec = Json { ignoreUnknownKeys = true }
     private var idle: PooledArticleWebView? = null
     private var warmUpScheduled = false
+    private var lastDark: Boolean = false
 
     fun scheduleWarmUp(isDark: Boolean) {
+        lastDark = isDark
         if (warmUpScheduled) return
         warmUpScheduled = true
         Handler(Looper.getMainLooper()).post {
             Looper.myQueue().addIdleHandler {
                 if (idle == null) {
-                    runCatching { idle = createAndLoadShell(appContext, isDark) }
+                    runCatching { idle = createAndLoadShell(appContext, lastDark) }
                 }
                 false
             }
+        }
+    }
+
+    fun updateTheme(isDark: Boolean) {
+        lastDark = isDark
+        val pooled = idle ?: return
+        pooled.webView.setBackgroundColor(if (isDark) AndroidColor.BLACK else AndroidColor.WHITE)
+        if (pooled.shellReady) {
+            val theme = if (isDark) "dark" else "light"
+            pooled.webView.evaluateJavascript("document.documentElement.dataset.theme='$theme';", null)
         }
     }
 

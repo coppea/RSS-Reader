@@ -208,35 +208,36 @@ fun ScopedTimelineScreen(
             )
             when {
                 currentFeed != null -> {
+                    val feedMenuItems = remember(currentFeed.id, screenTitle, menuTint) {
+                        listOf(
+                            item("编辑订阅源", "pencil") { editorSheet.show() },
+                            item("刷新此订阅源", "refresh-cw") {
+                                scope.launch {
+                                    store.refreshSingleFeed(currentFeed.id, reloadGlobalTimeline = false)
+                                        .onSuccess { res ->
+                                            toast.show(screenTitle, subtitle = formatFeedRefreshResult(res))
+                                            loadPage(reset = true)
+                                        }
+                                        .onFailure { toast.show("刷新失败", subtitle = it.message) }
+                                }
+                            },
+                            item("全部标为已读", "check-check") {
+                                markAllReadWithUndo(
+                                    scope = scope,
+                                    store = store,
+                                    toast = toast,
+                                    feedId = currentFeed.id,
+                                    onSuccess = { scope.launch { loadPage(reset = true) } },
+                                    onUndone = { scope.launch { loadPage(reset = true) } },
+                                )
+                            },
+                            item("为此源新建规则", "filter") { onCreateRuleForFeed(currentFeed.id) },
+                            item("管理内容规则", "sliders-horizontal") { onOpenRules() },
+                            item("删除订阅源", "trash-2") { confirmDeleteFeed = true },
+                        )
+                    }
                     WindowIconDropdownMenu(
-                        entry = DropdownEntry(
-                            items = listOf(
-                                item("编辑订阅源", "pencil") { editorSheet.show() },
-                                item("刷新此订阅源", "refresh-cw") {
-                                    scope.launch {
-                                        store.refreshSingleFeed(currentFeed.id, reloadGlobalTimeline = false)
-                                            .onSuccess { res ->
-                                                toast.show(screenTitle, subtitle = formatFeedRefreshResult(res))
-                                                loadPage(reset = true)
-                                            }
-                                            .onFailure { toast.show("刷新失败", subtitle = it.message) }
-                                    }
-                                },
-                                item("全部标为已读", "check-check") {
-                                    markAllReadWithUndo(
-                                        scope = scope,
-                                        store = store,
-                                        toast = toast,
-                                        feedId = currentFeed.id,
-                                        onSuccess = { scope.launch { loadPage(reset = true) } },
-                                        onUndone = { scope.launch { loadPage(reset = true) } },
-                                    )
-                                },
-                                item("为此源新建规则", "filter") { onCreateRuleForFeed(currentFeed.id) },
-                                item("管理内容规则", "sliders-horizontal") { onOpenRules() },
-                                item("删除订阅源", "trash-2") { confirmDeleteFeed = true },
-                            ),
-                        ),
+                        entry = DropdownEntry(items = feedMenuItems),
                         modifier = Modifier.semantics { contentDescription = "订阅源操作" },
                     ) {
                         AppIcon("ellipsis", size = 19.dp)
@@ -244,23 +245,24 @@ fun ScopedTimelineScreen(
                 }
 
                 groupName != null -> {
+                    val groupMenuItems = remember(groupName, menuTint) {
+                        listOf(
+                            item("全部标为已读", "check-check") {
+                                markAllReadWithUndo(
+                                    scope = scope,
+                                    store = store,
+                                    toast = toast,
+                                    group = groupName,
+                                    onSuccess = { scope.launch { loadPage(reset = true) } },
+                                    onUndone = { scope.launch { loadPage(reset = true) } },
+                                )
+                            },
+                            item("为此分组新建规则", "filter") { onCreateRuleForGroup(groupName) },
+                            item("管理内容规则", "sliders-horizontal") { onOpenRules() },
+                        )
+                    }
                     WindowIconDropdownMenu(
-                        entry = DropdownEntry(
-                            items = listOf(
-                                item("全部标为已读", "check-check") {
-                                    markAllReadWithUndo(
-                                        scope = scope,
-                                        store = store,
-                                        toast = toast,
-                                        group = groupName,
-                                        onSuccess = { scope.launch { loadPage(reset = true) } },
-                                        onUndone = { scope.launch { loadPage(reset = true) } },
-                                    )
-                                },
-                                item("为此分组新建规则", "filter") { onCreateRuleForGroup(groupName) },
-                                item("管理内容规则", "sliders-horizontal") { onOpenRules() },
-                            ),
-                        ),
+                        entry = DropdownEntry(items = groupMenuItems),
                         modifier = Modifier.semantics { contentDescription = "分组操作" },
                     ) {
                         AppIcon("ellipsis", size = 19.dp)
@@ -343,7 +345,7 @@ fun ScopedTimelineScreen(
                 }
             }
 
-            displayedEntries.isEmpty() -> {
+            displayedEntries.isEmpty() && errorText.isNullOrBlank() -> {
                 item(key = "empty") {
                     val emptyMsg = when {
                         searchQuery.isNotBlank() -> "换个关键词试试，或切换到「全部」。"
@@ -354,6 +356,8 @@ fun ScopedTimelineScreen(
                     TimelineEmptyState(message = emptyMsg, slate = slate)
                 }
             }
+
+            displayedEntries.isEmpty() -> Unit
 
             else -> {
                 timelineEntriesSection(

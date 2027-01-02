@@ -173,6 +173,7 @@ fun SearchScreen(
                 query = searchInput,
                 onQueryChange = { searchInput = it },
                 placeholder = "搜索标题或正文",
+                autoFocus = true,
             )
         },
     ) {
@@ -200,7 +201,7 @@ fun SearchScreen(
                 }
             }
 
-            displayedEntries.isEmpty() -> {
+            displayedEntries.isEmpty() && errorText.isNullOrBlank() -> {
                 item(key = "empty") {
                     TimelineEmptyState(
                         message = "没有找到相关文章，换个关键词试试。",
@@ -208,6 +209,8 @@ fun SearchScreen(
                     )
                 }
             }
+
+            displayedEntries.isEmpty() -> Unit
 
             else -> {
                 timelineEntriesSection(

@@ -9,10 +9,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.navigation.AppNavEntry
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.RssTheme
@@ -69,8 +71,9 @@ internal fun homeTabChromeFor(state: RssUiState): HomeTabChrome = HomeTabChrome(
 fun RssReaderApp(container: AppContainer) {
     RssTheme {
         val isDark = appIsDark()
-        LaunchedEffect(Unit) {
+        LaunchedEffect(isDark) {
             container.articleWebViewPool.scheduleWarmUp(isDark)
+            container.articleWebViewPool.updateTheme(isDark)
         }
         // miuix-nav：栈里每项是「uid + 路由」。每次 push 换新 uid，允许同一路由在栈里出现多次
         // （同源时间线 / 同一篇文章会被反复打开）；uid 跟着栈一起存盘，进程重建后仍不冲突。
@@ -85,17 +88,20 @@ fun RssReaderApp(container: AppContainer) {
         }
         val tabState = rememberHomeTabState()
         val toast = rememberAppToastState()
+        val initialChrome = remember(container.rssStore) {
+            homeTabChromeFor(container.rssStore.state.value)
+        }
         val chromeFlow = remember(container.rssStore) {
             container.rssStore.state
                 .map(::homeTabChromeFor)
                 .distinctUntilChanged()
         }
-        // StateFlow 订阅后会立即发出当前值，初值用空壳即可，避免在组合期直接读 .value
-        val chrome by chromeFlow.collectAsState(initial = HomeTabChrome())
+        val chrome by chromeFlow.collectAsState(initial = initialChrome)
         val appScope = rememberCoroutineScope()
         val timelineListState = rememberLazyListState()
         val feedsListState = rememberLazyListState()
         var homeBarRevealTick by remember { mutableIntStateOf(0) }
+        var homeBarOffset by remember { mutableStateOf(0.dp) }
 
         // 顶栏返回按钮走这里——先让导航栈 pop，栈空时交给系统返回（等价返回键的兜底）。
         val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -149,6 +155,7 @@ fun RssReaderApp(container: AppContainer) {
                                 tabs = tabs,
                                 state = tabState,
                                 revealTick = homeBarRevealTick,
+                                onBottomBarHeightChange = { homeBarOffset = it },
                                 onReselect = { index ->
                                     appScope.launch {
                                         when (index) {
@@ -308,7 +315,11 @@ fun RssReaderApp(container: AppContainer) {
                 }
             }
 
-            AppToastHost(toast)
+            val isOnHome = (nav.backStack.lastOrNull() as? AppNavEntry)?.route is AppRoute.Home
+            AppToastHost(
+                state = toast,
+                bottomOffset = if (isOnHome) homeBarOffset else 0.dp,
+            )
         }
     }
 }

@@ -29,7 +29,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -43,10 +42,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.ui.LocalAppBottomBarInset
 import kotlinx.collections.immutable.ImmutableList
-import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
@@ -92,9 +91,9 @@ fun HomeTabHost(
     state: HomeTabState,
     onReselect: (Int) -> Unit = {},
     revealTick: Int = 0,
+    onBottomBarHeightChange: (Dp) -> Unit = {},
     content: @Composable (Int) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val background = MiuixTheme.colorScheme.surface
     val pagerState = rememberPagerState(initialPage = state.selectedIndex) { tabs.size }
@@ -104,6 +103,7 @@ fun HomeTabHost(
     val initialBarPx = navBottomPx + with(density) { NavigationBarDefaults.ItemHeight.roundToPx() }
     var barPx by remember { mutableIntStateOf(initialBarPx) }
     val bottomInset = with(density) { barPx.toDp() }
+    val barExtraDp = with(density) { (barPx - navBottomPx).coerceAtLeast(0).toDp() }
 
     val barHidden = remember { mutableStateOf(false) }
     val accumulated = remember { mutableFloatStateOf(0f) }
@@ -133,13 +133,17 @@ fun HomeTabHost(
         }
     }
 
-    // 点击 Tab 或程序切页：驱动 Pager
+    // 点击 Tab 或程序切页：瞬切驱动 Pager（零延迟，避免横穿中间页）
     LaunchedEffect(state.selectedIndex) {
         if (pagerState.currentPage != state.selectedIndex) {
-            pagerState.animateScrollToPage(state.selectedIndex)
+            pagerState.scrollToPage(state.selectedIndex)
         }
         barHidden.value = false
         accumulated.floatValue = 0f
+    }
+
+    LaunchedEffect(barHidden.value, barExtraDp) {
+        onBottomBarHeightChange(if (barHidden.value) 0.dp else barExtraDp)
     }
 
     // 手指左右滑切页完成后同步选中态（Pager 虽禁手势，留作保险）
@@ -199,7 +203,6 @@ fun HomeTabHost(
                                 state.select(index)
                                 barHidden.value = false
                                 accumulated.floatValue = 0f
-                                scope.launch { pagerState.animateScrollToPage(index) }
                             }
                         },
                         icon = tab.icon,

@@ -30,7 +30,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -295,67 +294,6 @@ fun MiuixSwitchRow(
         summary = subtitle,
         enabled = enabled,
     )
-}
-
-/**
- * 带候选标签的文本设置行：外观与 `TextFieldPreference` 一致，直接放进 `MiuixListSection` 卡片内。
- * 获焦且候选非空时在行下方内联展开横向候选胶囊；选中后先收起焦点再回调 [onSuggestionSelect]。
- */
-@Composable
-fun MiuixSuggestionRow(
-    title: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    suggestions: List<String>,
-    modifier: Modifier = Modifier,
-    placeholder: String = "",
-    enabled: Boolean = true,
-    onSuggestionSelect: (String) -> Unit = onValueChange,
-) {
-    val state = rememberTextFieldState(initialText = value)
-    val currentValue by rememberUpdatedState(value)
-    val currentOnValueChange by rememberUpdatedState(onValueChange)
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val focusManager = LocalFocusManager.current
-
-    LaunchedEffect(value) {
-        if (state.text.toString() != value) {
-            state.edit { replace(0, length, value) }
-        }
-    }
-    LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }.collect { text ->
-            if (text != currentValue) currentOnValueChange(text)
-        }
-    }
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        TextFieldPreference(
-            state = state,
-            title = title,
-            placeholder = placeholder,
-            enabled = enabled,
-            interactionSource = interactionSource,
-        )
-        if (enabled && focused && suggestions.isNotEmpty()) {
-            AppChipGroup(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
-            ) {
-                suggestions.forEach { item ->
-                    AppChip(
-                        label = item,
-                        selected = false,
-                        onClick = {
-                            focusManager.clearFocus()
-                            onSuggestionSelect(item)
-                        },
-                    )
-                }
-            }
-        }
-    }
 }
 
 /** 下拉选择行：点按在窗口级弹出选项列表，选中回调下标。 */

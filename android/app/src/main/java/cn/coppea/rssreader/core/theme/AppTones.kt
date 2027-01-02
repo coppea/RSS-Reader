@@ -19,9 +19,7 @@ enum class AppTone(
     Green(Color(0xFF248A3D), Color(0xFF30D158)),
     Blue(Color(0xFF3482FF), Color(0xFF277AF7)),
     Orange(Color(0xFFE67700), Color(0xFFFF9F0A)),
-    Purple(Color(0xFFAF52DE), Color(0xFFBF5AF2)),
     Teal(Color(0xFF0D9488), Color(0xFF40C8E0)),
-    Pink(Color(0xFFD6336C), Color(0xFFFF375F)),
     Indigo(Color(0xFF5856D6), Color(0xFF5E5CE6)),
     Slate(Color(0xFF636366), Color(0xFF98989D)),
 }

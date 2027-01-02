@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.AppCapsuleShape
 import cn.coppea.rssreader.core.ui.AppIcon
-import cn.coppea.rssreader.core.ui.AppPill
 import cn.coppea.rssreader.core.ui.AppSheetState
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
 import cn.coppea.rssreader.core.ui.MiuixListButton
@@ -134,7 +133,25 @@ internal fun CollapsedEntryRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AppPill(text = "折叠", tint = slate)
+                Box(
+                    modifier = Modifier
+                        .squircleBackground(
+                            color = softTint(slate),
+                            topStart = 6.dp,
+                            topEnd = 6.dp,
+                            bottomEnd = 6.dp,
+                            bottomStart = 6.dp,
+                        )
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "折叠",
+                        style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                        color = slate,
+                        maxLines = 1,
+                    )
+                }
                 Text(
                     text = entry.title.ifBlank { "无标题" },
                     style = MiuixTheme.textStyles.footnote1,

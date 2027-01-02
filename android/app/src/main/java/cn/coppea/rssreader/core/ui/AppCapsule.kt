@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -19,19 +18,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import cn.coppea.rssreader.core.theme.softTint
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * B6 自建缺口件（替代原 `MochiBadges.kt` 里的 `MochiCompactSurface` / `MochiPill`，只依赖 miuix 令牌）：
- * - [AppCapsuleSurface]：可点的胶囊/圆角底块（倒计时浮钮、上下篇、灯箱翻页等）；
- * - [AppPill]：静态/可点的语义色小胶囊（标签、规则摘要）。
+ * B6 自建缺口件：可点的胶囊/圆角底块（分组折叠热区、「全部」按钮等），只依赖 miuix 令牌。
  */
 @Composable
 fun AppCapsuleSurface(
@@ -62,48 +54,6 @@ fun AppCapsuleSurface(
                 .padding(contentPadding),
             contentAlignment = contentAlignment,
             content = content,
-        )
-    }
-}
-
-@Composable
-fun AppPill(
-    text: String,
-    tint: Color,
-    modifier: Modifier = Modifier,
-    containerColor: Color? = null,
-    maxWidth: Dp = Dp.Unspecified,
-    onClick: (() -> Unit)? = null,
-) {
-    val bg = containerColor ?: softTint(tint)
-    val boxModifier = modifier
-        .let { base -> if (maxWidth != Dp.Unspecified) base.widthIn(max = maxWidth) else base }
-        .clip(AppCapsuleShape)
-        .background(bg)
-        .then(
-            if (onClick != null) {
-                Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = LocalIndication.current,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-            } else {
-                Modifier
-            },
-        )
-        .padding(horizontal = 10.dp, vertical = 5.dp)
-
-    Box(
-        modifier = boxModifier,
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
-            color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

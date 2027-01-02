@@ -827,7 +827,7 @@ private fun FeedAvatarBadge(
             2 -> AppTone.Indigo
             3 -> AppTone.Orange
             4 -> AppTone.Green
-            else -> AppTone.Purple
+            else -> AppTone.Amber
         },
     )
     var iconLoaded by remember(iconUrl) { mutableStateOf(false) }

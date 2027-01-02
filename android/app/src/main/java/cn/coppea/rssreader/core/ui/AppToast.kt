@@ -1,16 +1,22 @@
 package cn.coppea.rssreader.core.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
@@ -41,6 +47,8 @@ class AppToastState internal constructor() {
         val scope = scope ?: return
         val message = subtitle?.takeIf { it.isNotBlank() }?.let { "$title\n$it" } ?: title
         scope.launch {
+            // 新提示顶掉旧提示，避免连续操作时排队连播。
+            hostState.currentSnackbarData?.dismiss()
             hostState.showSnackbar(
                 message = message,
                 duration = SnackbarDuration.Custom(ToastDurationMillis),
@@ -70,8 +78,16 @@ fun rememberAppToastState(): AppToastState = remember { AppToastState() }
  * 只有宿主自身占位，宿主之外的区域不拦触摸。
  */
 @Composable
-fun AppToastHost(state: AppToastState) {
+fun AppToastHost(
+    state: AppToastState,
+    bottomOffset: Dp = 0.dp,
+) {
     val scope = rememberCoroutineScope()
+    val animatedBottom by animateDpAsState(
+        targetValue = bottomOffset,
+        animationSpec = tween(durationMillis = 180),
+        label = "toastBottomOffset",
+    )
     DisposableEffect(state, scope) {
         state.scope = scope
         onDispose { state.scope = null }
@@ -80,7 +96,8 @@ fun AppToastHost(state: AppToastState) {
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
-            .imePadding(),
+            .imePadding()
+            .padding(bottom = animatedBottom),
         contentAlignment = Alignment.BottomCenter,
     ) {
         SnackbarHost(state = state.hostState)

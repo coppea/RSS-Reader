@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -51,7 +52,15 @@ fun AppEmptyState(
         if (icon != null) {
             CompositionLocalProvider(LocalContentColor provides cs.onSurfaceVariantSummary) {
                 Box(
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier
+                        .size(64.dp)
+                        .squircleBackground(
+                            color = cs.surfaceContainerHigh,
+                            topStart = 18.dp,
+                            topEnd = 18.dp,
+                            bottomEnd = 18.dp,
+                            bottomStart = 18.dp,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     icon()
