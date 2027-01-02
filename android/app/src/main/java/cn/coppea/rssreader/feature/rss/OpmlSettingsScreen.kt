@@ -5,20 +5,19 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MiuixBackButton
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.navigation.MochiBackButton
 
 @Composable
 fun OpmlSettingsScreen(
     store: RssStore,
-    toast: MochiToastState,
-    backTitle: (String) -> String,
+    toast: AppToastState,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -67,19 +66,19 @@ fun OpmlSettingsScreen(
 
     FeatureSettingsScaffold(
         title = "OPML 订阅迁移",
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
     ) {
-        MochiListSection(
+        MiuixListSection(
             header = "OPML 订阅迁移",
             footer = "可通过标准 OPML 文件批量导入或备份订阅源列表。",
         ) {
-            MochiListButton(
+            MiuixListButton(
                 text = "导入 OPML 文件",
                 onClick = {
                     importOpmlLauncher.launch(arrayOf("text/xml", "application/xml", "text/x-opml", "*/*"))
                 },
             )
-            MochiListButton(
+            MiuixListButton(
                 text = "导出 OPML 文件",
                 onClick = {
                     exportOpmlLauncher.launch("rss-reader-feeds.opml")

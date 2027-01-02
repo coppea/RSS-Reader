@@ -9,22 +9,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixBarButton
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiBarButton
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.basic.MochiListTextFieldRow
-import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListSection
 
 @Composable
 fun ServerSettingsScreen(
     store: RssStore,
-    toast: MochiToastState,
-    backTitle: (String) -> String,
+    toast: AppToastState,
     onSaved: () -> Unit,
 ) {
     val state by store.state.collectAsState()
@@ -87,23 +86,21 @@ fun ServerSettingsScreen(
     SettingsFormScaffold(
         title = "服务器连接",
         dirty = dirty,
-        backTitle = backTitle,
         form = form,
         actions = {
-            MochiBarButton(
+            MiuixBarButton(
                 text = if (saving) "保存中" else "保存",
                 onClick = { submitSave() },
                 enabled = dirty && !saving,
-                navId = "server.settings.save",
             )
         },
     ) {
-        MochiListSection(
+        MiuixListSection(
             header = "服务配置",
             footer = "公网地址仅支持 https://，本机或内网可使用 http://。Token 仅加密保存在本机 Android Keystore 中。",
         ) {
-            MochiListTextFieldRow(
-                label = "地址",
+            MiuixTextFieldRow(
+                title = "地址",
                 value = baseInput,
                 onValueChange = {
                     baseInput = it
@@ -112,8 +109,8 @@ fun ServerSettingsScreen(
                 placeholder = "https://rss.example.com",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
-            MochiListTextFieldRow(
-                label = "Token",
+            MiuixTextFieldRow(
+                title = "Token",
                 value = tokenInput,
                 onValueChange = {
                     tokenInput = it
@@ -122,7 +119,7 @@ fun ServerSettingsScreen(
                 placeholder = "APP_TOKEN",
                 secure = true,
             )
-            MochiListButton(
+            MiuixListButton(
                 text = if (testing) "正在测试连接…" else "测试连接",
                 onClick = { submitTest() },
             )
@@ -131,8 +128,8 @@ fun ServerSettingsScreen(
         SettingsFormError(form)
 
         if (state.config.base.isNotBlank() || state.config.apiToken.isNotBlank()) {
-            MochiListSection {
-                MochiListButton(
+            MiuixListSection {
+                MiuixListButton(
                     text = "清空本地配置",
                     destructive = true,
                     centered = true,
@@ -142,16 +139,16 @@ fun ServerSettingsScreen(
         }
     }
 
-    MochiDialog(
+    MiuixDialog(
         visible = confirmClear,
         onDismissRequest = { confirmClear = false },
         title = "清空服务配置？",
         message = "将删除本机安全存储的服务器地址、Token 以及本地文章缓存。",
         actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel) {
                 confirmClear = false
             },
-            MochiDialogAction("清空", MochiDialogActionRole.Destructive) {
+            MiuixDialogAction("清空", MiuixDialogActionRole.Destructive) {
                 confirmClear = false
                 store.clearConfig()
                     .onSuccess {

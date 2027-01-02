@@ -60,6 +60,5 @@
 -keep class androidx.work.impl.diagnostics.DiagnosticsReceiver { *; }
 -keep class androidx.work.impl.utils.ForceStopRunnable$BroadcastReceiver { *; }
 
-# Coil & Mochi Compose
+# Coil
 -dontwarn coil.**
--dontwarn ui.feice.mochi.**

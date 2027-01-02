@@ -17,31 +17,29 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppSheetState
+import cn.coppea.rssreader.core.ui.AppSuggestionField
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixBarButton
+import cn.coppea.rssreader.core.ui.MiuixBarIconButton
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListDisclosure
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixSheet
+import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiBarButton
-import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiListTextFieldRow
-import ui.feice.mochi.basic.MochiSheet
-import ui.feice.mochi.basic.MochiSheetContent
-import ui.feice.mochi.basic.MochiSheetHeader
-import ui.feice.mochi.basic.MochiSheetState
-import ui.feice.mochi.basic.MochiSuggestionField
-import ui.feice.mochi.basic.MochiSwitch
-import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListDisclosure
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
+import top.yukonga.miuix.kmp.basic.Switch
 
 @Composable
 fun FeedEditorSheet(
-    state: MochiSheetState,
+    state: AppSheetState,
     editingFeed: FeedDto?,
     initialUrl: String = "",
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     onCreateRuleForFeed: ((Long) -> Unit)? = null,
     onDeleted: () -> Unit = {},
     onDone: () -> Unit = {},
@@ -124,138 +122,135 @@ fun FeedEditorSheet(
         }
     }
 
-    MochiSheet(state = state) {
-        MochiSheetHeader(
-            title = if (isNew) "添加订阅源" else "编辑订阅源",
-            navigationIcon = {
-                MochiBarIconButton(
-                    onClick = { state.hide() },
-                    modifier = Modifier.semantics { contentDescription = "关闭" },
-                ) {
-                    MochiLucideIcon("x")
-                }
-            },
-            actions = {
-                MochiBarButton(
-                    text = if (saving) "保存中" else "保存",
-                    onClick = ::submit,
-                    enabled = !saving,
-                    navId = "feed.editor.save",
-                )
-            },
-        )
-        MochiSheetContent {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.padding(bottom = 18.dp),
+    MiuixSheet(
+        state = state,
+        title = if (isNew) "添加订阅源" else "编辑订阅源",
+        startAction = {
+            MiuixBarIconButton(
+                onClick = { state.hide() },
+                modifier = Modifier.semantics { contentDescription = "关闭" },
             ) {
-                MochiListSection(header = "基本信息") {
-                    if (isNew) {
-                        MochiListTextFieldRow(
-                            label = "地址",
-                            value = urlInput,
-                            onValueChange = {
-                                urlInput = it
-                                errorText = null
-                            },
-                            placeholder = "https://example.com/feed.xml 或 rsshub://路由",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        )
-                    } else {
-                        MochiListRow(
-                            title = "订阅地址",
-                            subtitle = editingFeed.url,
-                        )
-                    }
-                    MochiListTextFieldRow(
-                        label = "名称",
-                        value = titleInput,
-                        onValueChange = { titleInput = it },
-                        placeholder = if (isNew) "留空自动读取" else "订阅源备注名称",
+                AppIcon("x")
+            }
+        },
+        endAction = {
+            MiuixBarButton(
+                text = if (saving) "保存中" else "保存",
+                onClick = ::submit,
+                enabled = !saving,
+            )
+        },
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(bottom = 18.dp),
+        ) {
+            MiuixListSection(header = "基本信息") {
+                if (isNew) {
+                    MiuixTextFieldRow(
+                        title = "地址",
+                        value = urlInput,
+                        onValueChange = {
+                            urlInput = it
+                            errorText = null
+                        },
+                        placeholder = "https://example.com/feed.xml 或 rsshub://路由",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                } else {
+                    MiuixListRow(
+                        title = "订阅地址",
+                        subtitle = editingFeed.url,
                     )
                 }
-
-                // 分组：可自由输入，也带出已有分组候选，避免手输误差产生重复分组。
-                MochiSuggestionField(
-                    value = groupInput,
-                    onValueChange = { groupInput = it },
-                    suggestions = groupSuggestions,
-                    placeholder = "分组（默认）",
-                    modifier = Modifier.fillMaxWidth(),
+                MiuixTextFieldRow(
+                    title = "名称",
+                    value = titleInput,
+                    onValueChange = { titleInput = it },
+                    placeholder = if (isNew) "留空自动读取" else "订阅源备注名称",
                 )
+            }
 
-                if (!errorText.isNullOrBlank()) {
-                    MochiListSection {
-                        MochiListRow(
-                            title = "保存失败",
-                            subtitle = errorText,
-                            destructive = true,
-                        )
-                    }
+            // 分组：可自由输入，也带出已有分组候选，避免手输误差产生重复分组。
+            AppSuggestionField(
+                value = groupInput,
+                onValueChange = { groupInput = it },
+                suggestions = groupSuggestions,
+                placeholder = "分组（默认）",
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (!errorText.isNullOrBlank()) {
+                MiuixListSection {
+                    MiuixListRow(
+                        title = "保存失败",
+                        subtitle = errorText,
+                        destructive = true,
+                    )
                 }
+            }
 
-                MochiListSection {
-                    MochiListDisclosure(
-                        title = "高级选项",
-                        subtitle = if (isNew) "代理、抓取原文" else "代理、抓取原文、定时更新",
-                        expanded = advancedExpanded,
-                        onExpandedChange = { advancedExpanded = it },
-                    ) {
-                        MochiListRow(
-                            title = "走海外代理/中继",
-                            subtitle = "适用于国内直连超时的源",
+            MiuixListSection {
+                MiuixListDisclosure(
+                    title = "高级选项",
+                    subtitle = if (isNew) "代理、抓取原文" else "代理、抓取原文、定时更新",
+                    expanded = advancedExpanded,
+                    onExpandedChange = { advancedExpanded = it },
+                ) {
+                    MiuixListRow(
+                        title = "走海外代理/中继",
+                        subtitle = "适用于国内直连超时的源",
+                        trailing = {
+                            Switch(
+                                checked = useProxy,
+                                onCheckedChange = { useProxy = it },
+                            )
+                        },
+                    )
+                    MiuixListRow(
+                        title = "自动抓取原文",
+                        subtitle = "新文章入库时提前抓取正文，只对之后入库的文章生效",
+                        trailing = {
+                            Switch(
+                                checked = fetchFulltext,
+                                onCheckedChange = { fetchFulltext = it },
+                            )
+                        },
+                    )
+                    if (!isNew) {
+                        MiuixListRow(
+                            title = "启用定时更新",
                             trailing = {
-                                MochiSwitch(
-                                    checked = useProxy,
-                                    onCheckedChange = { useProxy = it },
+                                Switch(
+                                    checked = enabled,
+                                    onCheckedChange = { enabled = it },
                                 )
                             },
                         )
-                        MochiListRow(
-                            title = "自动抓取原文",
-                            subtitle = "新文章入库时提前抓取正文，只对之后入库的文章生效",
-                            trailing = {
-                                MochiSwitch(
-                                    checked = fetchFulltext,
-                                    onCheckedChange = { fetchFulltext = it },
-                                )
-                            },
-                        )
-                        if (!isNew) {
-                            MochiListRow(
-                                title = "启用定时更新",
-                                trailing = {
-                                    MochiSwitch(
-                                        checked = enabled,
-                                        onCheckedChange = { enabled = it },
-                                    )
-                                },
-                            )
-                        }
                     }
                 }
+            }
 
-                if (!isNew) {
-                    if (onCreateRuleForFeed != null) {
-                        MochiListSection(header = "内容规则") {
-                            MochiListButton(
-                                text = "为此源新建内容规则",
-                                onClick = {
-                                    val feedId = editingFeed.id
-                                    state.hide()
-                                    onCreateRuleForFeed(feedId)
-                                },
-                            )
-                        }
-                    }
-                    MochiListSection {
-                        MochiListButton(
-                            text = "删除此订阅源",
-                            destructive = true,
-                            centered = true,
-                            onClick = { confirmDelete = true },
+            if (!isNew) {
+                if (onCreateRuleForFeed != null) {
+                    MiuixListSection(header = "内容规则") {
+                        MiuixListButton(
+                            text = "为此源新建内容规则",
+                            onClick = {
+                                val feedId = editingFeed.id
+                                state.hide()
+                                onCreateRuleForFeed(feedId)
+                            },
                         )
                     }
+                }
+                MiuixListSection {
+                    MiuixListButton(
+                        text = "删除此订阅源",
+                        destructive = true,
+                        centered = true,
+                        onClick = { confirmDelete = true },
+                    )
                 }
             }
         }

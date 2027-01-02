@@ -25,7 +25,12 @@ val hasReleaseSigning = releaseKeystoreFile.exists() &&
 
 android {
     namespace = "cn.coppea.rssreader"
-    compileSdk = 36
+    // miuix 0.9.5-rc08 的 AAR 元数据要求 compileSdk >= 37.2（仅编译期，targetSdk 仍为 35）
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     testBuildType = "release"
 
     defaultConfig {
@@ -72,9 +77,7 @@ android {
         }
     }
 
-    // mochi-compose maps low-latency sound effects directly from uncompressed APK bytes
     androidResources {
-        noCompress += listOf("wav")
         localeFilters += listOf("zh", "zh-rCN", "en")
     }
 
@@ -93,9 +96,10 @@ android {
         }
     }
 
+    // miuix 0.9.5-rc08 的产物是 Java 21 字节码；miuix-nav 的内联函数要求模块本身也用 JVM 21 编译
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildFeatures {
@@ -111,22 +115,6 @@ android {
         sarifReport = false
         textReport = false
         abortOnError = true
-        error += setOf(
-            "MochiDefaultClickable",
-            "MochiDotJoinedText",
-            "MochiNestedCard",
-            "MochiMultipleHeroButtons",
-            "MochiGradientBackground",
-            "MochiEmojiText",
-            "MochiCircularCorner",
-            "MochiListRowPress",
-            "MochiUnauthorizedBorder",
-            "MochiUnauthorizedShadow",
-            "MochiHardcodedShadow",
-            "MochiInstantIcon",
-            "MochiInstantCounter",
-            "MochiDoubleSizeAnimation",
-        )
     }
 
     testOptions {
@@ -152,15 +140,16 @@ androidComponents {
 
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
+        jvmTarget.set(JvmTarget.JVM_21)
     }
 }
 
 dependencies {
-    implementation(libs.mochi.compose)
-    implementation(libs.mochi.icons)
-    implementation(libs.mochi.ios)
-    implementation(libs.mochi.nav.typed)
+    // miuix（HyperOS 观感组件库）
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
+    implementation(libs.miuix.icons.symbol)
+    implementation(libs.miuix.nav)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

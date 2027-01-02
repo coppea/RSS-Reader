@@ -1,8 +1,20 @@
 package cn.coppea.rssreader.feature.rss
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import top.yukonga.miuix.kmp.theme.Colors
+import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
+import java.util.Locale
+import kotlin.math.roundToInt
+
 /**
  * 正文 WebView 全部主题色的唯一来源。
  * `buildDocument` 的 `:root` 变量与 `buildStyleUpdateJs` 的运行时更新都从这里生成，避免两处手写漂移。
+ *
+ * B1 起取值不再手写 iOS hex，而是从 miuix 的 Colors 槽位派生（见 [from]），27 个 CSS 变量名保持不变；
+ * 迁移期 `of(isDark)` 使用 miuix 默认浅/深色方案（与 MiuixTheme + ColorSchemeMode.System 一致，不启用 Monet）。
+ * 唯一例外：`--ai-*` 的强调色（紫色）在 miuix 色板里没有对应槽位，保留应用级固定紫色，透明度由深浅色推导。
  */
 class ArticlePalette(
     val bg: String,
@@ -64,66 +76,62 @@ class ArticlePalette(
     )
 
     companion object {
-        val Dark = ArticlePalette(
-            bg = "#000000",
-            fg = "#F2F2F7",
-            trFg = "#D1D1D6",
-            muted = "#98989D",
-            accent = "#FF9F0A",
-            quoteBg = "#1C1C1E",
-            border = "#2C2C2E",
-            codeBg = "#1C1C1E",
-            pullBg = "rgba(28,28,30,0.94)",
-            pullArmedBg = "rgba(44,32,12,0.96)",
-            statusFadeStart = "rgba(0,0,0,0.88)",
-            statusFadeMid = "rgba(0,0,0,0.42)",
-            statusFadeEnd = "rgba(0,0,0,0)",
-            metaFeedBg = "rgba(255,159,10,0.20)",
-            trBorder = "rgba(255,159,10,0.45)",
-            linkBorder = "rgba(255,159,10,0.35)",
-            warnBg = "rgba(255,159,10,0.18)",
-            warnFg = "#FF9F0A",
-            aiAccent = "#BF5AF2",
-            aiAccentSoft = "rgba(191,90,242,0.22)",
-            aiBorder = "rgba(191,90,242,0.36)",
-            aiBorderActive = "rgba(191,90,242,0.62)",
-            aiBg = "rgba(191,90,242,0.08)",
-            aiBgActive = "rgba(191,90,242,0.13)",
-            aiBtnBg = "rgba(120,120,128,0.32)",
-            aiDanger = "#FF453A",
-            aiDangerSoft = "rgba(255,69,58,0.18)",
-        )
+        /** 应用级 AI 强调色：miuix 色板无紫色槽位，固定取值，深浅色各一档。 */
+        private val AiAccentLight = Color(0xFFAF52DE)
+        private val AiAccentDark = Color(0xFFBF5AF2)
 
-        val Light = ArticlePalette(
-            bg = "#FFFFFF",
-            fg = "#1C1C1E",
-            trFg = "#3A3A3C",
-            muted = "#6E6E73",
-            accent = "#E67700",
-            quoteBg = "#F2F2F7",
-            border = "#E5E5EA",
-            codeBg = "#F5F5F7",
-            pullBg = "rgba(255,255,255,0.96)",
-            pullArmedBg = "rgba(255,247,237,0.98)",
-            statusFadeStart = "rgba(255,255,255,0.88)",
-            statusFadeMid = "rgba(255,255,255,0.42)",
-            statusFadeEnd = "rgba(255,255,255,0)",
-            metaFeedBg = "rgba(230,119,0,0.12)",
-            trBorder = "rgba(230,119,0,0.45)",
-            linkBorder = "rgba(230,119,0,0.35)",
-            warnBg = "rgba(217,119,6,0.12)",
-            warnFg = "#B45309",
-            aiAccent = "#AF52DE",
-            aiAccentSoft = "rgba(175,82,222,0.12)",
-            aiBorder = "rgba(175,82,222,0.30)",
-            aiBorderActive = "rgba(175,82,222,0.55)",
-            aiBg = "rgba(175,82,222,0.05)",
-            aiBgActive = "rgba(175,82,222,0.08)",
-            aiBtnBg = "rgba(120,120,128,0.14)",
-            aiDanger = "#D70015",
-            aiDangerSoft = "rgba(215,0,21,0.08)",
-        )
+        private val darkPalette: ArticlePalette by lazy { from(darkColorScheme()) }
+        private val lightPalette: ArticlePalette by lazy { from(lightColorScheme()) }
 
-        fun of(isDark: Boolean): ArticlePalette = if (isDark) Dark else Light
+        fun of(isDark: Boolean): ArticlePalette = if (isDark) darkPalette else lightPalette
+
+        /** 槽位映射：深色底用 surface（#000000 纯黑）、浅色底用 background（#FFFFFF 纯白），其余取 miuix 语义槽。 */
+        fun from(c: Colors): ArticlePalette {
+            val dark = c.background.luminance() < 0.5f
+            val page = if (dark) c.surface else c.background
+            val aiAccent = if (dark) AiAccentDark else AiAccentLight
+            return ArticlePalette(
+                bg = page.toCss(),
+                fg = c.onSurface.toCss(),
+                trFg = c.onSurfaceSecondary.toCss(),
+                muted = c.onSurfaceVariantSummary.toCss(),
+                accent = c.primary.toCss(),
+                quoteBg = c.surfaceContainerHigh.toCss(),
+                border = c.outline.toCss(),
+                codeBg = c.surfaceContainer.toCss(),
+                pullBg = page.copy(alpha = 0.94f).toCss(),
+                pullArmedBg = c.primary.copy(alpha = 0.16f).toCss(),
+                statusFadeStart = page.copy(alpha = 0.88f).toCss(),
+                statusFadeMid = page.copy(alpha = 0.42f).toCss(),
+                statusFadeEnd = page.copy(alpha = 0f).toCss(),
+                metaFeedBg = c.primary.copy(alpha = 0.18f).toCss(),
+                trBorder = c.primary.copy(alpha = 0.45f).toCss(),
+                linkBorder = c.primary.copy(alpha = 0.35f).toCss(),
+                warnBg = c.error.copy(alpha = 0.14f).toCss(),
+                warnFg = c.error.toCss(),
+                aiAccent = aiAccent.toCss(),
+                aiAccentSoft = aiAccent.copy(alpha = if (dark) 0.22f else 0.12f).toCss(),
+                aiBorder = aiAccent.copy(alpha = if (dark) 0.36f else 0.30f).toCss(),
+                aiBorderActive = aiAccent.copy(alpha = if (dark) 0.62f else 0.55f).toCss(),
+                aiBg = aiAccent.copy(alpha = if (dark) 0.08f else 0.05f).toCss(),
+                aiBgActive = aiAccent.copy(alpha = if (dark) 0.13f else 0.08f).toCss(),
+                aiBtnBg = c.onSurface.copy(alpha = if (dark) 0.14f else 0.08f).toCss(),
+                aiDanger = c.error.toCss(),
+                aiDangerSoft = c.error.copy(alpha = if (dark) 0.18f else 0.08f).toCss(),
+            )
+        }
+
+        private fun Color.toCss(): String {
+            val r = (red * 255f).roundToInt().coerceIn(0, 255)
+            val g = (green * 255f).roundToInt().coerceIn(0, 255)
+            val b = (blue * 255f).roundToInt().coerceIn(0, 255)
+            return if (alpha >= 0.999f) {
+                String.format(Locale.US, "#%02X%02X%02X", r, g, b)
+            } else if (alpha <= 0f) {
+                String.format(Locale.US, "rgba(%d,%d,%d,0)", r, g, b)
+            } else {
+                String.format(Locale.US, "rgba(%d,%d,%d,%.2f)", r, g, b, alpha)
+            }
+        }
     }
 }

@@ -9,30 +9,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import cn.coppea.rssreader.core.ui.MochiListTrailingValue
+import cn.coppea.rssreader.core.ui.AppEmptyState
+import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppLoadMore
+import cn.coppea.rssreader.core.ui.AppSwipeAction
+import cn.coppea.rssreader.core.ui.AppSwipeRow
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.LoadMoreState
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
+import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
+import cn.coppea.rssreader.core.ui.rows
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiActivityIndicator
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiLoadMore
-import ui.feice.mochi.list.MochiLoadMoreState
-import ui.feice.mochi.list.MochiSwipeAction
-import ui.feice.mochi.list.MochiSwipeRow
-import ui.feice.mochi.list.mochiListSection
-import ui.feice.mochi.list.rows
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 
 /**
  * 时间线行左右滑「松手即执行」的武装阈值：滑过行宽 1/4 即触发（实际取 max(行宽×0.25, 按钮槽宽+32dp)）。
- * 库默认 0.6 约需滑 60% 行宽（K90 上约 217dp），配合 [TimelineSwipeActionWidth] 可降到约 100dp。
+ * 自研 [AppSwipeRow] 默认 0.6 约需滑 60% 行宽，这里显式传 0.25 配合 [TimelineSwipeActionWidth]，K90 上约 100dp。
  */
 internal const val TimelineSwipeFullFraction = 0.25f
 
@@ -53,11 +54,11 @@ internal fun buildTimelineReadAction(
     slate: Color,
     scope: CoroutineScope,
     store: RssStore,
-    toast: MochiToastState,
-): MochiSwipeAction = MochiSwipeAction(
+    toast: AppToastState,
+): AppSwipeAction = AppSwipeAction(
     label = if (entry.read) "未读" else "已读",
     color = if (entry.read) slate else blue,
-    onClick = {
+    onTrigger = {
         val targetRead = !entry.read
         scope.launch {
             store.setEntryState(entry.id, read = targetRead)
@@ -78,7 +79,7 @@ internal fun buildTimelineReadAction(
         }
     },
     icon = { tint ->
-        MochiLucideIcon(
+        AppIcon(
             name = if (entry.read) "mail" else "check",
             size = 18.dp,
             tint = tint,
@@ -91,11 +92,11 @@ internal fun buildTimelineStarAction(
     amber: Color,
     scope: CoroutineScope,
     store: RssStore,
-    toast: MochiToastState,
-): MochiSwipeAction = MochiSwipeAction(
+    toast: AppToastState,
+): AppSwipeAction = AppSwipeAction(
     label = if (entry.starred) "取消星标" else "星标",
     color = amber,
-    onClick = {
+    onTrigger = {
         val targetStar = !entry.starred
         scope.launch {
             store.setEntryState(entry.id, starred = targetStar)
@@ -103,7 +104,7 @@ internal fun buildTimelineStarAction(
                 .onFailure { toast.show("更新失败", subtitle = it.message) }
         }
     },
-    icon = { tint -> MochiLucideIcon("star", size = 18.dp, tint = tint) },
+    icon = { tint -> AppIcon("star", size = 18.dp, tint = tint) },
 )
 
 /**
@@ -114,7 +115,7 @@ internal fun buildTimelineStarAction(
 internal fun markAllReadWithUndo(
     scope: CoroutineScope,
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     feedId: Long? = null,
     group: String? = null,
     onSuccess: (() -> Unit)? = null,
@@ -153,13 +154,13 @@ internal fun markAllReadWithUndo(
 }
 
 internal fun LazyListScope.timelineErrorBanner(error: String, onRetry: () -> Unit) {
-    mochiListSection(key = "error-banner") {
+    miuixListSection(key = "error-banner") {
         row(key = "error-banner-row") {
-            MochiListRow(
+            MiuixListRow(
                 title = "加载失败",
                 subtitle = error,
                 trailing = {
-                    MochiListTrailingValue("重试")
+                    MiuixListTrailingValue("重试")
                 },
                 onClick = onRetry,
             )
@@ -175,16 +176,19 @@ internal fun TimelineLoadingItem(orange: Color) {
             .padding(vertical = 64.dp),
         contentAlignment = Alignment.Center,
     ) {
-        MochiActivityIndicator(size = 24.dp, color = orange)
+        CircularProgressIndicator(
+            size = 24.dp,
+            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange),
+        )
     }
 }
 
 @Composable
 internal fun TimelineEmptyState(message: String, slate: Color) {
-    MochiEmptyState(
+    AppEmptyState(
         title = "暂无文章",
         message = message,
-        icon = { MochiLucideIcon("inbox", size = 34.dp, tint = slate) },
+        icon = { AppIcon("inbox", size = 34.dp, tint = slate) },
         modifier = Modifier.padding(top = 36.dp),
     )
 }
@@ -209,18 +213,18 @@ internal fun LazyListScope.timelineEntriesSection(
     onLongPress: (EntrySummaryDto) -> Unit,
     scope: CoroutineScope,
     store: RssStore,
-    toast: MochiToastState,
-    loadMoreState: MochiLoadMoreState,
+    toast: AppToastState,
+    loadMoreState: LoadMoreState,
     onLoadMore: () -> Unit,
     footer: String = TIMELINE_SWIPE_FOOTER,
 ) {
-    mochiListSection(
+    miuixListSection(
         key = sectionKey,
         footer = footer,
     ) {
         rows(entries, key = { it.id }) { entry ->
             val isCollapsed = entry.ruleState == "collapsed" && entry.id !in expandedCollapsedIds
-            MochiSwipeRow(
+            AppSwipeRow(
                 actions = listOf(
                     buildTimelineReadAction(
                         entry = entry,
@@ -275,7 +279,7 @@ internal fun LazyListScope.timelineEntriesSection(
         }
 
         row(key = "load-more") {
-            MochiLoadMore(
+            AppLoadMore(
                 state = loadMoreState,
                 onLoadMore = onLoadMore,
                 retryText = "重试",
@@ -294,7 +298,7 @@ internal fun LazyListScope.timelineEntriesSection(
 internal fun markRangeReadWithUndo(
     scope: CoroutineScope,
     store: RssStore,
-    toast: MochiToastState,
+    toast: AppToastState,
     entries: List<EntrySummaryDto>,
     targetId: Long,
     above: Boolean,
@@ -333,14 +337,14 @@ internal fun ConfirmDeleteFeedDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    MochiDialog(
+    MiuixDialog(
         visible = visible,
         onDismissRequest = onDismiss,
         title = "删除「$feedDisplayName」？",
         message = "该订阅源及其关联文章都会从服务端删除，无法恢复。",
         actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel, onClick = onDismiss),
-            MochiDialogAction("删除", MochiDialogActionRole.Destructive, onClick = onConfirm),
+            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel, onClick = onDismiss),
+            MiuixDialogAction("删除", MiuixDialogActionRole.Destructive, onClick = onConfirm),
         ),
     )
 }

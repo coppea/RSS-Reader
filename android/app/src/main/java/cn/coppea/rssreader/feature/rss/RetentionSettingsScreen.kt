@@ -8,19 +8,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
-import cn.coppea.rssreader.core.ui.MochiListTrailingValue
+import cn.coppea.rssreader.core.ui.MiuixBackButton
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
+import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListPickerRow
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.navigation.MochiBackButton
 
 private val RETENTION_OPTIONS = listOf(30, 60, 90, 180, 365, 0)
 private val RETENTION_LABELS = persistentListOf("保留 30 天", "保留 60 天", "保留 90 天", "保留 180 天", "保留 365 天", "永久保留")
@@ -28,8 +28,7 @@ private val RETENTION_LABELS = persistentListOf("保留 30 天", "保留 60 天"
 @Composable
 fun RetentionSettingsScreen(
     store: RssStore,
-    toast: MochiToastState,
-    backTitle: (String) -> String,
+    toast: AppToastState,
 ) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -52,22 +51,22 @@ fun RetentionSettingsScreen(
 
     FeatureSettingsScaffold(
         title = "文章留存与清理",
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
     ) {
-        MochiListSection(
+        MiuixListSection(
             header = "文章留存与清理",
             footer = "自动清理仅删除超期且未加星标的旧文章，星标文章永久保留。",
         ) {
-            MochiListRow(
+            MiuixListRow(
                 title = "可清理旧文章",
                 subtitle = ret?.lastPurgeAt?.let { "上次清理：${RssFormatters.relativeTime(it)}" },
                 trailing = if (expirableText != null) {
-                    { MochiListTrailingValue(expirableText) }
+                    { MiuixListTrailingValue(expirableText) }
                 } else {
                     null
                 },
             )
-            MochiListPickerRow(
+            MiuixPickerRow(
                 title = "文章保留天数",
                 options = RETENTION_LABELS,
                 selectedIndex = selectedRetIdx,
@@ -85,16 +84,16 @@ fun RetentionSettingsScreen(
             )
         }
 
-        MochiListSection {
-            MochiListButton(
+        MiuixListSection {
+            MiuixListButton(
                 text = if (purging) "正在清理…" else "立即清理过期未星标文章",
                 destructive = true,
                 centered = true,
                 onClick = {
-                    if (purging) return@MochiListButton
+                    if (purging) return@MiuixListButton
                     if (ret == null || ret.retentionDays <= 0) {
                         toast.show("请先选择大于 0 的保留天数")
-                        return@MochiListButton
+                        return@MiuixListButton
                     }
                     confirmPurge = true
                 },
@@ -102,16 +101,16 @@ fun RetentionSettingsScreen(
         }
     }
 
-    MochiDialog(
+    MiuixDialog(
         visible = confirmPurge,
         onDismissRequest = { confirmPurge = false },
         title = "清理过期文章？",
         message = "将立即删除超过当前留存天数且未加星标的旧文章，星标文章不受影响。",
         actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel) {
                 confirmPurge = false
             },
-            MochiDialogAction("清理", MochiDialogActionRole.Destructive) {
+            MiuixDialogAction("清理", MiuixDialogActionRole.Destructive) {
                 confirmPurge = false
                 purging = true
                 scope.launch {

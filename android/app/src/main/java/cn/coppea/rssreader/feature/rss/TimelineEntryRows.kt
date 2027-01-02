@@ -1,5 +1,6 @@
 package cn.coppea.rssreader.feature.rss
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,23 +33,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.surfaceVariantTint
-import cn.coppea.rssreader.core.ui.MochiPill
+import cn.coppea.rssreader.core.ui.AppCapsuleShape
+import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppPill
+import cn.coppea.rssreader.core.ui.AppSheetState
+import cn.coppea.rssreader.core.ui.MiuixBarIconButton
+import cn.coppea.rssreader.core.ui.MiuixListButton
+import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixSheet
+import cn.coppea.rssreader.core.ui.appRoundedShape
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiSheet
-import ui.feice.mochi.basic.MochiSheetContent
-import ui.feice.mochi.basic.MochiSheetHeader
-import ui.feice.mochi.basic.MochiSheetState
-import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glow.mochiPressIndication
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.shape.MochiCapsule
-import ui.feice.mochi.shape.MochiRoundedRectangle
-import ui.feice.mochi.theme.MochiTheme
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun EntrySummaryDto.withStateOverride(
     overrides: Map<Long, Pair<Boolean, Boolean>>,
@@ -67,39 +65,38 @@ internal fun CollapsedEntryRow(
     slate: Color,
     onExpand: () -> Unit,
 ) {
-    val cs = MochiTheme.colorScheme
+    val cs = MiuixTheme.colorScheme
     val reason = entry.ruleHits.firstOrNull()?.ruleName?.takeIf { it.isNotBlank() } ?: "规则命中"
-    val rowShape = MochiRoundedRectangle(0.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = mochiPressIndication(rowShape),
+                indication = LocalIndication.current,
                 onClick = onExpand,
             )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MochiPill(text = "折叠", tint = slate)
+        AppPill(text = "折叠", tint = slate)
         Text(
             text = entry.title.ifBlank { "无标题" },
-            style = MochiTheme.textStyles.footnote,
-            color = cs.onSurfaceVariant,
+            style = MiuixTheme.textStyles.footnote1,
+            color = cs.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Text(
             text = reason,
-            style = MochiTheme.textStyles.footnote,
-            color = cs.onSurfaceVariant,
+            style = MiuixTheme.textStyles.footnote1,
+            color = cs.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 92.dp),
         )
-        MochiLucideIcon("chevron-down", size = 14.dp, tint = cs.onSurfaceVariant)
+        AppIcon("chevron-down", size = 14.dp, tint = cs.onSurfaceVariantSummary)
     }
 }
 
@@ -119,7 +116,7 @@ internal fun TimelineEntryRow(
     onLabelClick: ((String) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val cs = MochiTheme.colorScheme
+    val cs = MiuixTheme.colorScheme
     val feedLabel = remember(entry.feedTitle, entry.feedSiteUrl) {
         RssFormatters.displayFeedName(entry.feedTitle, entry.feedSiteUrl)
     }
@@ -134,13 +131,12 @@ internal fun TimelineEntryRow(
     var useProxy by remember(entry.id) { mutableStateOf(false) }
     val activeThumb = if (useProxy && proxyThumb != null) proxyThumb else directThumb
 
-    val rowShape = MochiRoundedRectangle(0.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = mochiPressIndication(rowShape),
+                indication = LocalIndication.current,
                 onClick = onClick,
             )
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -153,10 +149,10 @@ internal fun TimelineEntryRow(
         ) {
             Text(
                 text = entry.title.ifBlank { "无标题" },
-                style = MochiTheme.textStyles.body.copy(
+                style = MiuixTheme.textStyles.body1.copy(
                     fontWeight = if (entry.read) FontWeight.Normal else FontWeight.Bold,
                 ),
-                color = if (entry.read) cs.onSurfaceVariant else cs.onSurface,
+                color = if (entry.read) cs.onSurfaceVariantSummary else cs.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -164,8 +160,8 @@ internal fun TimelineEntryRow(
             if (entry.snippet.isNotBlank()) {
                 Text(
                     text = entry.snippet,
-                    style = MochiTheme.textStyles.footnote,
-                    color = cs.onSurfaceVariant,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = cs.onSurfaceVariantSummary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -180,14 +176,14 @@ internal fun TimelineEntryRow(
                     Box(
                         modifier = Modifier
                             .size(6.dp)
-                            .clip(MochiCapsule)
+                            .clip(AppCapsuleShape)
                             .background(orange),
                     )
                 }
                 Text(
                     text = feedLabel,
-                    style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.Medium),
-                    color = cs.onSurfaceVariant,
+                    style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                    color = cs.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 148.dp),
@@ -195,19 +191,19 @@ internal fun TimelineEntryRow(
                 if (relTime.isNotEmpty()) {
                     Text(
                         text = relTime,
-                        style = MochiTheme.textStyles.footnote,
-                        color = cs.onSurfaceVariant.copy(alpha = 0.72f),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = cs.onSurfaceVariantSummary.copy(alpha = 0.72f),
                         maxLines = 1,
                     )
                 }
                 if (entry.hasVideo) {
-                    MochiPill(text = "视频", tint = purple)
+                    AppPill(text = "视频", tint = purple)
                 }
                 if (entry.starred) {
-                    MochiLucideIcon("star", size = 13.dp, tint = amber)
+                    AppIcon("star", size = 13.dp, tint = amber)
                 }
                 entry.labels.take(2).forEach { label ->
-                    MochiPill(
+                    AppPill(
                         text = label,
                         tint = cs.primary,
                         maxWidth = 96.dp,
@@ -223,7 +219,7 @@ internal fun TimelineEntryRow(
                 if (hitNames.isNotEmpty()) {
                     Text(
                         text = "命中规则：$hitNames",
-                        style = MochiTheme.textStyles.footnote,
+                        style = MiuixTheme.textStyles.footnote1,
                         color = amber,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -233,7 +229,7 @@ internal fun TimelineEntryRow(
         }
 
         if (showThumbnail && activeThumb != null) {
-            val thumbShape = MochiRoundedRectangle(10.dp)
+            val thumbShape = appRoundedShape(10.dp)
             val context = LocalContext.current
             val density = LocalDensity.current
             val thumbW = with(density) { 76.dp.roundToPx() }
@@ -270,55 +266,53 @@ internal fun TimelineEntryRow(
 
 @Composable
 internal fun EntryQuickActionSheet(
-    state: MochiSheetState,
+    state: AppSheetState,
     entry: EntrySummaryDto?,
     onMarkAboveRead: (EntrySummaryDto) -> Unit,
     onMarkBelowRead: (EntrySummaryDto) -> Unit,
 ) {
-    val cs = MochiTheme.colorScheme
-    MochiSheet(state = state) {
-        val target = entry
-        MochiSheetHeader(
-            title = "批量已读",
-            navigationIcon = {
-                MochiBarIconButton(
-                    onClick = { state.hide() },
-                    modifier = Modifier.semantics { contentDescription = "关闭" },
-                ) {
-                    MochiLucideIcon("x")
-                }
-            },
-        )
-        MochiSheetContent {
-            if (target != null) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(bottom = 18.dp),
-                ) {
-                    Text(
-                        text = target.title.ifBlank { "无标题" },
-                        style = MochiTheme.textStyles.footnote,
-                        color = cs.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+    val cs = MiuixTheme.colorScheme
+    val target = entry
+    MiuixSheet(
+        state = state,
+        title = "批量已读",
+        startAction = {
+            MiuixBarIconButton(
+                onClick = { state.hide() },
+                modifier = Modifier.semantics { contentDescription = "关闭" },
+            ) {
+                AppIcon("x")
+            }
+        },
+    ) {
+        if (target != null) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(bottom = 18.dp),
+            ) {
+                Text(
+                    text = target.title.ifBlank { "无标题" },
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = cs.onSurfaceVariantSummary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                MiuixListSection {
+                    MiuixListButton(
+                        text = "此条及以上标为已读",
+                        onClick = {
+                            state.hide()
+                            onMarkAboveRead(target)
+                        },
                     )
-                    MochiListSection {
-                        MochiListButton(
-                            text = "此条及以上标为已读",
-                            onClick = {
-                                state.hide()
-                                onMarkAboveRead(target)
-                            },
-                        )
-                        MochiListButton(
-                            text = "此条及以下标为已读",
-                            onClick = {
-                                state.hide()
-                                onMarkBelowRead(target)
-                            },
-                        )
-                    }
+                    MiuixListButton(
+                        text = "此条及以下标为已读",
+                        onClick = {
+                            state.hide()
+                            onMarkBelowRead(target)
+                        },
+                    )
                 }
             }
         }

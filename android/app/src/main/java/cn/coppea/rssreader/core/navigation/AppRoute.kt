@@ -2,9 +2,11 @@ package cn.coppea.rssreader.core.navigation
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import top.yukonga.miuix.kmp.nav.core.NavKey
 
+/** 应用的全部页面路由；实现 miuix-nav 的 [NavKey]，可直接进返回栈并随 `rememberNavController` 持久化。 */
 @Serializable
-sealed interface AppRoute {
+sealed interface AppRoute : NavKey {
     @Serializable
     @SerialName("home")
     data object Home : AppRoute

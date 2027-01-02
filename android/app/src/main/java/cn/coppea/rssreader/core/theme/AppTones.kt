@@ -3,11 +3,12 @@ package cn.coppea.rssreader.core.theme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
-import ui.feice.mochi.theme.MochiTheme
+import androidx.compose.ui.graphics.luminance
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * Harmonious iOS system-inspired light/dark adaptive semantic tones.
- * Dark mode variants are lifted for crisp readability on OLED pure black canvases.
+ * 应用级语义色（订阅源头像底、标签色块、状态强调），不并入 MiuixTheme 的色槽。
+ * 深浅判定跟随 miuix 主题（与官方 glass 指南同口径：背景亮度 < 0.5 视为深色）。
  */
 enum class AppTone(
     val light: Color,
@@ -27,19 +28,23 @@ enum class AppTone(
 
 @Composable
 @ReadOnlyComposable
+fun appIsDark(): Boolean = MiuixTheme.colorScheme.background.luminance() < 0.5f
+
+@Composable
+@ReadOnlyComposable
 fun appTone(tone: AppTone): Color =
-    if (MochiTheme.colorScheme.isDark) tone.dark else tone.light
+    if (appIsDark()) tone.dark else tone.light
 
 @Composable
 @ReadOnlyComposable
 fun softTint(color: Color): Color =
     color.copy(
-        alpha = if (MochiTheme.colorScheme.isDark) 0.20f else 0.12f,
+        alpha = if (appIsDark()) 0.20f else 0.12f,
     )
 
 @Composable
 @ReadOnlyComposable
 fun surfaceVariantTint(): Color =
-    MochiTheme.colorScheme.surfaceVariant.copy(
-        alpha = if (MochiTheme.colorScheme.isDark) 0.55f else 0.70f,
+    MiuixTheme.colorScheme.surfaceVariant.copy(
+        alpha = if (appIsDark()) 0.55f else 0.70f,
     )

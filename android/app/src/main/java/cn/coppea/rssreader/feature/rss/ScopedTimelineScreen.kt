@@ -20,25 +20,25 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppSegmentedControl
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.LoadMoreEffect
+import cn.coppea.rssreader.core.ui.MiuixBackButton
+import cn.coppea.rssreader.core.ui.MiuixBarIconButton
+import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixSearchField
+import cn.coppea.rssreader.core.ui.miuixListSection
+import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiBarIconDropdown
-import ui.feice.mochi.basic.MochiItem
-import ui.feice.mochi.basic.MochiPageMenuHost
-import ui.feice.mochi.basic.MochiSearchBar
-import ui.feice.mochi.basic.MochiSegmentedControl
-import ui.feice.mochi.basic.MochiSegmentedDefaults
-import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.basic.rememberSaveableMochiSheetState
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiLoadMoreEffect
-import ui.feice.mochi.list.mochiListSection
-import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
+import top.yukonga.miuix.kmp.basic.DropdownDefaults
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.menu.WindowIconDropdownMenu
 
 private val SCOPED_FILTERS = listOf(EntryFilter.UNREAD, EntryFilter.ALL, EntryFilter.STARRED)
 private val SCOPED_FILTER_LABELS = persistentListOf("未读", "全部", "星标")
@@ -48,8 +48,7 @@ fun ScopedTimelineScreen(
     route: AppRoute.ScopedTimeline,
     store: RssStore,
     imageLoader: ImageLoader,
-    toast: MochiToastState,
-    backTitle: (String) -> String,
+    toast: AppToastState,
     onOpenArticle: (Long) -> Unit,
     onCreateRuleForFeed: (Long) -> Unit = {},
     onCreateRuleForGroup: (String) -> Unit = {},
@@ -83,11 +82,10 @@ fun ScopedTimelineScreen(
     var errorText by remember { mutableStateOf<String?>(null) }
     var loadMoreError by remember { mutableStateOf<String?>(null) }
     var confirmDeleteFeed by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
     var expandedCollapsedIds by remember(activeFilter) { mutableStateOf(setOf<Long>()) }
     var actionEntry by remember { mutableStateOf<EntrySummaryDto?>(null) }
-    val editorSheet = rememberSaveableMochiSheetState()
-    val actionSheet = rememberSaveableMochiSheetState()
+    val editorSheet = rememberAppSheetState()
+    val actionSheet = rememberAppSheetState()
 
     val currentFeed = route.feedId?.let { id -> state.feeds.firstOrNull { it.id == id } }
     val screenTitle = currentFeed?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) } ?: route.title
@@ -164,78 +162,31 @@ fun ScopedTimelineScreen(
         hasMore = hasMore && errorText.isNullOrBlank() && displayedEntries.isNotEmpty(),
     )
 
-    MochiLoadMoreEffect(
+    LoadMoreEffect(
         listState = listState,
         state = loadMoreState,
         onLoadMore = { scope.launch { loadPage(reset = false) } },
     )
 
-    val feedMenuItems = remember {
-        persistentListOf(
-            MochiItem(
-                label = "编辑订阅源",
-                icon = { tint -> MochiLucideIcon("pencil", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "刷新此订阅源",
-                icon = { tint -> MochiLucideIcon("refresh-cw", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "全部标为已读",
-                icon = { tint -> MochiLucideIcon("check-check", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "为此源新建规则",
-                divider = true,
-                icon = { tint -> MochiLucideIcon("filter", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "管理内容规则",
-                icon = { tint -> MochiLucideIcon("sliders-horizontal", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "删除订阅源",
-                divider = true,
-                icon = { tint -> MochiLucideIcon("trash-2", size = 18.dp, tint = tint) },
-            ),
-        )
-    }
-
-    val groupMenuItems = remember {
-        persistentListOf(
-            MochiItem(
-                label = "全部标为已读",
-                icon = { tint -> MochiLucideIcon("check-check", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "为此分组新建规则",
-                divider = true,
-                icon = { tint -> MochiLucideIcon("filter", size = 18.dp, tint = tint) },
-            ),
-            MochiItem(
-                label = "管理内容规则",
-                icon = { tint -> MochiLucideIcon("sliders-horizontal", size = 18.dp, tint = tint) },
-            ),
-        )
-    }
-
-    MochiPageMenuHost {
-        MochiLazyCompactTitleScaffold(
-            title = screenTitle,
-            listState = listState,
-            navigationIcon = { MochiBackButton(history = backTitle) },
-            actions = {
-                when {
-                    currentFeed != null -> {
-                        MochiBarIconDropdown(
-                            expanded = menuOpen,
-                            onExpandedChange = { menuOpen = it },
-                            items = feedMenuItems,
-                            onItemClick = { index ->
-                                menuOpen = false
-                                when (index) {
-                                    0 -> editorSheet.show()
-                                    1 -> scope.launch {
+    MiuixLazyScaffold(
+        title = screenTitle,
+        listState = listState,
+        navigationIcon = { MiuixBackButton() },
+        actions = {
+            val menuTint = DropdownDefaults.dropdownColors().contentColor
+            fun item(text: String, icon: String, onClick: () -> Unit) = DropdownItem(
+                text = text,
+                icon = { _ -> AppIcon(icon, size = 18.dp, tint = menuTint) },
+                onClick = onClick,
+            )
+            when {
+                currentFeed != null -> {
+                    WindowIconDropdownMenu(
+                        entry = DropdownEntry(
+                            items = listOf(
+                                item("编辑订阅源", "pencil") { editorSheet.show() },
+                                item("刷新此订阅源", "refresh-cw") {
+                                    scope.launch {
                                         store.refreshSingleFeed(currentFeed.id, reloadGlobalTimeline = false)
                                             .onSuccess { res ->
                                                 toast.show(screenTitle, subtitle = formatFeedRefreshResult(res))
@@ -243,7 +194,9 @@ fun ScopedTimelineScreen(
                                             }
                                             .onFailure { toast.show("刷新失败", subtitle = it.message) }
                                     }
-                                    2 -> markAllReadWithUndo(
+                                },
+                                item("全部标为已读", "check-check") {
+                                    markAllReadWithUndo(
                                         scope = scope,
                                         store = store,
                                         toast = toast,
@@ -251,28 +204,24 @@ fun ScopedTimelineScreen(
                                         onSuccess = { scope.launch { loadPage(reset = true) } },
                                         onUndone = { scope.launch { loadPage(reset = true) } },
                                     )
-                                    3 -> onCreateRuleForFeed(currentFeed.id)
-                                    4 -> onOpenRules()
-                                    5 -> confirmDeleteFeed = true
-                                }
-                            },
-                            navId = "scoped.feed.menu",
-                            contentKey = "feed-menu",
-                            modifier = Modifier.semantics { contentDescription = "订阅源操作" },
-                        ) {
-                            MochiLucideIcon("ellipsis", size = 19.dp)
-                        }
+                                },
+                                item("为此源新建规则", "filter") { onCreateRuleForFeed(currentFeed.id) },
+                                item("管理内容规则", "sliders-horizontal") { onOpenRules() },
+                                item("删除订阅源", "trash-2") { confirmDeleteFeed = true },
+                            ),
+                        ),
+                        modifier = Modifier.semantics { contentDescription = "订阅源操作" },
+                    ) {
+                        AppIcon("ellipsis", size = 19.dp)
                     }
+                }
 
-                    groupName != null -> {
-                        MochiBarIconDropdown(
-                            expanded = menuOpen,
-                            onExpandedChange = { menuOpen = it },
-                            items = groupMenuItems,
-                            onItemClick = { index ->
-                                menuOpen = false
-                                when (index) {
-                                    0 -> markAllReadWithUndo(
+                groupName != null -> {
+                    WindowIconDropdownMenu(
+                        entry = DropdownEntry(
+                            items = listOf(
+                                item("全部标为已读", "check-check") {
+                                    markAllReadWithUndo(
                                         scope = scope,
                                         store = store,
                                         toast = toast,
@@ -280,148 +229,144 @@ fun ScopedTimelineScreen(
                                         onSuccess = { scope.launch { loadPage(reset = true) } },
                                         onUndone = { scope.launch { loadPage(reset = true) } },
                                     )
-                                    1 -> onCreateRuleForGroup(groupName)
-                                    2 -> onOpenRules()
-                                }
-                            },
-                            navId = "scoped.group.menu",
-                            contentKey = "group-menu",
-                            modifier = Modifier.semantics { contentDescription = "分组操作" },
-                        ) {
-                            MochiLucideIcon("ellipsis", size = 19.dp)
-                        }
+                                },
+                                item("为此分组新建规则", "filter") { onCreateRuleForGroup(groupName) },
+                                item("管理内容规则", "sliders-horizontal") { onOpenRules() },
+                            ),
+                        ),
+                        modifier = Modifier.semantics { contentDescription = "分组操作" },
+                    ) {
+                        AppIcon("ellipsis", size = 19.dp)
                     }
+                }
 
-                    !isLocked && displayedEntries.any { !it.read } -> {
-                        MochiBarIconButton(
-                            onClick = {
-                                markAllReadWithUndo(
-                                    scope = scope,
-                                    store = store,
-                                    toast = toast,
-                                    feedId = route.feedId,
-                                    group = if (route.feedId == null) route.group else null,
-                                    onSuccess = { scope.launch { loadPage(reset = true) } },
-                                    onUndone = { scope.launch { loadPage(reset = true) } },
-                                )
-                            },
-                            navId = "scoped.markall",
-                            contentKey = "markall",
-                            modifier = Modifier.semantics { contentDescription = "全部标为已读" },
-                        ) {
-                            MochiLucideIcon("check-check", size = 19.dp)
-                        }
+                !isLocked && displayedEntries.any { !it.read } -> {
+                    MiuixBarIconButton(
+                        onClick = {
+                            markAllReadWithUndo(
+                                scope = scope,
+                                store = store,
+                                toast = toast,
+                                feedId = route.feedId,
+                                group = if (route.feedId == null) route.group else null,
+                                onSuccess = { scope.launch { loadPage(reset = true) } },
+                                onUndone = { scope.launch { loadPage(reset = true) } },
+                            )
+                        },
+                        modifier = Modifier.semantics { contentDescription = "全部标为已读" },
+                    ) {
+                        AppIcon("check-check", size = 19.dp)
                     }
                 }
-            },
-            searchBar = {
-                MochiSearchBar(
-                    query = searchInput,
-                    onQueryChange = { searchInput = it },
-                    placeholder = "搜索当前列表",
+            }
+        },
+        searchBar = {
+            MiuixSearchField(
+                query = searchInput,
+                onQueryChange = { searchInput = it },
+                placeholder = "搜索当前列表",
+            )
+        },
+        onRefresh = {
+            val res = store.refreshScope(route.feedId, reloadGlobalTimeline = false)
+            if (res.isFailure) {
+                toast.show("刷新失败", subtitle = res.exceptionOrNull()?.message)
+            }
+            loadPage(reset = true)
+        },
+    ) {
+        if (!isLocked) {
+            item(key = "filter-segment") {
+                AppSegmentedControl(
+                    selectedIndex = selectedFilterIdx,
+                    onSelect = { idx ->
+                        activeFilter = SCOPED_FILTERS.getOrElse(idx) { EntryFilter.UNREAD }
+                    },
+                    items = SCOPED_FILTER_LABELS,
+                    height = 34.dp,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            },
-            onRefresh = {
-                val res = store.refreshScope(route.feedId, reloadGlobalTimeline = false)
-                if (res.isFailure) {
-                    toast.show("刷新失败", subtitle = res.exceptionOrNull()?.message)
-                }
-                loadPage(reset = true)
-            },
-        ) {
-            if (!isLocked) {
-                item(key = "filter-segment") {
-                    MochiSegmentedControl(
-                        selectedIndex = selectedFilterIdx,
-                        onSelect = { idx ->
-                            activeFilter = SCOPED_FILTERS.getOrElse(idx) { EntryFilter.UNREAD }
-                        },
-                        items = SCOPED_FILTER_LABELS,
-                        behavior = MochiSegmentedDefaults.behavior(height = 34.dp),
-                        modifier = Modifier.fillMaxWidth(),
+            }
+        }
+
+        if (!selectedLabel.isNullOrBlank()) {
+            miuixListSection(key = "label-filter") {
+                row(key = "label-filter-row") {
+                    MiuixListRow(
+                        title = "标签筛选：$selectedLabel",
+                        value = "清除",
+                        onClick = { selectedLabel = null },
                     )
                 }
             }
+        }
 
-            if (!selectedLabel.isNullOrBlank()) {
-                mochiListSection(key = "label-filter") {
-                    row(key = "label-filter-row") {
-                        MochiListRow(
-                            title = "标签筛选：$selectedLabel",
-                            value = "清除",
-                            onClick = { selectedLabel = null },
-                        )
-                    }
+        val errorBanner = errorText
+        if (!errorBanner.isNullOrBlank()) {
+            timelineErrorBanner(
+                error = errorBanner,
+                onRetry = { scope.launch { loadPage(reset = true) } },
+            )
+        }
+
+        when {
+            loading && displayedEntries.isEmpty() -> {
+                item(key = "loading") {
+                    TimelineLoadingItem(orange)
                 }
             }
 
-            val errorBanner = errorText
-            if (!errorBanner.isNullOrBlank()) {
-                timelineErrorBanner(
-                    error = errorBanner,
-                    onRetry = { scope.launch { loadPage(reset = true) } },
+            displayedEntries.isEmpty() -> {
+                item(key = "empty") {
+                    val emptyMsg = when {
+                        searchQuery.isNotBlank() -> "换个关键词试试，或切换到「全部」。"
+                        activeFilter == EntryFilter.HIDDEN -> "当前没有被规则隐藏的文章。"
+                        activeFilter == EntryFilter.STARRED -> "右滑或阅读时点星标收藏喜欢的内容。"
+                        else -> "当前筛选下没有文章，下拉可刷新。"
+                    }
+                    TimelineEmptyState(message = emptyMsg, slate = slate)
+                }
+            }
+
+            else -> {
+                timelineEntriesSection(
+                    sectionKey = "scoped-entries",
+                    entries = displayedEntries,
+                    serverBase = state.config.normalizedBase,
+                    showThumbnails = state.prefs.showThumbnails,
+                    showHiddenReason = isHiddenLocked,
+                    imageLoader = imageLoader,
+                    orange = orange,
+                    blue = blue,
+                    amber = amber,
+                    slate = slate,
+                    purple = purple,
+                    expandedCollapsedIds = expandedCollapsedIds,
+                    onExpandCollapsed = { entry ->
+                        expandedCollapsedIds = expandedCollapsedIds + entry.id
+                    },
+                    onOpenEntry = { entry ->
+                        val navIds = displayedEntries
+                            .filter { it.ruleState != "hidden" }
+                            .map { it.id }
+                        store.setArticleNavIds(navIds)
+                        onOpenArticle(entry.id)
+                    },
+                    onLabelClick = { lbl ->
+                        selectedLabel = if (selectedLabel == lbl) null else lbl
+                    },
+                    onHostFallback = { host -> store.reportImgHost(host) },
+                    onLongPress = { entry ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        actionEntry = entry
+                        actionSheet.show()
+                    },
+                    scope = scope,
+                    store = store,
+                    toast = toast,
+                    loadMoreState = loadMoreState,
+                    onLoadMore = { scope.launch { loadPage(reset = false) } },
                 )
-            }
-
-            when {
-                loading && displayedEntries.isEmpty() -> {
-                    item(key = "loading") {
-                        TimelineLoadingItem(orange)
-                    }
-                }
-
-                displayedEntries.isEmpty() -> {
-                    item(key = "empty") {
-                        val emptyMsg = when {
-                            searchQuery.isNotBlank() -> "换个关键词试试，或切换到「全部」。"
-                            activeFilter == EntryFilter.HIDDEN -> "当前没有被规则隐藏的文章。"
-                            activeFilter == EntryFilter.STARRED -> "右滑或阅读时点星标收藏喜欢的内容。"
-                            else -> "当前筛选下没有文章，下拉可刷新。"
-                        }
-                        TimelineEmptyState(message = emptyMsg, slate = slate)
-                    }
-                }
-
-                else -> {
-                    timelineEntriesSection(
-                        sectionKey = "scoped-entries",
-                        entries = displayedEntries,
-                        serverBase = state.config.normalizedBase,
-                        showThumbnails = state.prefs.showThumbnails,
-                        showHiddenReason = isHiddenLocked,
-                        imageLoader = imageLoader,
-                        orange = orange,
-                        blue = blue,
-                        amber = amber,
-                        slate = slate,
-                        purple = purple,
-                        expandedCollapsedIds = expandedCollapsedIds,
-                        onExpandCollapsed = { entry ->
-                            expandedCollapsedIds = expandedCollapsedIds + entry.id
-                        },
-                        onOpenEntry = { entry ->
-                            val navIds = displayedEntries
-                                .filter { it.ruleState != "hidden" }
-                                .map { it.id }
-                            store.setArticleNavIds(navIds)
-                            onOpenArticle(entry.id)
-                        },
-                        onLabelClick = { lbl ->
-                            selectedLabel = if (selectedLabel == lbl) null else lbl
-                        },
-                        onHostFallback = { host -> store.reportImgHost(host) },
-                        onLongPress = { entry ->
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            actionEntry = entry
-                            actionSheet.show()
-                        },
-                        scope = scope,
-                        store = store,
-                        toast = toast,
-                        loadMoreState = loadMoreState,
-                        onLoadMore = { scope.launch { loadPage(reset = false) } },
-                    )
-                }
             }
         }
     }

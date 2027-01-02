@@ -13,17 +13,16 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
-import cn.coppea.rssreader.core.ui.MochiListTrailingValue
+import cn.coppea.rssreader.core.ui.MiuixListIconTile
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixListStatusChip
+import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.feature.update.AppUpdater
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListIconTile
-import ui.feice.mochi.list.MochiListLeadingStyle
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.list.MochiListStatusChip
 
 @Composable
 private fun SettingsNavRow(
@@ -40,20 +39,18 @@ private fun SettingsNavRow(
     val resolvedTrailing: (@Composable () -> Unit)? = when {
         trailing != null -> trailing
         trailingValue != null -> {
-            { MochiListTrailingValue(trailingValue) }
+            { MiuixListTrailingValue(trailingValue) }
         }
         else -> null
     }
-    MochiListRow(
+    MiuixListRow(
         title = title,
         subtitle = subtitle,
         value = if (trailingValue != null) null else value,
         trailing = resolvedTrailing,
-        leadingStyle = MochiListLeadingStyle.Tile,
-        leadingSize = 30.dp,
         leading = {
-            MochiListIconTile(containerColor = tone, size = 30.dp) {
-                MochiLucideIcon(icon, size = 14.dp)
+            MiuixListIconTile(containerColor = tone, size = 30.dp) {
+                AppIcon(icon, size = 14.dp)
             }
         },
         chevron = true,
@@ -65,7 +62,7 @@ private fun SettingsNavRow(
 fun SettingsScreen(
     store: RssStore,
     updater: AppUpdater,
-    toast: MochiToastState,
+    toast: AppToastState,
     onOpenServerSettings: () -> Unit,
     onOpenReadingSettings: () -> Unit,
     onOpenAiSettings: () -> Unit,
@@ -137,8 +134,8 @@ fun SettingsScreen(
         if (state.feeds.isEmpty()) "暂无订阅源" else "${state.feeds.size} 个订阅源"
     }
 
-    FeatureSettingsScaffold(title = "设置") {
-        MochiListSection(header = "连接") {
+    FeatureSettingsScaffold(title = "设置", largeTitle = true) {
+        MiuixListSection(header = "连接") {
             SettingsNavRow(
                 title = "服务器连接",
                 icon = "server",
@@ -151,7 +148,7 @@ fun SettingsScreen(
                 trailing = when {
                     state.config.isReady -> {
                         {
-                            MochiListStatusChip(
+                            MiuixListStatusChip(
                                 text = "已连接",
                                 containerColor = softTint(green),
                                 contentColor = green,
@@ -161,7 +158,7 @@ fun SettingsScreen(
                     state.initialConfigLoading -> null
                     else -> {
                         {
-                            MochiListStatusChip(
+                            MiuixListStatusChip(
                                 text = "未连接",
                                 containerColor = softTint(orange),
                                 contentColor = orange,
@@ -173,15 +170,13 @@ fun SettingsScreen(
             )
 
             if (state.config.isReady && !state.settingsSummaryError.isNullOrBlank()) {
-                MochiListRow(
+                MiuixListRow(
                     title = "部分设置摘要读取失败，点此重试",
                     subtitle = state.settingsSummaryError,
                     loading = refreshingSummary,
-                    leadingStyle = MochiListLeadingStyle.Tile,
-                    leadingSize = 30.dp,
                     leading = {
-                        MochiListIconTile(containerColor = orange, size = 30.dp) {
-                            MochiLucideIcon("refresh-cw", size = 14.dp)
+                        MiuixListIconTile(containerColor = orange, size = 30.dp) {
+                            AppIcon("refresh-cw", size = 14.dp)
                         }
                     },
                     onClick = if (!refreshingSummary) {
@@ -206,7 +201,7 @@ fun SettingsScreen(
             }
         }
 
-        MochiListSection(header = "阅读与内容") {
+        MiuixListSection(header = "阅读与内容") {
             SettingsNavRow(
                 title = "阅读与交互",
                 icon = "sliders-horizontal",
@@ -222,7 +217,7 @@ fun SettingsScreen(
                     value = if (aiSummaryConfigured == true) "已配置" else null,
                     trailing = if (aiSummaryConfigured == false) {
                         {
-                            MochiListStatusChip(
+                            MiuixListStatusChip(
                                 text = "未配置",
                                 containerColor = softTint(orange),
                                 contentColor = orange,
@@ -244,7 +239,7 @@ fun SettingsScreen(
         }
 
         if (state.config.isReady) {
-            MochiListSection(header = "数据") {
+            MiuixListSection(header = "数据") {
                 SettingsNavRow(
                     title = "离线缓存与同步",
                     icon = "database",
@@ -269,7 +264,7 @@ fun SettingsScreen(
             }
         }
 
-        MochiListSection(header = "关于") {
+        MiuixListSection(header = "关于") {
             SettingsNavRow(
                 title = "版本与更新",
                 icon = "info",

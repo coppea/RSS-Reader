@@ -20,35 +20,33 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
-import cn.coppea.rssreader.core.ui.MochiPill
+import cn.coppea.rssreader.core.ui.AppEmptyState
+import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppPill
+import cn.coppea.rssreader.core.ui.AppSwipeAction
+import cn.coppea.rssreader.core.ui.AppSwipeRow
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.MiuixBackButton
+import cn.coppea.rssreader.core.ui.MiuixBarIconButton
+import cn.coppea.rssreader.core.ui.MiuixButton
+import cn.coppea.rssreader.core.ui.MiuixDialog
+import cn.coppea.rssreader.core.ui.MiuixDialogAction
+import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
+import cn.coppea.rssreader.core.ui.MiuixListIconTile
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.miuixListSection
+import cn.coppea.rssreader.core.ui.rows
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiSwitch
-import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.basic.Text
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListIconTile
-import ui.feice.mochi.list.MochiListLeadingStyle
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiSwipeAction
-import ui.feice.mochi.list.MochiSwipeRow
-import ui.feice.mochi.list.mochiListSection
-import ui.feice.mochi.list.rows
-import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.Text
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RulesScreen(
     store: RssStore,
-    toast: MochiToastState,
-    backTitle: (String) -> String,
+    toast: AppToastState,
     onCreateRule: () -> Unit,
     onEditRule: (Long) -> Unit,
     onOpenHidden: () -> Unit = {},
@@ -77,13 +75,13 @@ fun RulesScreen(
 
     LaunchedEffect(Unit) { reload() }
 
-    MochiLazyCompactTitleScaffold(
+    MiuixLazyScaffold(
         title = "内容规则",
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
         actions = {
-            MochiBarIconButton(
+            MiuixBarIconButton(
                 onClick = {
-                    if (replaying) return@MochiBarIconButton
+                    if (replaying) return@MiuixBarIconButton
                     replaying = true
                     scope.launch {
                         store.replayRules()
@@ -97,39 +95,34 @@ fun RulesScreen(
                         replaying = false
                     }
                 },
-                navId = "rules.replay",
-                contentKey = "replay",
                 modifier = Modifier.semantics { contentDescription = "重新回放规则" },
             ) {
-                MochiLucideIcon("play", size = 19.dp)
+                AppIcon("play", size = 19.dp)
             }
-            MochiBarIconButton(
+            MiuixBarIconButton(
                 onClick = onCreateRule,
-                navId = "rules.add",
-                contentKey = "add",
                 modifier = Modifier.semantics { contentDescription = "新建规则" },
             ) {
-                MochiLucideIcon("plus", size = 19.dp)
+                AppIcon("plus", size = 19.dp)
             }
         },
         onRefresh = { reload() },
     ) {
         if (loading && rules.isEmpty()) {
-            mochiListSection(key = "loading") {
-                row(key = "spin") { MochiListRow(title = "正在加载规则…", loading = true) }
+            miuixListSection(key = "loading") {
+                row(key = "spin") { MiuixListRow(title = "正在加载规则…", loading = true) }
             }
-            return@MochiLazyCompactTitleScaffold
+            return@MiuixLazyScaffold
         }
 
-        mochiListSection(key = "rule-hidden") {
+        miuixListSection(key = "rule-hidden") {
             row(key = "rule-hidden-row") {
-                MochiListRow(
+                MiuixListRow(
                     title = "查看规则隐藏的文章",
                     subtitle = "检查被隐藏规则过滤掉的内容",
-                    leadingStyle = MochiListLeadingStyle.Tile,
                     leading = {
-                        MochiListIconTile(containerColor = slate) {
-                            MochiLucideIcon("eye-off", size = 16.dp)
+                        MiuixListIconTile(containerColor = slate) {
+                            AppIcon("eye-off", size = 16.dp)
                         }
                     },
                     chevron = true,
@@ -140,22 +133,22 @@ fun RulesScreen(
 
         if (rules.isEmpty()) {
             item(key = "empty") {
-                MochiEmptyState(
+                AppEmptyState(
                     title = "暂无规则",
                     message = "点击右上角加号新建规则，可按关键词、域名或单源自动隐藏、折叠、打标或内嵌原页。",
-                    icon = { MochiLucideIcon("filter", size = 34.dp, tint = slate) },
+                    icon = { AppIcon("filter", size = 34.dp, tint = slate) },
                     action = {
-                        MochiButton(onClick = onCreateRule) {
+                        MiuixButton(onClick = onCreateRule) {
                             Text("新建规则")
                         }
                     },
                     modifier = Modifier.padding(top = 40.dp),
                 )
             }
-            return@MochiLazyCompactTitleScaffold
+            return@MiuixLazyScaffold
         }
 
-        mochiListSection(
+        miuixListSection(
             key = "rules",
             header = "已配置规则（${rules.size}）",
             footer = "点击规则可编辑，切换开关会自动回放，左滑可删除。",
@@ -189,18 +182,18 @@ fun RulesScreen(
                     }
                 }
 
-                val deleteAction = MochiSwipeAction(
+                val deleteAction = AppSwipeAction(
                     label = "删除",
                     color = red,
-                    onClick = { pendingDelete = rule },
-                    icon = { tint -> MochiLucideIcon("trash-2", size = 18.dp, tint = tint) },
+                    onTrigger = { pendingDelete = rule },
+                    icon = { tint -> AppIcon("trash-2", size = 18.dp, tint = tint) },
                 )
 
-                MochiSwipeRow(
+                AppSwipeRow(
                     actions = listOf(deleteAction),
                     fullSwipe = false,
                 ) {
-                    MochiListRow(
+                    MiuixListRow(
                         title = rule.name,
                         subtitle = condSummary,
                         trailing = {
@@ -213,12 +206,12 @@ fun RulesScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    MochiPill(text = scopeLabel, tint = blue, maxWidth = 100.dp)
+                                    AppPill(text = scopeLabel, tint = blue, maxWidth = 100.dp)
                                     actionTags.take(2).forEach { tag ->
-                                        MochiPill(text = tag, tint = purple)
+                                        AppPill(text = tag, tint = purple)
                                     }
                                 }
-                                MochiSwitch(
+                                Switch(
                                     checked = rule.enabled,
                                     onCheckedChange = { checked ->
                                         scope.launch {
@@ -239,17 +232,17 @@ fun RulesScreen(
         }
     }
 
-    MochiDialog(
+    MiuixDialog(
         visible = pendingDelete != null,
         onDismissRequest = { pendingDelete = null },
         title = "删除规则「${pendingDelete?.name.orEmpty()}」？",
         message = "删除后将自动重新回放剩余规则，恢复历史文章状态。",
         actions = persistentListOf(
-            MochiDialogAction("取消", MochiDialogActionRole.Cancel) {
+            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel) {
                 pendingDelete = null
             },
-            MochiDialogAction("删除", MochiDialogActionRole.Destructive) {
-                val target = pendingDelete ?: return@MochiDialogAction
+            MiuixDialogAction("删除", MiuixDialogActionRole.Destructive) {
+                val target = pendingDelete ?: return@MiuixDialogAction
                 pendingDelete = null
                 scope.launch {
                     store.deleteRule(target.id)

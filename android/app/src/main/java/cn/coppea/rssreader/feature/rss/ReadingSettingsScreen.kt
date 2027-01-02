@@ -5,17 +5,16 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
+import cn.coppea.rssreader.core.ui.MiuixBackButton
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import kotlinx.collections.immutable.persistentListOf
-import ui.feice.mochi.basic.MochiSwitch
-import ui.feice.mochi.list.MochiListPickerRow
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.navigation.MochiBackButton
+import top.yukonga.miuix.kmp.basic.Switch
 
 @Composable
 fun ReadingSettingsScreen(
     store: RssStore,
-    backTitle: (String) -> String,
 ) {
     val state by store.state.collectAsState()
     val defaultFilterOptions = remember { persistentListOf("未读", "全部") }
@@ -23,13 +22,13 @@ fun ReadingSettingsScreen(
 
     FeatureSettingsScaffold(
         title = "阅读与交互",
-        navigationIcon = { MochiBackButton(history = backTitle) },
+        navigationIcon = { MiuixBackButton() },
     ) {
-        MochiListSection(
+        MiuixListSection(
             header = "列表与交互",
             footer = "所有阅读与交互偏好均即时生效并自动保存在本机。",
         ) {
-            MochiListPickerRow(
+            MiuixPickerRow(
                 title = "默认打开视图",
                 options = defaultFilterOptions,
                 selectedIndex = selectedDefaultFilterIdx,
@@ -38,10 +37,10 @@ fun ReadingSettingsScreen(
                     store.updatePrefs { it.copy(defaultFilter = target) }
                 },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "列表显示缩略图",
                 trailing = {
-                    MochiSwitch(
+                    Switch(
                         checked = state.prefs.showThumbnails,
                         onCheckedChange = { checked ->
                             store.updatePrefs { it.copy(showThumbnails = checked) }
@@ -49,11 +48,11 @@ fun ReadingSettingsScreen(
                     )
                 },
             )
-            MochiListRow(
+            MiuixListRow(
                 title = "音量键上下切换",
                 subtitle = "阅读时按音量上键切换上一篇，音量下键切换下一篇",
                 trailing = {
-                    MochiSwitch(
+                    Switch(
                         checked = state.prefs.volumeKeySwitch,
                         onCheckedChange = { checked ->
                             store.updatePrefs { it.copy(volumeKeySwitch = checked) }

@@ -1,5 +1,6 @@
 package cn.coppea.rssreader
 
+import cn.coppea.rssreader.core.navigation.AppNavEntry
 import cn.coppea.rssreader.core.navigation.AppRoute
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -34,5 +35,19 @@ class AppRouteTest {
             val decoded = json.decodeFromString<AppRoute>(encoded)
             assertEquals(route, decoded)
         }
+    }
+
+    @Test
+    fun navEntriesRoundTripWithDuplicateRoutes() {
+        // 同一路由可以在栈里出现多次：uid 不同即两个独立条目（miuix-nav 要求 contentKey 唯一）
+        val entries: List<AppNavEntry> = listOf(
+            AppNavEntry(uid = 0L, route = AppRoute.Home),
+            AppNavEntry(uid = 1L, route = AppRoute.ScopedTimeline(feedId = 5L, title = "某源")),
+            AppNavEntry(uid = 2L, route = AppRoute.Article(42L)),
+            AppNavEntry(uid = 3L, route = AppRoute.ScopedTimeline(feedId = 5L, title = "某源")),
+        )
+        val encoded = json.encodeToString(entries)
+        val decoded = json.decodeFromString<List<AppNavEntry>>(encoded)
+        assertEquals(entries, decoded)
     }
 }

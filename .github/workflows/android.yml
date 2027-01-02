@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   verify:
-    name: 单测与 Mochi Lint
+    name: 单测与 Lint
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -60,7 +60,7 @@ jobs:
           echo "tag=V$MAJOR.$MINOR" >> "$GITHUB_OUTPUT"
           grep -E '^tag=' "$GITHUB_OUTPUT"
 
-      - name: 运行单测与 Mochi Lint
+      - name: 运行单测与 Lint
         env:
           RSS_VERSION_CODE: "1"
           RSS_VERSION_NAME: "1.00"

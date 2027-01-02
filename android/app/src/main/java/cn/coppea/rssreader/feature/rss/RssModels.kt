@@ -1,6 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
 import cn.coppea.rssreader.core.network.BaseUrl
+import cn.coppea.rssreader.core.ui.LoadMoreState
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.net.URI
@@ -8,7 +9,6 @@ import java.text.Collator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import ui.feice.mochi.list.MochiLoadMoreState
 
 @Serializable
 data class FeedDto(
@@ -579,11 +579,11 @@ fun resolveLoadMoreState(
     loadingMore: Boolean,
     loadMoreError: String?,
     hasMore: Boolean,
-): MochiLoadMoreState = when {
-    loadingFirstPage || loadingMore -> MochiLoadMoreState.Loading
-    !loadMoreError.isNullOrBlank() -> MochiLoadMoreState.Failed(loadMoreError.orEmpty())
-    hasMore -> MochiLoadMoreState.Idle
-    else -> MochiLoadMoreState.End
+): LoadMoreState = when {
+    loadingFirstPage || loadingMore -> LoadMoreState.Loading
+    !loadMoreError.isNullOrBlank() -> LoadMoreState.Failed(loadMoreError.orEmpty())
+    hasMore -> LoadMoreState.Idle
+    else -> LoadMoreState.End
 }
 
 /** 未分组 / 空分组名的订阅源统一归到这个虚拟分组，排序时固定放在最后。 */

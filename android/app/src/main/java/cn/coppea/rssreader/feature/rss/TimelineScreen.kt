@@ -32,34 +32,34 @@ import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
-import cn.coppea.rssreader.core.ui.MochiCompactSurface
+import cn.coppea.rssreader.core.ui.AppChip
+import cn.coppea.rssreader.core.ui.AppChipGroup
+import cn.coppea.rssreader.core.ui.AppEmptyState
+import cn.coppea.rssreader.core.ui.AppIcon
+import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.LoadMoreEffect
+import cn.coppea.rssreader.core.ui.LoadMoreState
+import cn.coppea.rssreader.core.ui.MiuixButton
+import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
+import cn.coppea.rssreader.core.ui.MiuixListDefaults
+import cn.coppea.rssreader.core.ui.MiuixListRow
+import cn.coppea.rssreader.core.ui.MiuixListStatusChip
+import cn.coppea.rssreader.core.ui.AppCapsuleSurface
+import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
+import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
 import kotlinx.coroutines.launch
-import ui.feice.mochi.basic.MochiActivityIndicator
-import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiChip
-import ui.feice.mochi.basic.MochiChipGroup
-import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.basic.MochiToastState
-import ui.feice.mochi.basic.Text
-import ui.feice.mochi.basic.rememberSaveableMochiSheetState
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListDefaults
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListStatusChip
-import ui.feice.mochi.list.MochiLoadMoreEffect
-import ui.feice.mochi.list.MochiLoadMoreState
-import ui.feice.mochi.list.mochiListSection
-import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
-import ui.feice.mochi.theme.MochiTheme
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun TimelineScreen(
     store: RssStore,
     imageLoader: ImageLoader,
-    toast: MochiToastState,
+    toast: AppToastState,
     onOpenArticle: (Long) -> Unit,
     onOpenServerSettings: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
@@ -67,13 +67,13 @@ fun TimelineScreen(
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val cs = MochiTheme.colorScheme
+    val cs = MiuixTheme.colorScheme
     // 分组胶囊：只在标题区内单独成行，不再与搜索框/未读分段挤在一起
     val groupChips = remember(state.feeds) { groupFilterChips(state.feeds) }
 
     var expandedCollapsedIds by remember(state.filter) { mutableStateOf(setOf<Long>()) }
     var actionEntry by remember { mutableStateOf<EntrySummaryDto?>(null) }
-    val actionSheet = rememberSaveableMochiSheetState()
+    val actionSheet = rememberAppSheetState()
 
     LaunchedEffect(state.config.normalizedBase, state.config.apiToken) {
         if (state.config.isReady) {
@@ -124,20 +124,20 @@ fun TimelineScreen(
         hasMore = state.hasMore && state.error.isNullOrBlank() && state.entries.isNotEmpty(),
     )
 
-    MochiLoadMoreEffect(
+    LoadMoreEffect(
         listState = listState,
-        state = if (state.config.isReady) loadMoreState else MochiLoadMoreState.End,
+        state = if (state.config.isReady) loadMoreState else LoadMoreState.End,
         onLoadMore = { scope.launch { store.loadMore() } },
     )
 
     // 未读/全部：眼睛斜杠=只看未读（隐藏已读），眼睛=显示全部；沿用原 state.filter 语义
     val unreadOnly = state.filter == EntryFilter.UNREAD
 
-    MochiLazyCompactTitleScaffold(
+    MiuixLazyScaffold(
         title = "阅读",
         listState = listState,
         // 有分组胶囊时：标题区到胶囊收紧为 12dp，胶囊到首卡不再叠默认区块间距；没有胶囊时回到 mochi 默认节奏
-        contentSpacing = if (groupChips.isEmpty()) MochiListDefaults.SectionSpacing else 12.dp,
+        contentSpacing = if (groupChips.isEmpty()) MiuixListDefaults.SectionSpacing else 12.dp,
         // 未读开关放进会随列表滚动滚走的筛选行，标题栏右侧留空后没有任何常驻按钮抢注意力
         searchBar = if (state.config.isReady && groupChips.isNotEmpty()) {
             {
@@ -178,17 +178,20 @@ fun TimelineScreen(
                                 .padding(top = 96.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            MochiActivityIndicator(size = 24.dp, color = orange)
+                            CircularProgressIndicator(
+            size = 24.dp,
+            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = orange),
+        )
                         }
                     }
                 } else {
                     item(key = "unconfigured") {
-                        MochiEmptyState(
+                        AppEmptyState(
                             title = state.configError ?: "尚未连接 RSS 服务",
                             message = "配置服务器地址（如 https://rss.example.com）与 APP_TOKEN 后即可开始阅读。",
-                            icon = { MochiLucideIcon("rss", size = 34.dp, tint = orange) },
+                            icon = { AppIcon("rss", size = 34.dp, tint = orange) },
                             action = {
-                                MochiButton(onClick = onOpenServerSettings) {
+                                MiuixButton(onClick = onOpenServerSettings) {
                                     Text("前往配置服务器")
                                 }
                             },
@@ -196,13 +199,13 @@ fun TimelineScreen(
                         )
                     }
                 }
-                return@MochiLazyCompactTitleScaffold
+                return@MiuixLazyScaffold
             }
 
             if (state.isOffline || state.pendingSyncCount > 0) {
-                mochiListSection(key = "offline-banner") {
+                miuixListSection(key = "offline-banner") {
                     row(key = "offline-banner-row") {
-                        MochiListRow(
+                        MiuixListRow(
                             title = if (state.isOffline) "当前离线，展示本地缓存" else "有 ${state.pendingSyncCount} 条操作待同步",
                             subtitle = if (state.isOffline && state.pendingSyncCount > 0) {
                                 "${state.pendingSyncCount} 条离线操作将在联网后自动回传"
@@ -210,7 +213,7 @@ fun TimelineScreen(
                                 "点此立即重试同步"
                             },
                             trailing = {
-                                MochiListStatusChip(
+                                MiuixListStatusChip(
                                     text = if (state.isOffline) "离线" else "待同步",
                                     containerColor = softTint(amber),
                                     contentColor = amber,
@@ -230,9 +233,9 @@ fun TimelineScreen(
             }
 
             if (!state.selectedLabel.isNullOrBlank()) {
-                mochiListSection(key = "label-filter") {
+                miuixListSection(key = "label-filter") {
                     row(key = "label-filter-row") {
-                        MochiListRow(
+                        MiuixListRow(
                             title = "标签筛选：${state.selectedLabel}",
                             value = "清除",
                             onClick = { scope.launch { store.selectLabel(null) } },
@@ -341,7 +344,7 @@ fun TimelineScreen(
 
 /**
  * 阅读页标题区下的筛选行：最左是未读/全部图标开关（只放图标），后面是分组胶囊「全部分组」打头，
- * 再是各分组（未读数、横向可滑、选中自动滑入视野由 MochiChipGroup 负责）。
+ * 再是各分组（未读数、横向可滑、单行滚动；选中只由点按可见胶囊触发）。
  * 整行放在会随列表滚动滚走的头部槽位里，往下读文章时自动滚出视野；点胶囊切换筛选，
  * 长按任意一颗把该分组整体标为已读（「全部分组」= 全部标为已读），读屏用户可从操作菜单触发同一动作。
  */
@@ -356,17 +359,17 @@ private fun GroupFilterChipRow(
     onMarkGroupRead: (String?) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val cs = MochiTheme.colorScheme
+    val cs = MiuixTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // 未读/全部：眼睛斜杠=只看未读（隐藏已读，浅蓝底 + 蓝图标），眼睛=显示全部（透明底 + 中性图标）
-        MochiCompactSurface(
+        AppCapsuleSurface(
             onClick = onToggleUnread,
             color = if (unreadOnly) softTint(accent) else Color.Transparent,
-            contentColor = if (unreadOnly) accent else cs.onSurfaceVariant,
+            contentColor = if (unreadOnly) accent else cs.onSurfaceVariantSummary,
             modifier = Modifier
                 .size(36.dp)
                 .semantics {
@@ -374,14 +377,14 @@ private fun GroupFilterChipRow(
                     stateDescription = if (unreadOnly) "只看未读" else "显示全部"
                 },
         ) {
-            MochiLucideIcon(
+            AppIcon(
                 name = if (unreadOnly) "eye-off" else "eye",
                 size = 18.dp,
-                tint = if (unreadOnly) accent else cs.onSurfaceVariant,
+                tint = if (unreadOnly) accent else cs.onSurfaceVariantSummary,
             )
         }
         // 标题区本身已带 16dp 页边距：contentPadding 归零，胶囊左缘才和下方卡片对齐
-        MochiChipGroup(
+        AppChipGroup(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(0.dp),
         ) {
@@ -404,7 +407,7 @@ private fun GroupFilterChipRow(
                             onMarkGroupRead(chip.group)
                         },
                     ) {
-                        MochiChip(
+                        AppChip(
                             label = "${chip.title} ${chip.unreadCount}",
                             selected = selectedGroup == chip.group,
                             onClick = { onSelect(chip.group) },
