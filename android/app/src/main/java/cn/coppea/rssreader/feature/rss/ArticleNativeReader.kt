@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -281,6 +282,9 @@ internal fun ArticleNativeReader(
     val summaryBg = cs.primary.copy(alpha = if (isDark) 0.14f else 0.06f)
     val summaryBorder = cs.primary.copy(alpha = if (isDark) 0.28f else 0.16f)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = 0)
+    val latestOnAtBottomChange by rememberUpdatedState(onAtBottomChange)
+    val latestOnScrollDelta by rememberUpdatedState(onScrollDelta)
+    val latestOnTapBody by rememberUpdatedState(onTapBody)
     val bodyLineHeightSp = (fontSizeSp * lineHeight).sp
     val bodyStyle = TextStyle(
         fontSize = fontSizeSp.sp,
@@ -313,7 +317,7 @@ internal fun ArticleNativeReader(
     }
 
     // Track atBottom & header chrome thresholds
-    LaunchedEffect(listState, doc.blocks.size) {
+    LaunchedEffect(entry.id, listState, doc.blocks.size) {
         snapshotFlow {
             val firstIdx = listState.firstVisibleItemIndex
             val canScroll = listState.canScrollForward || listState.canScrollBackward
@@ -324,8 +328,8 @@ internal fun ArticleNativeReader(
         }
             .distinctUntilChanged()
             .collect { (atBottom, showTitle, nearTop) ->
-                onAtBottomChange(atBottom)
-                onScrollDelta(0f, showTitle, nearTop)
+                latestOnAtBottomChange(atBottom)
+                latestOnScrollDelta(0f, showTitle, nearTop)
             }
     }
 
@@ -357,7 +361,7 @@ internal fun ArticleNativeReader(
                     val firstIdx = listState.firstVisibleItemIndex
                     val showTitle = firstIdx > 0 || listState.firstVisibleItemScrollOffset > with(density) { 72.dp.roundToPx() }
                     val nearTop = firstIdx == 0 && listState.firstVisibleItemScrollOffset < with(density) { 28.dp.roundToPx() }
-                    onScrollDelta(dyDp, showTitle, nearTop)
+                    latestOnScrollDelta(dyDp, showTitle, nearTop)
                 }
                 return Offset.Zero
             }
@@ -370,7 +374,7 @@ internal fun ArticleNativeReader(
             .background(pageBg)
             .nestedScroll(nestedScroll)
             .pointerInput(Unit) {
-                detectTapGestures(onTap = { onTapBody() })
+                detectTapGestures(onTap = { latestOnTapBody() })
             },
     ) {
         LazyColumn(

@@ -4,6 +4,7 @@ import cn.coppea.rssreader.core.ui.AppIconSymbols
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
 import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.RuleHitDto
+import cn.coppea.rssreader.feature.rss.reduceArticleChromeOnScroll
 import cn.coppea.rssreader.feature.rss.shouldShowArticleNavCapsule
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
@@ -187,5 +188,74 @@ class ArticleApplyTest {
         assertEquals(MiuixIcons.Symbol.ChevronForward, down?.symbol)
         assertEquals(90f, down?.rotationDegrees)
         assertEquals(0f, right?.rotationDegrees)
+    }
+
+    @Test
+    fun reduceArticleChromeOnScrollHidesOnDownScrollAndRevealsOnUpOrNearTop() {
+        // Gradual downward scroll below 16dp keeps chrome visible
+        val step1 = reduceArticleChromeOnScroll(
+            currentHideChrome = false,
+            currentAccumulatorDp = 0f,
+            dyDp = 10f,
+            nearTop = false,
+        )
+        assertFalse(step1.hideChrome)
+        assertEquals(10f, step1.accumulatorDp, 0.001f)
+
+        // Crossing 16dp hides chrome and resets accumulator
+        val step2 = reduceArticleChromeOnScroll(
+            currentHideChrome = step1.hideChrome,
+            currentAccumulatorDp = step1.accumulatorDp,
+            dyDp = 7f,
+            nearTop = false,
+        )
+        assertTrue(step2.hideChrome)
+        assertEquals(0f, step2.accumulatorDp, 0.001f)
+
+        // Reversing direction resets accumulated scroll delta
+        val downSmall = reduceArticleChromeOnScroll(
+            currentHideChrome = true,
+            currentAccumulatorDp = 0f,
+            dyDp = 8f,
+            nearTop = false,
+        )
+        val reversedUp = reduceArticleChromeOnScroll(
+            currentHideChrome = downSmall.hideChrome,
+            currentAccumulatorDp = downSmall.accumulatorDp,
+            dyDp = -12f,
+            nearTop = false,
+        )
+        assertTrue(reversedUp.hideChrome)
+        assertEquals(-12f, reversedUp.accumulatorDp, 0.001f)
+
+        // Crossing -20dp reveals chrome and resets accumulator
+        val revealed = reduceArticleChromeOnScroll(
+            currentHideChrome = reversedUp.hideChrome,
+            currentAccumulatorDp = reversedUp.accumulatorDp,
+            dyDp = -8f,
+            nearTop = false,
+        )
+        assertFalse(revealed.hideChrome)
+        assertEquals(0f, revealed.accumulatorDp, 0.001f)
+
+        // Zero delta away from top preserves current state and accumulator
+        val unchanged = reduceArticleChromeOnScroll(
+            currentHideChrome = true,
+            currentAccumulatorDp = 5f,
+            dyDp = 0f,
+            nearTop = false,
+        )
+        assertTrue(unchanged.hideChrome)
+        assertEquals(5f, unchanged.accumulatorDp, 0.001f)
+
+        // nearTop immediately reveals chrome and resets accumulator
+        val atTop = reduceArticleChromeOnScroll(
+            currentHideChrome = true,
+            currentAccumulatorDp = 12f,
+            dyDp = 5f,
+            nearTop = true,
+        )
+        assertFalse(atTop.hideChrome)
+        assertEquals(0f, atTop.accumulatorDp, 0.001f)
     }
 }

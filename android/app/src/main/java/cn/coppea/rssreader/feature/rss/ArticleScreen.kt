@@ -89,6 +89,36 @@ private class ScrollAccumulator {
     var dyDp: Float = 0f
 }
 
+internal data class ArticleChromeScrollUpdate(
+    val hideChrome: Boolean,
+    val accumulatorDp: Float,
+)
+
+internal fun reduceArticleChromeOnScroll(
+    currentHideChrome: Boolean,
+    currentAccumulatorDp: Float,
+    dyDp: Float,
+    nearTop: Boolean,
+): ArticleChromeScrollUpdate {
+    if (nearTop) {
+        return ArticleChromeScrollUpdate(hideChrome = false, accumulatorDp = 0f)
+    }
+    if (dyDp == 0f) {
+        return ArticleChromeScrollUpdate(hideChrome = currentHideChrome, accumulatorDp = currentAccumulatorDp)
+    }
+    val base = if ((dyDp > 0f && currentAccumulatorDp < 0f) || (dyDp < 0f && currentAccumulatorDp > 0f)) {
+        0f
+    } else {
+        currentAccumulatorDp
+    }
+    val next = base + dyDp
+    return when {
+        next >= 16f -> ArticleChromeScrollUpdate(hideChrome = true, accumulatorDp = 0f)
+        next <= -20f -> ArticleChromeScrollUpdate(hideChrome = false, accumulatorDp = 0f)
+        else -> ArticleChromeScrollUpdate(hideChrome = currentHideChrome, accumulatorDp = next)
+    }
+}
+
 private data class ArticleScreenSlice(
     val cachedDetail: EntryDetailDto? = null,
     val summaryFallback: EntrySummaryDto? = null,
@@ -722,24 +752,14 @@ fun ArticleScreen(
         }
         val dyPx = scrollY - oldScrollY
         if (dyPx == 0) return@rememberUpdatedState
-        val dyDp = dyPx / density.density
-        val accum = scrollAccumulator
-        if (yDp < 28f) {
-            hideChrome = false
-            accum.dyDp = 0f
-            return@rememberUpdatedState
-        }
-        if ((dyDp > 0f && accum.dyDp < 0f) || (dyDp < 0f && accum.dyDp > 0f)) {
-            accum.dyDp = 0f
-        }
-        accum.dyDp += dyDp
-        if (accum.dyDp >= 16f) {
-            hideChrome = true
-            accum.dyDp = 0f
-        } else if (accum.dyDp <= -20f) {
-            hideChrome = false
-            accum.dyDp = 0f
-        }
+        val update = reduceArticleChromeOnScroll(
+            currentHideChrome = hideChrome,
+            currentAccumulatorDp = scrollAccumulator.dyDp,
+            dyDp = dyPx / density.density,
+            nearTop = yDp < 28f,
+        )
+        hideChrome = update.hideChrome
+        scrollAccumulator.dyDp = update.accumulatorDp
     }
     val latestOnBlocksReady by rememberUpdatedState<(String) -> Unit> { blocksJson ->
         val blocks = runCatching {
@@ -1088,63 +1108,57 @@ fun ArticleScreen(
                 val showExtractWarn = sourceMode == "feed" &&
                     currentDetail.extractionStatus == "failed" &&
                     !currentDetail.extractionError.isNullOrBlank()
-                ArticleNativeReader(
-                    entry = currentDetail,
-                    doc = currentNativeDoc,
-                    imageLoader = imageLoader,
-                    isDark = isDark,
-                    fontSizeSp = slice.fontSizeSp,
-                    lineHeight = slice.lineHeight,
-                    topInsetDp = topContentInsetDp,
-                    bottomInsetDp = bottomContentInsetDp,
-                    showExtractWarn = showExtractWarn,
-                    translateMode = translateMode,
-                    translatedTitle = translatedTitle,
-                    translatedBlocks = translatedBlocks,
-                    summaryExpanded = summaryExpanded,
-                    summaryLoading = summaryLoading,
-                    summaryError = summaryError,
-                    summaryMarkdown = displaySummaryText,
-                    findMatches = nativeFindMatches,
-                    activeFindOrdinal = findActiveOrdinal,
-                    onAtBottomChange = { bottom -> latestOnScroll(bottom) },
-                    onScrollDelta = { dyDp, showTitle, nearTop ->
-                        if (!loadingEntry && !extracting) {
-                            if (showTitle != showTopBarTitle) showTopBarTitle = showTitle
-                            if (nearTop) {
-                                hideChrome = false
-                                scrollAccumulator.dyDp = 0f
-                            } else if (dyDp != 0f) {
-                                if ((dyDp > 0f && scrollAccumulator.dyDp < 0f) || (dyDp < 0f && scrollAccumulator.dyDp > 0f)) {
-                                    scrollAccumulator.dyDp = 0f
-                                }
-                                scrollAccumulator.dyDp += dyDp
-                                if (scrollAccumulator.dyDp >= 16f) {
-                                    hideChrome = true
-                                    scrollAccumulator.dyDp = 0f
-                                } else if (scrollAccumulator.dyDp <= -20f) {
-                                    hideChrome = false
-                                    scrollAccumulator.dyDp = 0f
-                                }
+                key(currentDetail.id, sourceMode) {
+                    ArticleNativeReader(
+                        entry = currentDetail,
+                        doc = currentNativeDoc,
+                        imageLoader = imageLoader,
+                        isDark = isDark,
+                        fontSizeSp = slice.fontSizeSp,
+                        lineHeight = slice.lineHeight,
+                        topInsetDp = topContentInsetDp,
+                        bottomInsetDp = bottomContentInsetDp,
+                        showExtractWarn = showExtractWarn,
+                        translateMode = translateMode,
+                        translatedTitle = translatedTitle,
+                        translatedBlocks = translatedBlocks,
+                        summaryExpanded = summaryExpanded,
+                        summaryLoading = summaryLoading,
+                        summaryError = summaryError,
+                        summaryMarkdown = displaySummaryText,
+                        findMatches = nativeFindMatches,
+                        activeFindOrdinal = findActiveOrdinal,
+                        onAtBottomChange = { bottom -> latestOnScroll(bottom) },
+                        onScrollDelta = { dyDp, showTitle, nearTop ->
+                            if (!loadingEntry && !extracting) {
+                                if (showTitle != showTopBarTitle) showTopBarTitle = showTitle
+                                val update = reduceArticleChromeOnScroll(
+                                    currentHideChrome = hideChrome,
+                                    currentAccumulatorDp = scrollAccumulator.dyDp,
+                                    dyDp = dyDp,
+                                    nearTop = nearTop,
+                                )
+                                hideChrome = update.hideChrome
+                                scrollAccumulator.dyDp = update.accumulatorDp
                             }
-                        }
-                    },
-                    onTapBody = { latestOnTapBody() },
-                    onFeedClick = { latestOpenFeed() },
-                    onTitleClick = { latestOpenOriginal() },
-                    onOpenExternal = { url -> latestOpenExternal(url) },
-                    onImageClick = { urls, idx ->
-                        if (urls.isNotEmpty()) {
-                            lightboxUrls = urls
-                            lightboxIndex = idx.coerceIn(0, urls.lastIndex)
-                            lightboxState.open(LIGHTBOX_KEY)
-                        }
-                    },
-                    onImageFallback = { host -> store.reportImgHost(host) },
-                    onRetryExtract = { latestRetryExtract() },
-                    onSummaryAction = { action -> latestOnSummaryAction(action) },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                        },
+                        onTapBody = { latestOnTapBody() },
+                        onFeedClick = { latestOpenFeed() },
+                        onTitleClick = { latestOpenOriginal() },
+                        onOpenExternal = { url -> latestOpenExternal(url) },
+                        onImageClick = { urls, idx ->
+                            if (urls.isNotEmpty()) {
+                                lightboxUrls = urls
+                                lightboxIndex = idx.coerceIn(0, urls.lastIndex)
+                                lightboxState.open(LIGHTBOX_KEY)
+                            }
+                        },
+                        onImageFallback = { host -> store.reportImgHost(host) },
+                        onRetryExtract = { latestRetryExtract() },
+                        onSummaryAction = { action -> latestOnSummaryAction(action) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             } else if (activePooled != null) {
                 key(activePooled) {
                     AndroidView(
