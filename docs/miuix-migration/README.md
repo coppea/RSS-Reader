@@ -142,6 +142,16 @@
 - **B7b 清理**：删 `mochi-compose` / `mochi-icons` / `mochi-ios` / `mochi-nav-typed` 四项依赖与 `libs.versions.toml` 的 `mochi` 版本；顺带删未使用的 `miuix-glass`（无任何 `kmp.glass`/`kmp.blur` 引用）与清单里为 `miuix-blur` 加的 `tools:overrideLibrary`；proguard 删 `-dontwarn ui.feice.mochi.**`；`lint { }` 删 14 条 `Mochi*` error 规则，`MiuixList.kt` / `AppShapes.kt` / `MiuixLazyList.kt` 的 5 处 `@SuppressLint("MochiCircularCorner")` 与 import 一并删；`androidResources` 删 `noCompress += "wav"`（原给 mochi 音效用，仓库内无 wav）；`android.yml` job/step 改名「单测与 Lint」「运行单测与 Lint」；`AGENTS.md` 第 6 条从「Follow Android Mochi Lint rules」改写为「Follow the miuix design system」，指向 `core/ui/` 的 `Miuix*`/`App*` 封装。
 - **已知差异 / 真机待验（K90 394×853 @3.25x）**：页面转场观感（`MiuixDefault` 右滑 + 视差 + 屏幕圆角裁切；旧 mochi 转场与之不同）、系统预测性返回手势是否跟手（确认 `LocalNavigationEventDispatcherOwner` 生效）、同一路由重复打开再逐层返回、`blockSwipeBack` 在新导航里已无「整页右滑返回」可拦（保留但仅作手势拦截，未保存表单仍由 `BackHandler` 拦截）、`enableEdgeToEdge()` 下状态栏/导航栏图标明暗与旧 `mochiEnableEdgeToEdge` 是否一致。
 
+### 真机验收（K90 · 2027-01-02）
+
+- 设备 M332BF（Redmi K90 Ultra，Android 17，1280×2772 @3.25x）；无线 ADB（`adb pair` + `adb connect`，platform-tools 37.0.3）驱动 `screencap` / `uiautomator dump` / `input` / `logcat`；`animator_duration_scale 10` 慢放连拍看转场。完整报告与 26 张截图在工作区 `真机验收-20270102/`（仓库外）。
+- **真机抓到 2 个 B6c 的 bug，均已修并过 CI**：
+  - `AppSwipeRow` 动作层用 `fillMaxSize`，在 `LazyColumn` 项（高度约束无界）里量出 `Size(1176 × 2147483647)`，横滑必崩 `IllegalStateException: Size(...) is out of range`；改 `BoxScope.matchParentSize()`（`557d54d`，run 53228284047，装 V2.56 回归）。
+  - 滑开后动作胶囊只剩蓝色空壳、图标/文字 alpha≈0：`labelAlpha` 读的是布局阶段缓存进普通数组的 rect 宽度，真机绘制期读到旧值；改为绘制期按 `revealed()/armT()` 现算 `swipeActionRect`（`ac0fe31`，run 53229157817，V2.57）。
+- 通过项：进入二级页转场（慢放可见右滑入 + 前页视差 + 进入页圆角）、返回按钮逐层出栈、同路由重复压栈再逐层返回（`AppNavEntry` uid 生效）、深色模式、大标题折叠 / 底栏隐藏、下拉刷新、灯箱、分段与筛选胶囊、`WindowIconDropdownMenu`、建议输入候选、滑动行三处（时间线已读/星标 + 撤销 Snackbar、订阅 3 动作、规则删除）、搜索有/无结果与空态。
+- **HyperOS 返回手势是离散提交**：拖拽中页面不跟手变形（只有系统返回气泡），松手后 `NavDisplay` 正常播 pop 动画——ROM 未向应用发 predictive progress，App 侧改不了。
+- 数据只动了可撤销项（已读⇄未读、星标⇄取消）且已还原；未覆盖：LoadMore 真实分页（本机均「已全部加载」）、未保存表单离开确认、OPML/更新页、订阅编辑保存链路。
+
 ## 4. 文档索引
 
 | # | 文档 | 主要代码 | 主要批次 |
