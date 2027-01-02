@@ -7,8 +7,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
@@ -461,7 +461,7 @@ fun AppSwipeRow(
 }
 
 @Composable
-private fun SwipeActionsLayer(
+private fun BoxScope.SwipeActionsLayer(
     actions: List<AppSwipeAction>,
     revealed: () -> Float,
     armT: () -> Float,
@@ -475,7 +475,10 @@ private fun SwipeActionsLayer(
 ) {
     val frames = remember(actions) { Array(actions.size) { Rect.Zero } }
     Layout(
-        modifier = Modifier.fillMaxSize(),
+        // matchParentSize 而不是 fillMaxSize：列表项里高度约束无界（maxHeight = Infinity），
+        // fillMaxSize 会让本层量出 Int.MAX_VALUE 高，画布 Size(宽 × Int.MAX_VALUE) 直接抛
+        // IllegalStateException；matchParentSize 在父 Box 量完内容后拿固定尺寸，行高才是真实的。
+        modifier = Modifier.matchParentSize(),
         content = {
             actions.forEachIndexed { index, action ->
                 SwipePill(
