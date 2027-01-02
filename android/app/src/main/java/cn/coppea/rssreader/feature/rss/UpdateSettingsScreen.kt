@@ -2,7 +2,6 @@ package cn.coppea.rssreader.feature.rss
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -10,8 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.AppUrlKeyboardOptions
 import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MiuixBackButton
 import cn.coppea.rssreader.core.ui.MiuixListButton
@@ -122,7 +121,7 @@ fun UpdateSettingsScreen(
                     proxyError = null
                 },
                 placeholder = "https://gh-proxy.com/",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                keyboardOptions = AppUrlKeyboardOptions,
             )
             MiuixListButton(
                 text = "保存代理前缀",

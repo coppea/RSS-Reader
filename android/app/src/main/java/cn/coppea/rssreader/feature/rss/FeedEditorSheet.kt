@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -15,12 +14,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppSheetState
 import cn.coppea.rssreader.core.ui.AppSuggestionField
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.AppUrlKeyboardOptions
 import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
 import cn.coppea.rssreader.core.ui.MiuixListButton
@@ -155,7 +154,7 @@ fun FeedEditorSheet(
                             errorText = null
                         },
                         placeholder = "https://example.com/feed.xml 或 rsshub://路由",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        keyboardOptions = AppUrlKeyboardOptions,
                     )
                 } else {
                     MiuixListRow(

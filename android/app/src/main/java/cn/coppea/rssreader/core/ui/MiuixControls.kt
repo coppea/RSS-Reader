@@ -13,7 +13,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.intl.LocaleList
+import java.util.Locale
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.TextFieldPreference
@@ -36,6 +39,21 @@ import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 private val MaskOutputTransformation = OutputTransformation {
     if (length > 0) replace(0, length, "•".repeat(length))
 }
+
+/**
+ * URL 类输入框（订阅地址、服务器地址、AI 接口地址等）共用的键盘选项。
+ *
+ * 只有 `KeyboardType.Uri` 时真机（微信输入法中文模式）仍会把字母拼进拼音候选条、
+ * 需手点候选才上屏（K90 实测 inputType=0x208011 一样复现）。补两个提示：
+ * - `autoCorrectEnabled = false` → `TYPE_TEXT_FLAG_NO_SUGGESTIONS`，关掉联想；
+ * - `hintLocales = en` → `EditorInfo.hintLocales`，提示输入法对该字段自动切英文。
+ */
+val AppUrlKeyboardOptions = KeyboardOptions(
+    keyboardType = KeyboardType.Uri,
+    autoCorrectEnabled = false,
+    capitalization = KeyboardCapitalization.None,
+    hintLocales = LocaleList(Locale.forLanguageTag("en")),
+)
 
 /** 文本输入行：`value` 为真源，输入框内改动实时回写 `onValueChange`；`secure = true` 时显示掩码。 */
 @Composable
