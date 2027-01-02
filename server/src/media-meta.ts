@@ -4,6 +4,32 @@ const HAS_VIDEO_RE =
 const SKIP_THUMB_RE =
   /(?:zw\.png|blank\.gif|spacer|pixel|tracking|favicon|1x1|\.svg(?:\?|$))/i;
 
+const EMOJI_URL_STRONG_RE =
+  /(?:^|[/_.-])(?:emoji|emojis|twemoji|smiley|smilies|emoticon|emoticons|biaoqing)(?:[/_.-]|$)|face\.t\.sinajs\.cn|\/ugc\/images\/face\/|\/images\/smilies\/|\/images\/emoji\/|\/expression\//i;
+
+const EMOJI_URL_WEAK_RE = /\/(?:face|faces|icon|icons)\//i;
+
+const EMOJI_ALT_RE = /^(?:\[[^\]]{1,12}\]|:[a-z0-9_+-]{1,32}:)$/i;
+
+const WIDTH_ATTR_RE = /(?:^|\s)width\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`/]+))/i;
+const HEIGHT_ATTR_RE = /(?:^|\s)height\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`/]+))/i;
+const ALT_ATTR_RE = /(?:^|\s)alt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`/]+))/i;
+
+function parseImgDim(attrs: string, name: 'width' | 'height'): number | null {
+  const re = name === 'width' ? WIDTH_ATTR_RE : HEIGHT_ATTR_RE;
+  const match = attrs.match(re);
+  const raw = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim().toLowerCase();
+  if (!raw || raw.endsWith('%')) return null;
+  const normalized = raw.endsWith('px') ? raw.slice(0, -2).trim() : raw;
+  const num = Number(normalized);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function parseImgAlt(attrs: string): string {
+  const match = attrs.match(ALT_ATTR_RE);
+  return (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
+}
+
 export function detectHasVideo(...htmls: Array<string | null | undefined>): boolean {
   for (const html of htmls) {
     if (html && HAS_VIDEO_RE.test(html)) return true;
@@ -24,8 +50,14 @@ export function extractFirstThumbnailUrl(html: string | null | undefined): strin
     if (!rawSrc.startsWith('http://') && !rawSrc.startsWith('https://')) continue;
     if (SKIP_THUMB_RE.test(rawSrc)) continue;
 
-    // Skip 1px tracking pixels
-    if (/\b(?:width|height)\s*=\s*["']?1(?:px)?["']?(?:\s|\/|$)/i.test(attrs)) continue;
+    // Skip tracking pixels, tiny icons, and inline emoji dimensions
+    const w = parseImgDim(attrs, 'width');
+    const h = parseImgDim(attrs, 'height');
+    if ((w !== null && w <= 48) || (h !== null && h <= 48)) continue;
+
+    // Skip known emoji image paths
+    if (EMOJI_URL_STRONG_RE.test(rawSrc)) continue;
+    if (EMOJI_URL_WEAK_RE.test(rawSrc) && EMOJI_ALT_RE.test(parseImgAlt(attrs))) continue;
 
     try {
       if (!new URL(rawSrc).hostname) continue;

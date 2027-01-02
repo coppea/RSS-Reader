@@ -176,6 +176,8 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("--card-bg: "))
         assertTrue(html.contains("--summary-bg: "))
         assertTrue(html.contains("--summary-border: "))
+        assertTrue(html.contains(".inline-emoji"))
+        assertTrue(html.contains("isInlineEmojiImg"))
         assertTrue(html.contains("--accent: "))
         assertFalse(html.contains("--ai-accent:"))
         assertFalse(html.contains("--ai-bg:"))

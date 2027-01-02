@@ -61,6 +61,24 @@ describe('precomputed entry media metadata', () => {
     });
   });
 
+  it('skips emoji images and tiny icons when selecting thumbnails', () => {
+    const html = `
+      <p>段落<img src="https://assets.imedao.com/ugc/images/face/emoji_41.png?v=1" alt="[呲牙]" height="24" /></p>
+      <p>微博表情<img src="https://face.t.sinajs.cn/t4/appstyle/expression/ext/normal/e3/2018new_weixiao_org.png" /></p>
+      <p>小图标<img src="https://cdn.example/badge.png" width="32" /></p>
+      <p>小图高<img src="https://cdn.example/icon.png" height="36px" /></p>
+      <p>弱路径表情<img src="https://cdn.example/face/laugh.png" alt=":laugh:" /></p>
+      <p>真实照片<img src="https://cdn.example/photos/face/portrait.jpg" alt="人像摄影" /></p>
+    `;
+    expect(extractFirstThumbnailUrl(html)).toBe('https://cdn.example/photos/face/portrait.jpg');
+
+    expect(
+      extractFirstThumbnailUrl(
+        '<img src="https://assets.imedao.com/ugc/images/face/emoji_41.png?v=1" alt="[呲牙]" height="24" />'
+      )
+    ).toBeNull();
+  });
+
   it('migrates legacy entries table and backfills media metadata idempotently', () => {
     const db = new DatabaseSync(':memory:');
     const now = Date.now();

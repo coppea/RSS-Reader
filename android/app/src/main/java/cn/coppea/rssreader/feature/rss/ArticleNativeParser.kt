@@ -1,5 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
+import kotlin.math.roundToInt
+
 /**
  * Pure-Kotlin HTML-to-block parser for the native Compose article reader.
  *
@@ -8,6 +10,15 @@ package cn.coppea.rssreader.feature.rss
  * HTML (`<table>`, `<video>`, `<iframe>`, `<svg>`, `#anchor`, video links, or >120KB)
  * returns `null` so the caller seamlessly falls back to [ArticleWebViewPool].
  */
+data class ArticleInlineImage(
+    val src: String,
+    val proxySrc: String? = null,
+    val imgHost: String? = null,
+    val alt: String = "",
+    val widthPx: Int? = null,
+    val heightPx: Int? = null,
+)
+
 data class ArticleInlineRun(
     val text: String,
     val bold: Boolean = false,
@@ -15,6 +26,7 @@ data class ArticleInlineRun(
     val code: Boolean = false,
     val strike: Boolean = false,
     val linkUrl: String? = null,
+    val inlineImage: ArticleInlineImage? = null,
 )
 
 sealed interface ArticleNativeBlock {
@@ -54,6 +66,8 @@ sealed interface ArticleNativeBlock {
         val imgHost: String? = null,
         val alt: String = "",
         val caption: String? = null,
+        val widthPx: Int? = null,
+        val heightPx: Int? = null,
     ) : ArticleNativeBlock
 
     data object Divider : ArticleNativeBlock
@@ -90,6 +104,36 @@ object ArticleNativeParser {
     private val PURE_URL_RE = Regex("""^https?://\S+$""", RegexOption.IGNORE_CASE)
     private val PURE_SYMBOL_RE = Regex("""^[\d\s.,:%$€¥£+\-*/=<>()\[\]{}|\\/_~!?@#&^'"`·—–…]+$""")
     private val ENTITY_RE = Regex("""&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);""")
+    private val EMOJI_URL_STRONG_RE = Regex(
+        """(?:^|[/_.-])(?:emoji|emojis|twemoji|smiley|smilies|emoticon|emoticons|biaoqing)(?:[/_.-]|$)|face\.t\.sinajs\.cn|/ugc/images/face/|/images/smilies/|/images/emoji/|/expression/""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val EMOJI_URL_WEAK_RE = Regex("""/(?:face|faces|icon|icons)/""", RegexOption.IGNORE_CASE)
+    private val EMOJI_ALT_RE = Regex("""^(?:\[[^\]]{1,12}\]|:[a-z0-9_+-]{1,32}:)$""", RegexOption.IGNORE_CASE)
+
+    fun parseHtmlPixelDimension(raw: String?): Int? {
+        val cleaned = raw?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && !it.endsWith('%') } ?: return null
+        val numberPart = if (cleaned.endsWith("px")) cleaned.dropLast(2).trim() else cleaned
+        val parsed = numberPart.toDoubleOrNull() ?: return null
+        if (!parsed.isFinite() || parsed <= 0.0) return null
+        val rounded = parsed.roundToInt()
+        return if (rounded > 0) rounded else null
+    }
+
+    fun isInlineEmojiImage(
+        src: String,
+        alt: String,
+        widthPx: Int?,
+        heightPx: Int?,
+    ): Boolean {
+        if ((widthPx != null && widthPx > 48) || (heightPx != null && heightPx > 48)) return false
+        if ((widthPx != null || heightPx != null) && (widthPx == null || widthPx <= 40) && (heightPx == null || heightPx <= 40)) {
+            return true
+        }
+        if (EMOJI_URL_STRONG_RE.containsMatchIn(src)) return true
+        if (EMOJI_URL_WEAK_RE.containsMatchIn(src) && EMOJI_ALT_RE.matches(alt.trim())) return true
+        return false
+    }
 
     private val VOID_TAGS = setOf(
         "area", "base", "br", "col", "embed", "hr", "img", "input",
@@ -195,9 +239,11 @@ object ArticleNativeParser {
         fun mergeAndTrimRuns(rawRuns: List<ArticleInlineRun>): List<ArticleInlineRun> {
             val merged = ArrayList<ArticleInlineRun>(rawRuns.size)
             for (r in rawRuns) {
-                if (r.text.isEmpty()) continue
+                if (r.inlineImage == null && r.text.isEmpty()) continue
                 val prev = merged.lastOrNull()
                 if (prev != null &&
+                    prev.inlineImage == null &&
+                    r.inlineImage == null &&
                     prev.bold == r.bold &&
                     prev.italic == r.italic &&
                     prev.code == r.code &&
@@ -209,14 +255,20 @@ object ArticleNativeParser {
                     merged.add(r)
                 }
             }
-            while (merged.isNotEmpty() && merged.first().text.isBlank()) merged.removeAt(0)
-            while (merged.isNotEmpty() && merged.last().text.isBlank()) merged.removeAt(merged.lastIndex)
-            if (merged.isNotEmpty()) {
+            while (merged.isNotEmpty() && merged.first().inlineImage == null && merged.first().text.isBlank()) {
+                merged.removeAt(0)
+            }
+            while (merged.isNotEmpty() && merged.last().inlineImage == null && merged.last().text.isBlank()) {
+                merged.removeAt(merged.lastIndex)
+            }
+            if (merged.isNotEmpty() && merged.first().inlineImage == null) {
                 merged[0] = merged[0].copy(text = merged[0].text.trimStart())
+            }
+            if (merged.isNotEmpty() && merged.last().inlineImage == null) {
                 val last = merged.lastIndex
                 merged[last] = merged[last].copy(text = merged[last].text.trimEnd())
             }
-            return merged.filter { it.text.isNotEmpty() }
+            return merged.filter { it.inlineImage != null || it.text.isNotEmpty() }
         }
 
         fun flushRuns() {
@@ -224,8 +276,10 @@ object ArticleNativeParser {
             runs.clear()
             if (cleanRuns.isEmpty()) return
             val plain = cleanRuns.joinToString("") { it.text }
-            if (plain.isBlank()) return
-            val blockId = registerTranslatable(plain)
+            val hasInlineImage = cleanRuns.any { it.inlineImage != null }
+            if (!hasInlineImage && plain.isBlank()) return
+            val translatablePlain = cleanRuns.filter { it.inlineImage == null }.joinToString("") { it.text }
+            val blockId = registerTranslatable(translatablePlain)
             val block: ArticleNativeBlock = when {
                 headingLevel in 1..6 -> ArticleNativeBlock.Heading(
                     blockId = blockId,
@@ -406,7 +460,6 @@ object ArticleNativeParser {
                     blocks.add(ArticleNativeBlock.Divider)
                 }
                 "img" -> {
-                    flushRuns()
                     val attrs = parseAttributes(rawAttrs)
                     val src = attrs["src"]?.trim().orEmpty()
                     if (src.isNotEmpty() && !src.startsWith("data:")) {
@@ -416,15 +469,40 @@ object ArticleNativeParser {
                         val host = attrs["data-img-host"]?.trim()?.takeIf { it.isNotEmpty() }
                             ?: attrs["data-host"]?.trim()?.takeIf { it.isNotEmpty() }
                         val alt = attrs["alt"]?.trim().orEmpty()
-                        blocks.add(
-                            ArticleNativeBlock.ImageBlock(
-                                src = src,
-                                proxySrc = proxy,
-                                imgHost = host,
-                                alt = alt,
-                            ),
-                        )
-                        imageUrls.add(src)
+                        val widthPx = parseHtmlPixelDimension(attrs["width"])
+                        val heightPx = parseHtmlPixelDimension(attrs["height"])
+                        if (widthPx == 1 && heightPx == 1) {
+                            continue
+                        }
+                        if (preDepth == 0 && captionDepth == 0 && isInlineEmojiImage(src, alt, widthPx, heightPx)) {
+                            runs.add(
+                                ArticleInlineRun(
+                                    text = alt.takeIf { it.isNotEmpty() && it.length <= 24 } ?: "\uFFFC",
+                                    linkUrl = linkStack.lastOrNull(),
+                                    inlineImage = ArticleInlineImage(
+                                        src = src,
+                                        proxySrc = proxy,
+                                        imgHost = host,
+                                        alt = alt,
+                                        widthPx = widthPx,
+                                        heightPx = heightPx,
+                                    ),
+                                ),
+                            )
+                        } else {
+                            flushRuns()
+                            blocks.add(
+                                ArticleNativeBlock.ImageBlock(
+                                    src = src,
+                                    proxySrc = proxy,
+                                    imgHost = host,
+                                    alt = alt,
+                                    widthPx = widthPx,
+                                    heightPx = heightPx,
+                                ),
+                            )
+                            imageUrls.add(src)
+                        }
                     }
                 }
                 "b", "strong" -> boldDepth += 1

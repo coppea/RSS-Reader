@@ -1,5 +1,6 @@
 package cn.coppea.rssreader.feature.rss
 
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -10,14 +11,17 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +31,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +59,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
@@ -88,6 +97,88 @@ internal data class ScrollbarThumbGeometry(
     val thumbFraction: Float,
     val offsetFraction: Float,
 )
+
+internal data class NativeImageDisplaySize(
+    val widthDp: Float?,
+    val maxHeightDp: Float?,
+    val aspectRatio: Float?,
+    val fillWidth: Boolean,
+)
+
+internal fun resolveNativeImageSizeDp(
+    declaredWidthPx: Int?,
+    declaredHeightPx: Int?,
+    decodedWidthPx: Int?,
+    decodedHeightPx: Int?,
+    maxContainerWidthDp: Float,
+): NativeImageDisplaySize {
+    val safeMaxW = maxContainerWidthDp.coerceAtLeast(1f)
+    val declW = declaredWidthPx?.takeIf { it > 0 }?.toFloat()
+    val declH = declaredHeightPx?.takeIf { it > 0 }?.toFloat()
+    val decW = decodedWidthPx?.takeIf { it > 0 }?.toFloat()
+    val decH = decodedHeightPx?.takeIf { it > 0 }?.toFloat()
+    val decodedRatio = if (decW != null && decH != null) {
+        (decW / decH).coerceIn(0.05f, 20f)
+    } else {
+        null
+    }
+
+    return when {
+        declW != null && declH != null -> {
+            val ratio = (declW / declH).coerceIn(0.05f, 20f)
+            val fill = declW >= safeMaxW
+            NativeImageDisplaySize(
+                widthDp = if (fill) safeMaxW else declW,
+                maxHeightDp = null,
+                aspectRatio = ratio,
+                fillWidth = fill,
+            )
+        }
+        declW != null -> {
+            val fill = declW >= safeMaxW
+            NativeImageDisplaySize(
+                widthDp = if (fill) safeMaxW else declW,
+                maxHeightDp = null,
+                aspectRatio = decodedRatio,
+                fillWidth = fill,
+            )
+        }
+        declH != null -> {
+            if (decodedRatio != null) {
+                val naturalW = declH * decodedRatio
+                val fill = naturalW >= safeMaxW
+                NativeImageDisplaySize(
+                    widthDp = if (fill) safeMaxW else naturalW.coerceAtLeast(1f),
+                    maxHeightDp = null,
+                    aspectRatio = decodedRatio,
+                    fillWidth = fill,
+                )
+            } else {
+                NativeImageDisplaySize(
+                    widthDp = null,
+                    maxHeightDp = declH.coerceAtMost(safeMaxW * 2f),
+                    aspectRatio = null,
+                    fillWidth = false,
+                )
+            }
+        }
+        decW != null && decH != null -> {
+            val fill = decW >= safeMaxW
+            NativeImageDisplaySize(
+                widthDp = if (fill) safeMaxW else decW,
+                maxHeightDp = null,
+                aspectRatio = decodedRatio,
+                fillWidth = fill,
+            )
+        }
+        else -> NativeImageDisplaySize(
+            widthDp = null,
+            maxHeightDp = null,
+            aspectRatio = null,
+            fillWidth = false,
+        )
+    }
+}
 
 internal fun computeLazyListScrollbarGeometry(
     totalItemsCount: Int,
@@ -487,6 +578,8 @@ internal fun ArticleNativeReader(
                                 translatedText = block.blockId?.let { translatedBlocks[it] },
                                 matches = blockMatches,
                                 activeMatch = activeInBlock,
+                                imageLoader = imageLoader,
+                                onHostFallback = onImageFallback,
                                 onOpenExternal = onOpenExternal,
                                 modifier = Modifier.padding(top = 6.dp),
                             )
@@ -501,6 +594,8 @@ internal fun ArticleNativeReader(
                                 translatedText = block.blockId?.let { translatedBlocks[it] },
                                 matches = blockMatches,
                                 activeMatch = activeInBlock,
+                                imageLoader = imageLoader,
+                                onHostFallback = onImageFallback,
                                 onOpenExternal = onOpenExternal,
                             )
                         }
@@ -533,6 +628,8 @@ internal fun ArticleNativeReader(
                                     translatedText = block.blockId?.let { translatedBlocks[it] },
                                     matches = blockMatches,
                                     activeMatch = activeInBlock,
+                                    imageLoader = imageLoader,
+                                    onHostFallback = onImageFallback,
                                     onOpenExternal = onOpenExternal,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -560,6 +657,8 @@ internal fun ArticleNativeReader(
                                     translatedText = block.blockId?.let { translatedBlocks[it] },
                                     matches = blockMatches,
                                     activeMatch = activeInBlock,
+                                    imageLoader = imageLoader,
+                                    onHostFallback = onImageFallback,
                                     onOpenExternal = onOpenExternal,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -690,6 +789,8 @@ private fun NativeTextWithTranslation(
     translatedText: String?,
     matches: List<NativeFindMatch>,
     activeMatch: NativeFindMatch?,
+    imageLoader: ImageLoader,
+    onHostFallback: (String) -> Unit,
     onOpenExternal: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -711,10 +812,49 @@ private fun NativeTextWithTranslation(
         )
     }
 
+    val inlineContent = remember(runs, style.fontSize, imageLoader, onHostFallback) {
+        if (runs.none { it.inlineImage != null }) {
+            emptyMap()
+        } else {
+            val baseSp = if (style.fontSize.isSp) style.fontSize.value else 16f
+            val emojiHeightSp = (baseSp * 1.25f).sp
+            buildMap<String, InlineTextContent> {
+                runs.forEachIndexed { idx, run ->
+                    val img = run.inlineImage ?: return@forEachIndexed
+                    val ratio = if (img.widthPx != null && img.heightPx != null && img.widthPx > 0 && img.heightPx > 0) {
+                        (img.widthPx.toFloat() / img.heightPx.toFloat()).coerceIn(0.5f, 3.0f)
+                    } else {
+                        1f
+                    }
+                    put(
+                        "img_$idx",
+                        InlineTextContent(
+                            placeholder = Placeholder(
+                                width = (emojiHeightSp.value * ratio).sp,
+                                height = emojiHeightSp,
+                                placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                            ),
+                        ) {
+                            NativeInlineEmojiImage(
+                                image = img,
+                                imageLoader = imageLoader,
+                                onHostFallback = onHostFallback,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+
     SelectionContainer(modifier = modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (showOrig) {
-                Text(text = annotated, style = style)
+                if (inlineContent.isEmpty()) {
+                    Text(text = annotated, style = style)
+                } else {
+                    BasicText(text = annotated, style = style, inlineContent = inlineContent)
+                }
             }
             if (showTr && translatedText != null) {
                 Row(
@@ -743,6 +883,36 @@ private fun NativeTextWithTranslation(
     }
 }
 
+@Composable
+private fun NativeInlineEmojiImage(
+    image: ArticleInlineImage,
+    imageLoader: ImageLoader,
+    onHostFallback: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    var useProxy by remember(image.src) { mutableStateOf(false) }
+    val activeUrl = if (useProxy && image.proxySrc != null) image.proxySrc else image.src
+    val request = remember(activeUrl) {
+        ImageRequest.Builder(context)
+            .data(activeUrl)
+            .crossfade(false)
+            .build()
+    }
+    AsyncImage(
+        model = request,
+        imageLoader = imageLoader,
+        contentDescription = image.alt.ifBlank { null },
+        contentScale = ContentScale.Fit,
+        onError = {
+            if (!useProxy && image.proxySrc != null && image.proxySrc != image.src) {
+                useProxy = true
+                image.imgHost?.let(onHostFallback)
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
 private fun buildAnnotatedFromRuns(
     runs: List<ArticleInlineRun>,
     linkColor: Color,
@@ -753,7 +923,7 @@ private fun buildAnnotatedFromRuns(
     matchBg: Color,
     onOpenExternal: (String) -> Unit,
 ): AnnotatedString = buildAnnotatedString {
-    for (run in runs) {
+    runs.forEachIndexed { idx, run ->
         val span = SpanStyle(
             fontWeight = if (run.bold) FontWeight.Bold else null,
             fontStyle = if (run.italic) FontStyle.Italic else null,
@@ -770,7 +940,21 @@ private fun buildAnnotatedFromRuns(
             color = if (run.linkUrl != null) linkColor else Color.Unspecified,
         )
         val url = run.linkUrl
-        if (url != null) {
+        if (run.inlineImage != null) {
+            if (url != null) {
+                withLink(
+                    LinkAnnotation.Clickable(
+                        tag = "url",
+                        styles = TextLinkStyles(style = span),
+                        linkInteractionListener = { onOpenExternal(url) },
+                    ),
+                ) {
+                    appendInlineContent(id = "img_$idx", alternateText = run.text)
+                }
+            } else {
+                appendInlineContent(id = "img_$idx", alternateText = run.text)
+            }
+        } else if (url != null) {
             withLink(
                 LinkAnnotation.Clickable(
                     tag = "url",
@@ -822,6 +1006,7 @@ private fun NativeArticleImage(
     val context = LocalContext.current
     var useProxy by remember(block.src) { mutableStateOf(false) }
     val activeUrl = if (useProxy && block.proxySrc != null) block.proxySrc else block.src
+    var decodedSize by remember(activeUrl) { mutableStateOf<Pair<Int, Int>?>(null) }
     val request = remember(activeUrl) {
         ImageRequest.Builder(context)
             .data(activeUrl)
@@ -833,32 +1018,69 @@ private fun NativeArticleImage(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .squircleBackground(
-                    color = placeholderColor,
-                    topStart = 12.dp,
-                    topEnd = 12.dp,
-                    bottomEnd = 12.dp,
-                    bottomStart = 12.dp,
-                )
-                .clip(appRoundedShape(12.dp))
-                .clickable(onClick = onClick),
+        BoxWithConstraints(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            AsyncImage(
-                model = request,
-                imageLoader = imageLoader,
-                contentDescription = block.alt.ifBlank { null },
-                contentScale = ContentScale.FillWidth,
-                onError = {
-                    if (!useProxy && block.proxySrc != null && block.proxySrc != block.src) {
-                        useProxy = true
-                        block.imgHost?.let(onHostFallback)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
+            val resolved = resolveNativeImageSizeDp(
+                declaredWidthPx = block.widthPx,
+                declaredHeightPx = block.heightPx,
+                decodedWidthPx = decodedSize?.first,
+                decodedHeightPx = decodedSize?.second,
+                maxContainerWidthDp = maxWidth.value,
             )
+            val boxSizeModifier = when {
+                resolved.fillWidth -> Modifier.fillMaxWidth()
+                resolved.widthDp != null -> Modifier.width(resolved.widthDp.dp)
+                resolved.maxHeightDp != null -> Modifier.heightIn(max = resolved.maxHeightDp.dp)
+                else -> Modifier.fillMaxWidth()
+            }
+            val imageSizeModifier = if (resolved.aspectRatio != null) {
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(resolved.aspectRatio)
+            } else {
+                Modifier.fillMaxWidth()
+            }
+            val contentScale = when {
+                resolved.fillWidth -> ContentScale.FillWidth
+                resolved.widthDp != null -> ContentScale.Fit
+                else -> ContentScale.Inside
+            }
+            Box(
+                modifier = boxSizeModifier
+                    .squircleBackground(
+                        color = placeholderColor,
+                        topStart = 12.dp,
+                        topEnd = 12.dp,
+                        bottomEnd = 12.dp,
+                        bottomStart = 12.dp,
+                    )
+                    .clip(appRoundedShape(12.dp))
+                    .clickable(onClick = onClick),
+            ) {
+                AsyncImage(
+                    model = request,
+                    imageLoader = imageLoader,
+                    contentDescription = block.alt.ifBlank { null },
+                    contentScale = contentScale,
+                    onSuccess = { state ->
+                        val drawable = state.result.drawable
+                        val w = (drawable as? BitmapDrawable)?.bitmap?.width ?: drawable.intrinsicWidth
+                        val h = (drawable as? BitmapDrawable)?.bitmap?.height ?: drawable.intrinsicHeight
+                        if (w > 0 && h > 0) {
+                            decodedSize = w to h
+                        }
+                    },
+                    onError = {
+                        if (!useProxy && block.proxySrc != null && block.proxySrc != block.src) {
+                            useProxy = true
+                            block.imgHost?.let(onHostFallback)
+                        }
+                    },
+                    modifier = imageSizeModifier,
+                )
+            }
         }
         if (!block.caption.isNullOrBlank()) {
             Text(

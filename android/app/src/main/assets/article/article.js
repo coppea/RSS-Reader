@@ -382,12 +382,35 @@
       }
     });
 
-    imgs = Array.prototype.slice.call(document.querySelectorAll('#content img')).filter(function(im) {
+    var EMOJI_URL_STRONG_RE = /(?:^|[/_.-])(?:emoji|emojis|twemoji|smiley|smilies|emoticon|emoticons|biaoqing)(?:[/_.-]|$)|face\.t\.sinajs\.cn|\/ugc\/images\/face\/|\/images\/smilies\/|\/images\/emoji\/|\/expression\//i;
+    var EMOJI_URL_WEAK_RE = /\/(?:face|faces|icon|icons)\//i;
+    var EMOJI_ALT_RE = /^(?:\[[^\]]{1,12}\]|:[a-z0-9_+-]{1,32}:)$/i;
+    function parseDimAttr(val) {
+      var s = String(val || '').trim().toLowerCase();
+      if (!s || s.charAt(s.length - 1) === '%') return null;
+      if (s.slice(-2) === 'px') s = s.slice(0, -2).trim();
+      var n = parseFloat(s);
+      if (!isFinite(n) || n <= 0) return null;
+      return Math.round(n);
+    }
+    function isInlineEmojiImg(img) {
+      var w = parseDimAttr(img.getAttribute('width'));
+      var h = parseDimAttr(img.getAttribute('height'));
+      if ((w !== null && w > 48) || (h !== null && h > 48)) return false;
+      if ((w !== null || h !== null) && (w === null || w <= 40) && (h === null || h <= 40)) return true;
+      var src = String(img.getAttribute('src') || '');
+      var alt = String(img.getAttribute('alt') || '').trim();
+      if (EMOJI_URL_STRONG_RE.test(src)) return true;
+      if (EMOJI_URL_WEAK_RE.test(src) && EMOJI_ALT_RE.test(alt)) return true;
+      return false;
+    }
+
+    var allImgs = Array.prototype.slice.call(document.querySelectorAll('#content img')).filter(function(im) {
       return !im.closest('.video-embed');
     });
-    imgs.forEach(function(img, idx) {
+    imgs = [];
+    allImgs.forEach(function(img) {
       img.setAttribute('decoding', 'async');
-      if (idx >= 2) img.setAttribute('loading', 'lazy');
       var directSrc = img.getAttribute('src') || '';
       if (directSrc && directSrc.indexOf('data:') !== 0) {
         img.removeAttribute('srcset');
@@ -406,6 +429,18 @@
           }
         }
       });
+      if (isInlineEmojiImg(img)) {
+        img.classList.add('inline-emoji');
+        return;
+      }
+      var w = parseDimAttr(img.getAttribute('width'));
+      var h = parseDimAttr(img.getAttribute('height'));
+      if (h && !w && h > 0) {
+        img.style.maxHeight = h + 'px';
+      }
+      var idx = imgs.length;
+      if (idx >= 2) img.setAttribute('loading', 'lazy');
+      imgs.push(img);
       img.addEventListener('click', function(ev) {
         ev.preventDefault();
         ev.stopPropagation();
