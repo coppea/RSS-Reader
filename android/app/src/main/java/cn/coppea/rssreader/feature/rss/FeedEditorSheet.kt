@@ -2,6 +2,8 @@ package cn.coppea.rssreader.feature.rss
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -12,25 +14,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cn.coppea.rssreader.core.ui.AppChip
+import cn.coppea.rssreader.core.ui.AppChipGroup
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppSheetState
 import cn.coppea.rssreader.core.ui.AppToastState
+import cn.coppea.rssreader.core.ui.ClipboardHelper
 import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
 import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListDisclosure
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixSheet
-import cn.coppea.rssreader.core.ui.MiuixSuggestionRow
 import cn.coppea.rssreader.core.ui.MiuixSwitchRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.core.ui.SettingsErrorRow
-import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
@@ -45,6 +52,8 @@ fun FeedEditorSheet(
     onDone: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val clipboard = remember(context) { ClipboardHelper(context) }
     val isNew = editingFeed == null
 
     var urlInput by remember(editingFeed?.id, initialUrl, state.isVisible) {
@@ -71,14 +80,10 @@ fun FeedEditorSheet(
     // 新增时默认收起高级选项，保持「贴地址 → 保存」的主流程轻量；编辑时默认展开，方便直接改。
     var advancedExpanded by remember(editingFeed?.id, state.isVisible) { mutableStateOf(!isNew) }
 
-    val rssState by store.state.collectAsState()
-    val existingGroupNames = remember(rssState.feeds) { groupFeedNames(rssState.feeds) }
-    val groupSuggestions = remember(existingGroupNames, groupInput) {
-        val q = groupInput.trim()
-        existingGroupNames
-            .filter { it != q && (q.isEmpty() || it.contains(q, ignoreCase = true)) }
-            .toImmutableList()
-    }
+    val initialGroupNames = remember(store) { groupFeedNames(store.state.value.feeds) }
+    val existingGroupNames by remember(store) {
+        store.state.map { groupFeedNames(it.feeds) }.distinctUntilChanged()
+    }.collectAsState(initial = initialGroupNames)
 
     fun submit() {
         if (saving) return
@@ -161,6 +166,12 @@ fun FeedEditorSheet(
                     MiuixListRow(
                         title = "订阅地址",
                         subtitle = editingFeed.url,
+                        trailing = { MiuixListTrailingValue("复制") },
+                        onClick = {
+                            runCatching { clipboard.copy("订阅地址", editingFeed.url) }
+                                .onSuccess { toast.show("已复制订阅地址") }
+                                .onFailure { toast.show("复制失败", subtitle = it.message) }
+                        },
                     )
                 }
                 MiuixTextFieldRow(
@@ -169,14 +180,28 @@ fun FeedEditorSheet(
                     onValueChange = { titleInput = it },
                     placeholder = if (isNew) "留空自动读取" else "订阅源备注名称",
                 )
-                // 分组：可自由输入，获焦后在行下方内联展开已有分组候选，避免手输误差产生重复分组。
-                MiuixSuggestionRow(
+                // 分组：支持直接输入新分组，或直接点选下方常驻 Squircle 分组标签。
+                MiuixTextFieldRow(
                     title = "分组",
                     value = groupInput,
                     onValueChange = { groupInput = it },
-                    suggestions = groupSuggestions,
-                    placeholder = "默认",
+                    placeholder = DEFAULT_FEED_GROUP,
                 )
+                if (existingGroupNames.isNotEmpty()) {
+                    val selectedGroup = groupInput.trim()
+                    AppChipGroup(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    ) {
+                        existingGroupNames.forEach { name ->
+                            AppChip(
+                                label = name,
+                                selected = selectedGroup == name,
+                                onClick = { groupInput = name },
+                            )
+                        }
+                    }
+                }
             }
 
             if (!errorText.isNullOrBlank()) {

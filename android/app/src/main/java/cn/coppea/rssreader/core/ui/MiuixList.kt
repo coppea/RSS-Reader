@@ -2,7 +2,6 @@ package cn.coppea.rssreader.core.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidableCompositionLocal
@@ -36,6 +34,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -221,7 +220,13 @@ fun MiuixListIconTile(
     Box(
         modifier = modifier
             .size(size)
-            .background(containerColor, RoundedCornerShape(cornerRadius)),
+            .squircleBackground(
+                color = containerColor,
+                topStart = cornerRadius,
+                topEnd = cornerRadius,
+                bottomEnd = cornerRadius,
+                bottomStart = cornerRadius,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         // B6 起行内图标 / 文字读 miuix 的 LocalContentColor，这里给它们传色。
@@ -241,7 +246,13 @@ fun MiuixListStatusChip(
 ) {
     Row(
         modifier = modifier
-            .background(containerColor, RoundedCornerShape(50))
+            .squircleBackground(
+                color = containerColor,
+                topStart = 8.dp,
+                topEnd = 8.dp,
+                bottomEnd = 8.dp,
+                bottomStart = 8.dp,
+            )
             .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -2,11 +2,15 @@ package cn.coppea.rssreader
 
 import cn.coppea.rssreader.feature.rss.DEFAULT_FEED_GROUP
 import cn.coppea.rssreader.feature.rss.FeedDto
+import cn.coppea.rssreader.feature.rss.buildFeedsDisplayModel
+import cn.coppea.rssreader.feature.rss.feedBadgeInitial
 import cn.coppea.rssreader.feature.rss.feedGroupKey
 import cn.coppea.rssreader.feature.rss.groupFeedNames
 import cn.coppea.rssreader.feature.rss.groupFeedsForDisplay
 import cn.coppea.rssreader.feature.rss.groupFilterChips
+import cn.coppea.rssreader.feature.rss.validateRenameGroupInput
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,5 +73,68 @@ class FeedGroupingTest {
         val twoGroups = groupFilterChips(listOf(feed(1, "a", ""), feed(2, "b", "博客").copy(unreadCount = 4)))
         assertEquals(listOf("全部分组", "博客", "默认"), twoGroups.map { it.title })
         assertEquals(listOf(4, 4, 0), twoGroups.map { it.unreadCount })
+    }
+
+    @Test
+    fun buildsFeedsDisplayModelWithPrecomputedSubtitlesUnreadAndErrorFeeds() {
+        val nowMs = 1_700_000_000_000L
+        val feeds = listOf(
+            feed(1, "默认源", "").copy(
+                unreadCount = 5,
+                enabled = false,
+                iconUrl = "/icons/1.png",
+            ),
+            feed(2, "科技源A", "科技").copy(
+                unreadCount = 3,
+                lastError = "timeout",
+                iconUrl = "https://cdn.example.com/a.png",
+            ),
+            feed(3, "科技源B", "科技").copy(
+                unreadCount = 2,
+                lastFetchedAt = nowMs - 120_000L,
+            ),
+            feed(4, "默认源B", "").copy(
+                unreadCount = 0,
+                lastFetchedAt = null,
+            ),
+        )
+        val model = buildFeedsDisplayModel(feeds, serverBase = "https://rss.example.com/", nowMs = nowMs)
+
+        assertEquals(listOf("科技", "默认"), model.groups.map { it.name })
+        assertEquals(listOf(5, 5), model.groups.map { it.unreadCount })
+        assertEquals(listOf(false, true), model.groups.map { it.isDefault })
+        assertEquals(10, model.totalUnread)
+        assertEquals(4, model.totalFeedCount)
+        assertEquals(listOf(2L), model.errorFeeds.map { it.feed.id })
+
+        val techRows = model.groups[0].feeds
+        assertEquals("错误：timeout", techRows[0].subtitle)
+        assertEquals("https://cdn.example.com/a.png", techRows[0].iconUrl)
+        assertTrue(techRows[0].hasError)
+        assertEquals("更新于 2 分钟前", techRows[1].subtitle)
+
+        val defaultRows = model.groups[1].feeds
+        assertEquals("已暂停定时更新", defaultRows[0].subtitle)
+        assertEquals("https://rss.example.com/icons/1.png", defaultRows[0].iconUrl)
+        assertEquals("https://example.com/4.xml", defaultRows[1].subtitle)
+    }
+
+    @Test
+    fun extractsCleanFeedBadgeInitial() {
+        assertEquals("H", feedBadgeInitial("hacker news"))
+        assertEquals("科", feedBadgeInitial("「科技日报」"))
+        assertEquals("3", feedBadgeInitial("[36Kr]"))
+        assertEquals("R", feedBadgeInitial("   "))
+        assertEquals("★", feedBadgeInitial("★★"))
+    }
+
+    @Test
+    fun validatesRenameGroupInputRules() {
+        val existing = listOf("科技", "生活", "默认")
+        assertEquals("分组名称不能为空", validateRenameGroupInput("科技", "   ", existing))
+        assertEquals("新名称与原分组相同", validateRenameGroupInput("科技", " 科技 ", existing))
+        assertEquals("「默认」是保留分组名，请换一个名称", validateRenameGroupInput("科技", "默认", existing))
+        assertEquals("已存在同名分组", validateRenameGroupInput("科技", "生活", existing))
+        assertNull(validateRenameGroupInput("科技", "数码", existing))
     }
 }

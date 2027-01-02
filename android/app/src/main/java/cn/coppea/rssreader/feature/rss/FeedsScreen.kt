@@ -3,69 +3,97 @@ package cn.coppea.rssreader.feature.rss
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
+import cn.coppea.rssreader.core.ui.AppCapsuleSurface
 import cn.coppea.rssreader.core.ui.AppEmptyState
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppSwipeAction
 import cn.coppea.rssreader.core.ui.AppSwipeRow
 import cn.coppea.rssreader.core.ui.AppToastState
-import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
 import cn.coppea.rssreader.core.ui.MiuixButton
-import cn.coppea.rssreader.core.ui.MiuixDialog
-import cn.coppea.rssreader.core.ui.MiuixDialogAction
-import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import cn.coppea.rssreader.core.ui.MiuixDisclosureArrow
 import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
-import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListIconTile
 import cn.coppea.rssreader.core.ui.MiuixListRow
-import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixListStatusChip
 import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
-import cn.coppea.rssreader.core.ui.MiuixSheet
-import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
-import cn.coppea.rssreader.core.ui.SettingsErrorRow
-import cn.coppea.rssreader.core.ui.AppCapsuleSurface
+import cn.coppea.rssreader.core.ui.appRoundedShape
 import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import cn.coppea.rssreader.core.ui.rows
-import kotlinx.collections.immutable.persistentListOf
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.DropdownDefaults
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.menu.WindowIconDropdownMenu
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Immutable
+private data class FeedsScreenSlice(
+    val isReady: Boolean,
+    val serverBase: String,
+    val initialConfigLoading: Boolean,
+    val configError: String?,
+    val feeds: List<FeedDto>,
+    val enabledRulesCount: Int?,
+)
+
+private val FeedSwipeActionWidth = 64.dp
+private val FeedSwipeActionShape = appRoundedShape(14.dp)
 
 @Composable
 fun FeedsScreen(
     store: RssStore,
+    imageLoader: ImageLoader,
     toast: AppToastState,
     onOpenScopedTimeline: (AppRoute.ScopedTimeline) -> Unit,
     onOpenSearch: () -> Unit,
@@ -75,40 +103,67 @@ fun FeedsScreen(
     onOpenRules: () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
 ) {
-    val state by store.state.collectAsState()
+    val initialSlice = remember(store) {
+        val s = store.state.value
+        FeedsScreenSlice(
+            isReady = s.config.isReady,
+            serverBase = s.config.normalizedBase,
+            initialConfigLoading = s.initialConfigLoading,
+            configError = s.configError,
+            feeds = s.feeds,
+            enabledRulesCount = s.enabledRulesCount,
+        )
+    }
+    val slice by remember(store) {
+        store.state
+            .map { s ->
+                FeedsScreenSlice(
+                    isReady = s.config.isReady,
+                    serverBase = s.config.normalizedBase,
+                    initialConfigLoading = s.initialConfigLoading,
+                    configError = s.configError,
+                    feeds = s.feeds,
+                    enabledRulesCount = s.enabledRulesCount,
+                )
+            }
+            .distinctUntilChanged()
+    }.collectAsState(initial = initialSlice)
+
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
     var editingFeed by remember { mutableStateOf<FeedDto?>(null) }
     var actionFeed by remember { mutableStateOf<FeedDto?>(null) }
-    var actionGroup by remember { mutableStateOf<String?>(null) }
+    var actionGroup by remember { mutableStateOf<FeedGroupSectionModel?>(null) }
     var pendingDeleteFeed by remember { mutableStateOf<FeedDto?>(null) }
     var seedingSample by remember { mutableStateOf(false) }
-    // 默认全展开；只记录被用户手动收起的分组（新建分组也会自动展开）。
-    var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
+    // 默认全展开；只记录被用户手动收起的分组（跨重建保持）。
+    var collapsedGroups by rememberSaveable(
+        stateSaver = listSaver(
+            save = { it.toList() },
+            restore = { it.toSet() },
+        ),
+    ) { mutableStateOf(emptySet<String>()) }
+    var errorSectionExpanded by rememberSaveable { mutableStateOf(false) }
+    var renameTargetGroup by remember { mutableStateOf<String?>(null) }
+    var dissolveTargetGroup by remember { mutableStateOf<String?>(null) }
+
     val editorSheet = rememberAppSheetState()
     val feedActionSheet = rememberAppSheetState()
     val groupActionSheet = rememberAppSheetState()
     val renameSheet = rememberAppSheetState()
-    var errorSectionExpanded by rememberSaveable { mutableStateOf(false) }
-    var renameTargetGroup by remember { mutableStateOf<String?>(null) }
-    var renameGroupInput by remember { mutableStateOf("") }
-    var renameGroupError by remember { mutableStateOf<String?>(null) }
-    var renamingGroup by remember { mutableStateOf(false) }
-    var dissolveTargetGroup by remember { mutableStateOf<String?>(null) }
 
-    val cs = MiuixTheme.colorScheme
     val orange = appTone(AppTone.Orange)
     val blue = appTone(AppTone.Blue)
     val amber = appTone(AppTone.Amber)
     val red = appTone(AppTone.Red)
     val slate = appTone(AppTone.Slate)
 
-    val regularFeeds = state.feeds
-    val groupedFeeds = remember(regularFeeds) { groupFeedsForDisplay(regularFeeds) }
-
-    val errorFeeds = remember(regularFeeds) {
-        regularFeeds.filter { !it.lastError.isNullOrBlank() }
+    val displayModel = remember(slice.feeds, slice.serverBase) {
+        buildFeedsDisplayModel(slice.feeds, slice.serverBase)
+    }
+    val existingGroupNames = remember(displayModel.groups) {
+        displayModel.groups.map { it.name }
     }
 
     fun openFeedActions(feed: FeedDto) {
@@ -117,91 +172,34 @@ fun FeedsScreen(
         feedActionSheet.show()
     }
 
-    fun openGroupActions(groupName: String) {
+    fun openGroupActions(group: FeedGroupSectionModel) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        actionGroup = groupName
+        actionGroup = group
         groupActionSheet.show()
-    }
-
-    fun buildFeedSwipeActions(feed: FeedDto, feedTitle: String): List<AppSwipeAction> {
-        val deleteAction = AppSwipeAction(
-            label = "删除",
-            color = red,
-            onTrigger = { pendingDeleteFeed = feed },
-            icon = { tint -> AppIcon("trash-2", size = 18.dp, tint = tint) },
-        )
-        val editAction = AppSwipeAction(
-            label = "编辑",
-            color = amber,
-            onTrigger = {
-                editingFeed = feed
-                editorSheet.show()
-            },
-            icon = { tint -> AppIcon("pencil", size = 18.dp, tint = tint) },
-        )
-        val refreshAction = AppSwipeAction(
-            label = "刷新",
-            color = blue,
-            onTrigger = {
-                scope.launch {
-                    store.refreshSingleFeed(feed.id)
-                        .onSuccess { res ->
-                            toast.show(feedTitle, subtitle = formatFeedRefreshResult(res))
-                        }
-                        .onFailure { toast.show("刷新失败", subtitle = it.message) }
-                }
-            },
-            icon = { tint -> AppIcon("refresh-cw", size = 18.dp, tint = tint) },
-        )
-        // 最危险的动作放最远：左滑先露出刷新，删除放最里侧。
-        return listOf(refreshAction, editAction, deleteAction)
     }
 
     fun openRenameGroup(groupName: String) {
         renameTargetGroup = groupName
-        renameGroupInput = groupName
-        renameGroupError = null
-        renamingGroup = false
         renameSheet.show()
     }
 
-    fun submitRenameGroup() {
-        val target = renameTargetGroup ?: return
-        if (renamingGroup) return
-        val next = renameGroupInput.trim()
-        when {
-            next.isEmpty() -> renameGroupError = "分组名称不能为空"
-            next == target -> renameGroupError = "新名称与原分组相同"
-            next == DEFAULT_FEED_GROUP -> renameGroupError = "「默认」是保留分组名，请换一个名称"
-            groupFeedNames(state.feeds).any { it == next } -> renameGroupError = "已存在同名分组"
-            else -> {
-                renamingGroup = true
-                renameGroupError = null
-                scope.launch {
-                    store.renameGroup(target, next)
-                        .onSuccess { res ->
-                            toast.show(
-                                "已重命名分组",
-                                subtitle = if (res.rulesFailed > 0) "${res.rulesFailed} 条分组规则未能同步更新" else null,
-                            )
-                            renameSheet.hide()
-                        }
-                        .onFailure { err ->
-                            val msg = err.message ?: "重命名失败"
-                            renameGroupError = msg
-                            toast.show("重命名失败", subtitle = msg)
-                        }
-                    renamingGroup = false
-                }
-            }
-        }
+    fun openEditFeed(feed: FeedDto) {
+        editingFeed = feed
+        editorSheet.show()
     }
 
     MiuixLazyScaffold(
         title = "订阅",
         listState = listState,
+        contentSpacing = 12.dp,
         actions = {
-            if (state.config.isReady) {
+            if (slice.isReady) {
+                MiuixBarIconButton(
+                    onClick = onOpenSearch,
+                    modifier = Modifier.semantics { contentDescription = "搜索文章" },
+                ) {
+                    AppIcon("search", size = 19.dp)
+                }
                 MiuixBarIconButton(
                     onClick = {
                         editingFeed = null
@@ -213,7 +211,7 @@ fun FeedsScreen(
                 }
             }
         },
-        onRefresh = if (state.config.isReady) {
+        onRefresh = if (slice.isReady) {
             {
                 store.pullRefresh()
                     .onFailure { toast.show("刷新失败", subtitle = it.message) }
@@ -222,22 +220,15 @@ fun FeedsScreen(
             null
         },
     ) {
-        if (!state.config.isReady) {
-            if (state.initialConfigLoading) {
-                item(key = "config-loading") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 96.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(size = 24.dp)
-                    }
+        if (!slice.isReady) {
+            if (slice.initialConfigLoading) {
+                item(key = "config-loading", contentType = "skeleton") {
+                    FeedsLoadingSkeleton()
                 }
             } else {
-                item(key = "unconfigured") {
+                item(key = "unconfigured", contentType = "empty") {
                     AppEmptyState(
-                        title = state.configError ?: "尚未连接 RSS 服务",
+                        title = slice.configError ?: "尚未连接 RSS 服务",
                         message = "配置服务器地址与 APP_TOKEN 后即可管理订阅源。",
                         icon = { AppIcon("rss", size = 34.dp, tint = orange) },
                         action = {
@@ -252,96 +243,81 @@ fun FeedsScreen(
             return@MiuixLazyScaffold
         }
 
-        miuixListSection(key = "starred-entry") {
-            row(key = "starred-entry-row") {
-                MiuixListRow(
-                    title = "星标文章",
-                    leading = {
-                        MiuixListIconTile(containerColor = amber) {
-                            AppIcon("star", size = 16.dp)
-                        }
-                    },
-                    chevron = true,
-                    onClick = {
-                        onOpenScopedTimeline(
-                            AppRoute.ScopedTimeline(
-                                filterWire = EntryFilter.STARRED.wire,
-                                title = "星标文章",
-                            ),
-                        )
-                    },
-                )
-            }
-            row(key = "search-entry-row") {
-                MiuixListRow(
-                    title = "搜索文章",
-                    leading = {
-                        MiuixListIconTile(containerColor = blue) {
-                            AppIcon("search", size = 16.dp)
-                        }
-                    },
-                    chevron = true,
-                    onClick = onOpenSearch,
-                )
-            }
+        item(key = "quick-actions", contentType = "quick-actions") {
+            FeedsQuickActionRow(
+                enabledRulesCount = slice.enabledRulesCount,
+                amber = amber,
+                onOpenStarred = {
+                    onOpenScopedTimeline(
+                        AppRoute.ScopedTimeline(
+                            filterWire = EntryFilter.STARRED.wire,
+                            title = "星标文章",
+                        ),
+                    )
+                },
+                onOpenRules = onOpenRules,
+            )
         }
 
-        if (errorFeeds.isNotEmpty()) {
-                // 顶部只做一行汇总，默认收起；展开后才列出异常源，避免与下方分组里的同一订阅源重复出现。
-                miuixListSection(key = "error-feeds") {
-                    row(key = "error-feeds-summary") {
-                        MiuixListRow(
-                            title = "需要关注（${errorFeeds.size}）",
-                            subtitle = if (errorSectionExpanded) "点此收起" else "有订阅源更新异常，点此展开",
-                            leading = {
-                                MiuixListIconTile(containerColor = red) {
-                                    AppIcon("info", size = 16.dp)
-                                }
-                            },
-                            trailing = {
-                                MiuixDisclosureArrow(expanded = errorSectionExpanded)
-                            },
-                            onClick = { errorSectionExpanded = !errorSectionExpanded },
-                        )
-                    }
-                    if (errorSectionExpanded) {
-                        rows(errorFeeds, key = { "err-${it.id}" }) { feed ->
-                            val feedTitle = RssFormatters.displayFeedName(feed.title, feed.siteUrl)
-                            AppSwipeRow(
-                                actions = buildFeedSwipeActions(feed, feedTitle),
-                                fullSwipe = false,
+        if (displayModel.errorFeeds.isNotEmpty()) {
+            // 顶部仅一行汇总，默认收起；展开后列出异常源。
+            miuixListSection(key = "error-feeds") {
+                row(key = "error-feeds-summary", contentType = "error-summary") {
+                    MiuixListRow(
+                        title = "需要关注（${displayModel.errorFeeds.size}）",
+                        subtitle = if (errorSectionExpanded) "点此收起" else "有订阅源更新异常，点此展开",
+                        leading = {
+                            MiuixListIconTile(
+                                containerColor = softTint(red),
+                                contentColor = red,
+                                size = 32.dp,
+                                cornerRadius = 9.dp,
                             ) {
-                                Box(
-                                    modifier = Modifier.onLongPressOverlay("err-${feed.id}") {
-                                        openFeedActions(feed)
-                                    },
-                                ) {
-                                    MiuixListRow(
-                                        title = feedTitle,
-                                        subtitle = feed.lastError.orEmpty(),
-                                        trailing = {
-                                            MiuixListStatusChip(
-                                                text = "异常",
-                                                containerColor = softTint(red),
-                                                contentColor = red,
-                                            )
-                                        },
-                                        chevron = true,
-                                        onClick = {
-                                            onOpenScopedTimeline(
-                                                AppRoute.ScopedTimeline(feedId = feed.id, title = feedTitle),
-                                            )
-                                        },
-                                    )
-                                }
+                                AppIcon("circle-alert", size = 17.dp, tint = red)
                             }
-                        }
+                        },
+                        trailing = {
+                            MiuixDisclosureArrow(expanded = errorSectionExpanded)
+                        },
+                        onClick = { errorSectionExpanded = !errorSectionExpanded },
+                    )
+                }
+                if (errorSectionExpanded) {
+                    rows(
+                        items = displayModel.errorFeeds,
+                        key = { "err-${it.feed.id}" },
+                        contentType = { "error-feed-row" },
+                    ) { rowModel ->
+                        FeedListItemRow(
+                            rowModel = rowModel,
+                            subtitleOverride = rowModel.feed.lastError.orEmpty(),
+                            showUnread = false,
+                            imageLoader = imageLoader,
+                            store = store,
+                            scope = scope,
+                            toast = toast,
+                            blue = blue,
+                            amber = amber,
+                            red = red,
+                            onOpenFeed = {
+                                onOpenScopedTimeline(
+                                    AppRoute.ScopedTimeline(
+                                        feedId = rowModel.feed.id,
+                                        title = rowModel.displayTitle,
+                                    ),
+                                )
+                            },
+                            onEdit = { openEditFeed(rowModel.feed) },
+                            onDelete = { pendingDeleteFeed = rowModel.feed },
+                            onLongPress = { openFeedActions(rowModel.feed) },
+                        )
                     }
                 }
             }
+        }
 
-        if (groupedFeeds.isEmpty()) {
-            item(key = "empty-feeds") {
+        if (displayModel.groups.isEmpty()) {
+            item(key = "empty-feeds", contentType = "empty") {
                 AppEmptyState(
                     title = "暂无订阅源",
                     message = "点击右上角加号添加订阅，或在「设置」的「OPML 订阅迁移」里导入 OPML 文件。",
@@ -374,320 +350,112 @@ fun FeedsScreen(
                 )
             }
         } else {
-            groupedFeeds.forEach { (groupName, feeds) ->
-                val isExpanded = groupName !in collapsedGroups
-                val groupUnread = feeds.sumOf { it.unreadCount }
+            displayModel.groups.forEachIndexed { index, group ->
+                val isExpanded = group.name !in collapsedGroups
+                val isLastGroup = index == displayModel.groups.lastIndex
 
-                miuixListSection(
-                    key = "group-$groupName",
-                    footer = if (groupName == groupedFeeds.keys.lastOrNull()) {
-                        "左滑订阅源可刷新、编辑、删除；长按订阅源或分组、或点分组右侧菜单可查看更多操作。"
-                    } else {
-                        null
-                    },
+                item(
+                    key = "group-hdr-${group.name}",
+                    contentType = "group-header",
                 ) {
-                    row(key = "hdr-$groupName") {
-                        Box(
-                            modifier = Modifier.onLongPressOverlay("group-$groupName") {
-                                openGroupActions(groupName)
-                            },
-                        ) {
-                            MiuixListRow(
-                                title = groupName,
-                                subtitle = "${feeds.size} 个订阅源",
-                                modifier = Modifier.semantics {
-                                    stateDescription = if (isExpanded) "已展开" else "已收起"
-                                },
-                                leading = {
-                                    MiuixListIconTile(containerColor = blue) {
-                                        AppIcon("folder", size = 16.dp)
-                                    }
-                                },
-                                trailing = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        if (groupUnread > 0) {
-                                            MiuixListTrailingValue("$groupUnread 未读")
-                                        }
-                                        AppCapsuleSurface(
-                                            color = Color.Transparent,
-                                            contentColor = cs.onSurfaceVariantSummary,
-                                            onClick = { openGroupActions(groupName) },
-                                            modifier = Modifier
-                                                .size(44.dp)
-                                                .semantics { contentDescription = "分组操作" },
-                                        ) {
-                                            AppIcon("ellipsis", size = 18.dp, tint = cs.onSurfaceVariantSummary)
-                                        }
-                                        MiuixDisclosureArrow(expanded = isExpanded)
-                                    }
-                                },
-                                onClick = {
-                                    collapsedGroups = if (groupName in collapsedGroups) {
-                                        collapsedGroups - groupName
-                                    } else {
-                                        collapsedGroups + groupName
-                                    }
-                                },
-                            )
-                        }
-                    }
-
-                    if (isExpanded) {
-                        row(key = "all-$groupName") {
-                            MiuixListRow(
-                                title = "查看全部文章",
-                                chevron = true,
-                                leading = {
-                                    AppIcon("layers", size = 17.dp)
-                                },
-                                onClick = {
-                                    onOpenScopedTimeline(
-                                        AppRoute.ScopedTimeline(group = groupName, title = groupName),
-                                    )
-                                },
-                            )
-                        }
-
-                        rows(feeds, key = { it.id }) { feed ->
-                            val feedTitle = RssFormatters.displayFeedName(feed.title, feed.siteUrl)
-                            val subtitleText = when {
-                                !feed.lastError.isNullOrBlank() -> "错误：${feed.lastError}"
-                                !feed.enabled -> "已暂停定时更新"
-                                feed.lastFetchedAt != null -> "更新于 ${RssFormatters.relativeTime(feed.lastFetchedAt)}"
-                                else -> feed.url
-                            }
-
-                            AppSwipeRow(
-                                actions = buildFeedSwipeActions(feed, feedTitle),
-                                fullSwipe = false,
-                            ) {
-                                Box(
-                                    modifier = Modifier.onLongPressOverlay(feed.id) {
-                                        openFeedActions(feed)
-                                    },
-                                ) {
-                                    // 双行行（带 subtitle）的右侧内容统一走 trailing 才能相对整行垂直居中；
-                                    // value / status 槽位会贴标题基线或副标题行。
-                                    val hasError = !feed.lastError.isNullOrBlank()
-                                    val trailingContent: (@Composable () -> Unit)? = if (hasError || feed.unreadCount > 0) {
-                                        {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                if (hasError) {
-                                                    MiuixListStatusChip(
-                                                        text = "异常",
-                                                        containerColor = softTint(red),
-                                                        contentColor = red,
-                                                    )
-                                                }
-                                                if (feed.unreadCount > 0) {
-                                                    MiuixListTrailingValue("${feed.unreadCount} 未读")
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        null
-                                    }
-                                    MiuixListRow(
-                                        title = feedTitle,
-                                        subtitle = subtitleText,
-                                        trailing = trailingContent,
-                                        chevron = true,
-                                        onClick = {
-                                            onOpenScopedTimeline(
-                                                AppRoute.ScopedTimeline(feedId = feed.id, title = feedTitle),
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Long-press action sheet for a feed
-    val target = actionFeed
-    val title = target?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) } ?: "订阅源操作"
-    MiuixSheet(
-        state = feedActionSheet,
-        title = title,
-        startAction = {
-            MiuixBarIconButton(
-                onClick = { feedActionSheet.hide() },
-                modifier = Modifier.semantics { contentDescription = "关闭" },
-            ) {
-                AppIcon("x")
-            }
-        },
-    ) {
-        if (target != null) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.padding(bottom = 18.dp),
-            ) {
-                MiuixListSection(header = "订阅操作") {
-                    MiuixListButton(
-                        text = "编辑订阅源",
-                        onClick = {
-                            feedActionSheet.hide()
-                            editingFeed = target
-                            editorSheet.show()
-                        },
-                    )
-                    MiuixListButton(
-                        text = "刷新此订阅源",
-                        onClick = {
-                            feedActionSheet.hide()
-                            scope.launch {
-                                store.refreshSingleFeed(target.id)
-                                    .onSuccess { res ->
-                                        toast.show(title, subtitle = formatFeedRefreshResult(res))
-                                    }
-                                    .onFailure { toast.show("刷新失败", subtitle = it.message) }
+                    FeedGroupHeaderRow(
+                        group = group,
+                        expanded = isExpanded,
+                        topSpacing = if (index == 0) 4.dp else 6.dp,
+                        onToggleExpand = {
+                            collapsedGroups = if (group.name in collapsedGroups) {
+                                collapsedGroups - group.name
+                            } else {
+                                collapsedGroups + group.name
                             }
                         },
-                    )
-                    if (target.unreadCount > 0) {
-                        MiuixListButton(
-                            text = "全部标为已读",
-                            onClick = {
-                                feedActionSheet.hide()
-                                markAllReadWithUndo(
-                                    scope = scope,
-                                    store = store,
-                                    toast = toast,
-                                    feedId = target.id,
-                                )
-                            },
-                        )
-                    }
-                }
-
-                MiuixListSection(header = "内容规则") {
-                    MiuixListButton(
-                        text = "为此源新建内容规则",
-                        onClick = {
-                            feedActionSheet.hide()
-                            onCreateRuleForFeed(target.id)
-                        },
-                    )
-                    MiuixListButton(
-                        text = "管理全部内容规则",
-                        onClick = {
-                            feedActionSheet.hide()
-                            onOpenRules()
-                        },
-                    )
-                }
-
-                MiuixListSection {
-                    MiuixListButton(
-                        text = "删除此订阅源",
-                        destructive = true,
-                        centered = true,
-                        onClick = {
-                            feedActionSheet.hide()
-                            pendingDeleteFeed = target
-                        },
-                    )
-                }
-            }
-        }
-    }
-
-    // Long-press action sheet for a group folder
-    val group = actionGroup
-    MiuixSheet(
-        state = groupActionSheet,
-        title = if (!group.isNullOrBlank()) "分组「$group」" else "分组操作",
-        startAction = {
-            MiuixBarIconButton(
-                onClick = { groupActionSheet.hide() },
-                modifier = Modifier.semantics { contentDescription = "关闭" },
-            ) {
-                AppIcon("x")
-            }
-        },
-    ) {
-        if (!group.isNullOrBlank()) {
-            val groupUnread = state.feeds
-                .filter { feedGroupKey(it) == group }
-                .sumOf { it.unreadCount }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.padding(bottom = 18.dp),
-            ) {
-                MiuixListSection(header = "分组操作") {
-                    MiuixListButton(
-                        text = "查看全部文章",
-                        onClick = {
-                            groupActionSheet.hide()
+                        onLongPress = { openGroupActions(group) },
+                        onOpenGroup = {
                             onOpenScopedTimeline(
-                                AppRoute.ScopedTimeline(group = group, title = group),
+                                AppRoute.ScopedTimeline(group = group.name, title = group.name),
                             )
                         },
+                        onRenameGroup = { openRenameGroup(group.name) },
+                        onMarkGroupRead = {
+                            markAllReadWithUndo(
+                                scope = scope,
+                                store = store,
+                                toast = toast,
+                                group = group.name,
+                            )
+                        },
+                        onCreateRuleForGroup = { onCreateRuleForGroup(group.name) },
+                        onOpenRules = onOpenRules,
+                        onDissolveGroup = { dissolveTargetGroup = group.name },
                     )
-                    if (group != DEFAULT_FEED_GROUP) {
-                        MiuixListButton(
-                            text = "重命名分组",
-                            onClick = {
-                                groupActionSheet.hide()
-                                openRenameGroup(group)
-                            },
-                        )
-                    }
-                    if (groupUnread > 0) {
-                        MiuixListButton(
-                            text = "分组全部标为已读",
-                            onClick = {
-                                groupActionSheet.hide()
-                                markAllReadWithUndo(
-                                    scope = scope,
-                                    store = store,
-                                    toast = toast,
-                                    group = group,
-                                )
-                            },
-                        )
-                    }
-                    if (group != DEFAULT_FEED_GROUP) {
-                        MiuixListButton(
-                            text = "解散分组",
-                            onClick = {
-                                groupActionSheet.hide()
-                                dissolveTargetGroup = group
-                            },
-                        )
-                    }
                 }
 
-                MiuixListSection(header = "内容规则") {
-                    MiuixListButton(
-                        text = "为此分组新建内容规则",
-                        onClick = {
-                            groupActionSheet.hide()
-                            onCreateRuleForGroup(group)
+                if (isExpanded) {
+                    miuixListSection(
+                        key = "group-${group.name}",
+                        footer = if (isLastGroup) {
+                            "左滑订阅源可刷新、编辑、删除；长按订阅源或点分组菜单查看更多操作。"
+                        } else {
+                            null
                         },
-                    )
-                    MiuixListButton(
-                        text = "管理全部内容规则",
-                        onClick = {
-                            groupActionSheet.hide()
-                            onOpenRules()
-                        },
-                    )
+                    ) {
+                        rows(
+                            items = group.feeds,
+                            key = { it.feed.id },
+                            contentType = { "feed-row" },
+                        ) { rowModel ->
+                            FeedListItemRow(
+                                rowModel = rowModel,
+                                imageLoader = imageLoader,
+                                store = store,
+                                scope = scope,
+                                toast = toast,
+                                blue = blue,
+                                amber = amber,
+                                red = red,
+                                onOpenFeed = {
+                                    onOpenScopedTimeline(
+                                        AppRoute.ScopedTimeline(
+                                            feedId = rowModel.feed.id,
+                                            title = rowModel.displayTitle,
+                                        ),
+                                    )
+                                },
+                                onEdit = { openEditFeed(rowModel.feed) },
+                                onDelete = { pendingDeleteFeed = rowModel.feed },
+                                onLongPress = { openFeedActions(rowModel.feed) },
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+
+    FeedActionSheet(
+        state = feedActionSheet,
+        feed = actionFeed,
+        store = store,
+        scope = scope,
+        toast = toast,
+        onEdit = ::openEditFeed,
+        onCreateRuleForFeed = onCreateRuleForFeed,
+        onOpenRules = onOpenRules,
+        onDelete = { pendingDeleteFeed = it },
+    )
+
+    GroupActionSheet(
+        state = groupActionSheet,
+        group = actionGroup,
+        store = store,
+        scope = scope,
+        toast = toast,
+        onOpenScopedTimeline = onOpenScopedTimeline,
+        onRenameGroup = ::openRenameGroup,
+        onDissolveGroup = { dissolveTargetGroup = it },
+        onCreateRuleForGroup = onCreateRuleForGroup,
+        onOpenRules = onOpenRules,
+    )
 
     FeedEditorSheet(
         state = editorSheet,
@@ -697,76 +465,30 @@ fun FeedsScreen(
         onCreateRuleForFeed = onCreateRuleForFeed,
     )
 
-    // 重命名分组面板
-    val targetGroup = renameTargetGroup ?: ""
-    MiuixSheet(
+    RenameGroupSheet(
         state = renameSheet,
-        title = "重命名分组",
-        startAction = {
-            MiuixBarIconButton(
-                onClick = { renameSheet.hide() },
-                modifier = Modifier.semantics { contentDescription = "关闭" },
-            ) {
-                AppIcon("x")
-            }
-        },
-        endAction = {
-            val trimmed = renameGroupInput.trim()
-            MiuixBarButton(
-                text = if (renamingGroup) "保存中" else "保存",
-                onClick = { submitRenameGroup() },
-                enabled = !renamingGroup && trimmed.isNotEmpty() && trimmed != targetGroup,
-            )
-        },
-    ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.padding(bottom = 18.dp),
-        ) {
-            MiuixListSection {
-                MiuixTextFieldRow(
-                    title = "名称",
-                    value = renameGroupInput,
-                    onValueChange = {
-                        renameGroupInput = it
-                        renameGroupError = null
-                    },
-                    placeholder = "分组名称",
-                    enabled = !renamingGroup,
-                )
-            }
-            if (!renameGroupError.isNullOrBlank()) {
-                SettingsErrorRow(
-                    title = "无法重命名",
-                    message = renameGroupError.orEmpty(),
-                )
-            }
-        }
-    }
+        targetGroup = renameTargetGroup,
+        existingGroups = existingGroupNames,
+        store = store,
+        scope = scope,
+        toast = toast,
+    )
 
-    val dissolveGroup = dissolveTargetGroup
-    MiuixDialog(
-        visible = dissolveGroup != null,
-        onDismissRequest = { dissolveTargetGroup = null },
-        title = "解散分组「${dissolveGroup.orEmpty()}」？",
-        message = "该分组下的订阅源会移到「${DEFAULT_FEED_GROUP}」分组，订阅源和文章不会删除；分组专属的内容规则不会自动删除。",
-        actions = persistentListOf(
-            MiuixDialogAction("取消", MiuixDialogActionRole.Cancel) {
-                dissolveTargetGroup = null
-            },
-            MiuixDialogAction("解散", MiuixDialogActionRole.Destructive) {
-                val target = dissolveGroup
-                if (target != null) {
-                    scope.launch {
-                        store.dissolveGroup(target)
-                            .onSuccess { count ->
-                                toast.show("已解散分组", subtitle = "已将 $count 个订阅源移到「${DEFAULT_FEED_GROUP}」")
-                            }
-                            .onFailure { err -> toast.show("解散失败", subtitle = err.message) }
+    DissolveGroupDialog(
+        groupName = dissolveTargetGroup,
+        onDismiss = { dissolveTargetGroup = null },
+        onConfirm = { target ->
+            scope.launch {
+                store.dissolveGroup(target)
+                    .onSuccess { count ->
+                        toast.show(
+                            "已解散分组",
+                            subtitle = "已将 $count 个订阅源移到「${DEFAULT_FEED_GROUP}」",
+                        )
                     }
-                }
-            },
-        ),
+                    .onFailure { err -> toast.show("解散失败", subtitle = err.message) }
+            }
+        },
     )
 
     ConfirmDeleteFeedDialog(
@@ -782,5 +504,476 @@ fun FeedsScreen(
                     .onFailure { toast.show("删除失败", subtitle = it.message) }
             }
         },
+    )
+}
+
+@Composable
+private fun FeedsQuickActionRow(
+    enabledRulesCount: Int?,
+    amber: Color,
+    onOpenStarred: () -> Unit,
+    onOpenRules: () -> Unit,
+) {
+    val cs = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        QuickActionCard(
+            title = "星标文章",
+            subtitle = "收藏内容",
+            icon = "star-filled",
+            tint = amber,
+            onClick = onOpenStarred,
+            modifier = Modifier.weight(1f),
+        )
+        QuickActionCard(
+            title = "内容规则",
+            subtitle = enabledRulesCount?.let { "$it 条已启用" } ?: "过滤与标注",
+            icon = "filter",
+            tint = cs.primary,
+            onClick = onOpenRules,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun QuickActionCard(
+    title: String,
+    subtitle: String,
+    icon: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MiuixTheme.colorScheme
+    Card(modifier = modifier) {
+        BasicComponent(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onClick,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MiuixListIconTile(
+                    containerColor = softTint(tint),
+                    contentColor = tint,
+                    size = 32.dp,
+                    cornerRadius = 9.dp,
+                ) {
+                    AppIcon(icon, size = 17.dp, tint = tint)
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.SemiBold),
+                        color = cs.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = cs.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedGroupHeaderRow(
+    group: FeedGroupSectionModel,
+    expanded: Boolean,
+    topSpacing: androidx.compose.ui.unit.Dp,
+    onToggleExpand: () -> Unit,
+    onLongPress: () -> Unit,
+    onOpenGroup: () -> Unit,
+    onRenameGroup: () -> Unit,
+    onMarkGroupRead: () -> Unit,
+    onCreateRuleForGroup: () -> Unit,
+    onOpenRules: () -> Unit,
+    onDissolveGroup: () -> Unit,
+) {
+    val cs = MiuixTheme.colorScheme
+    val menuTint = DropdownDefaults.dropdownColors().contentColor
+    val menuItems = remember(group.name, group.unreadCount, group.isDefault, menuTint) {
+        fun item(text: String, icon: String, onClick: () -> Unit) = DropdownItem(
+            text = text,
+            icon = { _ -> AppIcon(icon, size = 18.dp, tint = menuTint) },
+            onClick = onClick,
+        )
+        buildList {
+            add(item("查看全部文章", "layers", onOpenGroup))
+            if (!group.isDefault) {
+                add(item("重命名分组", "pencil", onRenameGroup))
+            }
+            if (group.unreadCount > 0) {
+                add(item("分组全部标为已读", "check-check", onMarkGroupRead))
+            }
+            add(item("为此分组新建内容规则", "filter", onCreateRuleForGroup))
+            add(item("管理全部内容规则", "sliders-horizontal", onOpenRules))
+            if (!group.isDefault) {
+                add(item("解散分组", "trash-2", onDissolveGroup))
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = topSpacing, start = 4.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppCapsuleSurface(
+            onClick = onToggleExpand,
+            shape = appRoundedShape(10.dp),
+            color = Color.Transparent,
+            contentColor = cs.onBackground,
+            contentAlignment = Alignment.CenterStart,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+            modifier = Modifier
+                .weight(1f)
+                .onLongPressOverlay("group-${group.name}", onLongPress)
+                .semantics { stateDescription = if (expanded) "已展开" else "已收起" },
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MiuixDisclosureArrow(expanded = expanded)
+                Text(
+                    text = group.name,
+                    style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.SemiBold),
+                    color = cs.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Text(
+                    text = "${group.feedCount} 源",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = cs.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+                if (group.unreadCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .squircleBackground(
+                                color = softTint(cs.primary),
+                                topStart = 8.dp,
+                                topEnd = 8.dp,
+                                bottomEnd = 8.dp,
+                                bottomStart = 8.dp,
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "${group.unreadCount} 未读",
+                            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                            color = cs.primary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+        AppCapsuleSurface(
+            onClick = onOpenGroup,
+            shape = appRoundedShape(8.dp),
+            color = Color.Transparent,
+            contentColor = cs.primary,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = "全部",
+                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                color = cs.primary,
+                maxLines = 1,
+            )
+        }
+        WindowIconDropdownMenu(
+            entry = DropdownEntry(items = menuItems),
+            modifier = Modifier.semantics { contentDescription = "分组操作" },
+        ) {
+            AppIcon("ellipsis", size = 18.dp, tint = cs.onSurfaceVariantSummary)
+        }
+    }
+}
+
+@Composable
+private fun FeedListItemRow(
+    rowModel: FeedRowModel,
+    imageLoader: ImageLoader,
+    store: RssStore,
+    scope: CoroutineScope,
+    toast: AppToastState,
+    blue: Color,
+    amber: Color,
+    red: Color,
+    onOpenFeed: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onLongPress: () -> Unit,
+    subtitleOverride: String? = null,
+    showUnread: Boolean = true,
+) {
+    val currentOnEdit by rememberUpdatedState(onEdit)
+    val currentOnDelete by rememberUpdatedState(onDelete)
+    val swipeActions = remember(rowModel.feed.id, rowModel.displayTitle, blue, amber, red) {
+        val refreshAction = AppSwipeAction(
+            label = "刷新",
+            color = blue,
+            onTrigger = {
+                scope.launch {
+                    store.refreshSingleFeed(rowModel.feed.id)
+                        .onSuccess { res ->
+                            toast.show(rowModel.displayTitle, subtitle = formatFeedRefreshResult(res))
+                        }
+                        .onFailure { toast.show("刷新失败", subtitle = it.message) }
+                }
+            },
+            icon = { tint -> AppIcon("refresh-cw", size = 18.dp, tint = tint) },
+        )
+        val editAction = AppSwipeAction(
+            label = "编辑",
+            color = amber,
+            onTrigger = { currentOnEdit() },
+            icon = { tint -> AppIcon("pencil", size = 18.dp, tint = tint) },
+        )
+        val deleteAction = AppSwipeAction(
+            label = "删除",
+            color = red,
+            onTrigger = { currentOnDelete() },
+            icon = { tint -> AppIcon("trash-2", size = 18.dp, tint = tint) },
+        )
+        // 最危险的动作放最远：左滑先露出刷新，删除放最里侧。
+        listOf(refreshAction, editAction, deleteAction)
+    }
+
+    val showUnreadCount = showUnread && rowModel.unreadCount > 0
+    val trailingContent: (@Composable () -> Unit)? = if (rowModel.hasError || showUnreadCount) {
+        {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (rowModel.hasError) {
+                    MiuixListStatusChip(
+                        text = "异常",
+                        containerColor = softTint(red),
+                        contentColor = red,
+                    )
+                }
+                if (showUnreadCount) {
+                    MiuixListTrailingValue("${rowModel.unreadCount} 未读")
+                }
+            }
+        }
+    } else {
+        null
+    }
+
+    AppSwipeRow(
+        actions = swipeActions,
+        fullSwipe = false,
+        actionWidth = FeedSwipeActionWidth,
+        actionShape = FeedSwipeActionShape,
+    ) {
+        Box(
+            modifier = Modifier.onLongPressOverlay(rowModel.feed.id, onLongPress),
+        ) {
+            MiuixListRow(
+                title = rowModel.displayTitle,
+                subtitle = subtitleOverride ?: rowModel.subtitle,
+                leading = {
+                    FeedAvatarBadge(
+                        iconUrl = rowModel.iconUrl,
+                        badgeText = rowModel.badgeText,
+                        toneIndex = rowModel.toneIndex,
+                        imageLoader = imageLoader,
+                    )
+                },
+                trailing = trailingContent,
+                chevron = true,
+                onClick = onOpenFeed,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeedAvatarBadge(
+    iconUrl: String?,
+    badgeText: String,
+    toneIndex: Int,
+    imageLoader: ImageLoader,
+) {
+    val cs = MiuixTheme.colorScheme
+    val toneColor = appTone(
+        when (toneIndex) {
+            0 -> AppTone.Blue
+            1 -> AppTone.Teal
+            2 -> AppTone.Indigo
+            3 -> AppTone.Orange
+            4 -> AppTone.Green
+            else -> AppTone.Purple
+        },
+    )
+    var iconLoaded by remember(iconUrl) { mutableStateOf(false) }
+    var iconFailed by remember(iconUrl) { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .squircleBackground(
+                color = if (iconLoaded) cs.surfaceContainerHigh else softTint(toneColor),
+                topStart = 9.dp,
+                topEnd = 9.dp,
+                bottomEnd = 9.dp,
+                bottomStart = 9.dp,
+            )
+            .clip(appRoundedShape(9.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!iconLoaded || iconFailed || iconUrl == null) {
+            Text(
+                text = badgeText,
+                style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.SemiBold),
+                color = toneColor,
+                maxLines = 1,
+            )
+        }
+        if (iconUrl != null && !iconFailed) {
+            val context = LocalContext.current
+            val sizePx = with(LocalDensity.current) { 32.dp.roundToPx() }
+            val request = remember(iconUrl, sizePx) {
+                ImageRequest.Builder(context)
+                    .data(iconUrl)
+                    .size(sizePx, sizePx)
+                    .crossfade(false)
+                    .build()
+            }
+            AsyncImage(
+                model = request,
+                imageLoader = imageLoader,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onSuccess = { iconLoaded = true },
+                onError = { iconFailed = true },
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeedsLoadingSkeleton() {
+    val placeholder = MiuixTheme.colorScheme.surfaceContainerHigh
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            repeat(2) {
+                Card(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .squircleBackground(
+                                    color = placeholder,
+                                    topStart = 9.dp,
+                                    topEnd = 9.dp,
+                                    bottomEnd = 9.dp,
+                                    bottomStart = 9.dp,
+                                ),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SkeletonLine(color = placeholder, widthFraction = 0.72f, heightDp = 13)
+                            SkeletonLine(color = placeholder, widthFraction = 0.50f, heightDp = 10)
+                        }
+                    }
+                }
+            }
+        }
+        SkeletonLine(
+            color = placeholder,
+            widthFraction = 0.28f,
+            heightDp = 14,
+            modifier = Modifier.padding(start = 10.dp, top = 4.dp),
+        )
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column {
+                repeat(4) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .squircleBackground(
+                                    color = placeholder,
+                                    topStart = 9.dp,
+                                    topEnd = 9.dp,
+                                    bottomEnd = 9.dp,
+                                    bottomStart = 9.dp,
+                                ),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SkeletonLine(color = placeholder, widthFraction = 0.58f, heightDp = 14)
+                            SkeletonLine(color = placeholder, widthFraction = 0.36f, heightDp = 11)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkeletonLine(
+    color: Color,
+    widthFraction: Float,
+    heightDp: Int,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth(widthFraction)
+            .height(heightDp.dp)
+            .squircleBackground(
+                color = color,
+                topStart = 5.dp,
+                topEnd = 5.dp,
+                bottomEnd = 5.dp,
+                bottomStart = 5.dp,
+            ),
     )
 }

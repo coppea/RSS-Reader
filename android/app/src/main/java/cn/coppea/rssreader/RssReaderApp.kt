@@ -170,6 +170,7 @@ fun RssReaderApp(container: AppContainer) {
 
                                     1 -> FeedsScreen(
                                         store = container.rssStore,
+                                        imageLoader = container.imageLoader,
                                         toast = toast,
                                         listState = feedsListState,
                                         onOpenScopedTimeline = { next -> pushFromHome(next) },
