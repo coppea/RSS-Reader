@@ -3,16 +3,6 @@ package cn.coppea.rssreader.feature.rss
 import java.io.File
 import kotlin.math.roundToInt
 
-data class ArticleAdjacentItem(
-    val id: Long,
-    val title: String,
-)
-
-data class ArticleAdjacentNav(
-    val prev: ArticleAdjacentItem? = null,
-    val next: ArticleAdjacentItem? = null,
-)
-
 /**
  * Builds self-contained HTML for the article WebView matching the app's miuix / HyperOS
  * dark/light theme and connecting images, videos, bilingual translation, inline AI summary,
@@ -97,7 +87,7 @@ object ArticleHtmlBuilder {
     }
 
     fun resolveBottomInsetDp(navBarBottomDp: Float): Int =
-        (navBarBottomDp.coerceAtLeast(0f) + 40f).roundToInt().coerceAtLeast(48)
+        (navBarBottomDp.coerceAtLeast(0f) + 84f).roundToInt().coerceAtLeast(88)
 
     fun jsonString(raw: String): String = buildString(raw.length + 2) {
         append('"')
@@ -189,7 +179,7 @@ object ArticleHtmlBuilder {
         fontSizeSp: Int = ReaderPrefs.DEFAULT_ARTICLE_FONT_SIZE_SP,
         lineHeight: Float = ReaderPrefs.DEFAULT_ARTICLE_LINE_HEIGHT,
         topInsetDp: Int = 104,
-        bottomInsetDp: Int = 48,
+        bottomInsetDp: Int = 88,
     ): String {
         val rootVars = buildRootVars(isDark, fontSizeSp, lineHeight, topInsetDp, bottomInsetDp)
         return """<!doctype html>
@@ -207,7 +197,6 @@ ${staticCss()}</style>
 <div class="article-title-tr" id="title-tr"></div>
 <section class="ai-summary-inline" id="ai-summary-inline" aria-label="AI 摘要"></section>
 <article class="article-body" id="content"></article>
-<nav class="article-nav" id="article-nav" aria-label="相邻文章"></nav>
 <script>
 ${staticJs()}</script>
 </body>
@@ -223,7 +212,7 @@ ${staticJs()}</script>
         fontSizeSp: Int = ReaderPrefs.DEFAULT_ARTICLE_FONT_SIZE_SP,
         lineHeight: Float = ReaderPrefs.DEFAULT_ARTICLE_LINE_HEIGHT,
         topInsetDp: Int = 104,
-        bottomInsetDp: Int = 48,
+        bottomInsetDp: Int = 88,
         baseUrl: String = "",
         renderKey: String = "",
     ): String {
@@ -262,7 +251,6 @@ $ruleHitHtml
 $extractWarnHtml
 <section class="ai-summary-inline" id="ai-summary-inline" aria-label="AI 摘要"></section>
 <article class="article-body" id="content">$bodyInner</article>
-<nav class="article-nav" id="article-nav" aria-label="相邻文章"></nav>
 <script>
 ${staticJs()}</script>
 </body>
@@ -270,8 +258,8 @@ ${staticJs()}</script>
     }
 
     /**
-     * 原地切换文章时推给 WebView 的 JS：把样式变量、标题、元信息、警告/规则横幅、摘要卡片、
-     * 相邻文章导航与正文一次性打包交给 article.js 的 window.__applyArticle 原子应用。
+     * 原地切换文章时推给 WebView 的 JS：把样式变量、标题、元信息、警告/规则横幅、摘要卡片
+     * 与正文一次性打包交给 article.js 的 window.__applyArticle 原子应用。
      */
     fun buildApplyArticleJs(
         entry: EntryDetailDto,
@@ -280,7 +268,6 @@ ${staticJs()}</script>
         baseUrl: String = "",
         showExtractWarn: Boolean = entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank(),
         styleVarsJson: String? = null,
-        adjacentNav: ArticleAdjacentNav? = null,
         summaryPayloadJson: String? = null,
         extractBlocks: Boolean = false,
     ): String {
@@ -297,9 +284,6 @@ ${staticJs()}</script>
             if (!styleVarsJson.isNullOrBlank()) {
                 append(",\"styleVars\":").append(styleVarsJson)
             }
-            if (adjacentNav != null) {
-                append(",\"nav\":").append(buildAdjacentNavPayloadJson(adjacentNav))
-            }
             if (!summaryPayloadJson.isNullOrBlank()) {
                 append(",\"summary\":").append(summaryPayloadJson)
             }
@@ -307,20 +291,6 @@ ${staticJs()}</script>
         }
         return "window.__applyArticle && window.__applyArticle($payload);"
     }
-
-    /** 组装文末「上一篇 / 下一篇」内联卡片的 JSON 载荷；只传递标题文本。 */
-    fun buildAdjacentNavPayloadJson(nav: ArticleAdjacentNav): String {
-        fun encodeItem(item: ArticleAdjacentItem?): String {
-            if (item == null) return "null"
-            val safeTitle = item.title.trim().ifBlank { "无标题" }
-            return "{\"title\":${jsonString(safeTitle)}}"
-        }
-        return "{\"prev\":${encodeItem(nav.prev)},\"next\":${encodeItem(nav.next)}}"
-    }
-
-    /** 组装文末「上一篇 / 下一篇」内联卡片的 JS；只传递标题文本，跳转方向交由原生按 ID 执行。 */
-    fun buildAdjacentNavUpdateJs(nav: ArticleAdjacentNav): String =
-        "window.__applyAdjacentNav && window.__applyAdjacentNav(${buildAdjacentNavPayloadJson(nav)});"
 
     /** 组装主题、字号、行高与安全区内边距的 CSS 变量 JSON 映射。 */
     fun buildStyleVarsJson(

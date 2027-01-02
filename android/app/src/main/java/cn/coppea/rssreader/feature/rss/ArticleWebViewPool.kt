@@ -29,7 +29,6 @@ interface ArticleBridgeListener {
     fun onTapBody()
     fun onFeedClick()
     fun onTitleClick()
-    fun onNavigateAdjacent(direction: String)
 }
 
 interface ArticleWebClientDelegate {
@@ -90,11 +89,6 @@ internal class ArticleBridgeProxy {
     fun onTitleClick() {
         mainHandler.post { listener?.onTitleClick() }
     }
-
-    @JavascriptInterface
-    fun onNavigateAdjacent(direction: String) {
-        mainHandler.post { listener?.onNavigateAdjacent(direction) }
-    }
 }
 
 internal class ArticleWebClientProxy {
@@ -121,9 +115,6 @@ internal class PooledArticleWebView(
     var prerenderedStyleVarsJson: String = ""
 
     @Volatile
-    var prerenderedNavJs: String = ""
-
-    @Volatile
     var prerenderedSummaryPayloadJson: String = ""
 
     @Volatile
@@ -133,7 +124,6 @@ internal class PooledArticleWebView(
         prerenderedEntryId = null
         prerenderedKey = ""
         prerenderedStyleVarsJson = ""
-        prerenderedNavJs = ""
         prerenderedSummaryPayloadJson = ""
         pendingPrerenderJs = null
     }
@@ -209,7 +199,6 @@ class ArticleWebViewPool(
         applyJs: String,
         isDark: Boolean,
         styleVarsJson: String = "",
-        navJs: String = "",
         summaryPayloadJson: String = "",
     ) {
         lastDark = isDark
@@ -221,7 +210,6 @@ class ArticleWebViewPool(
             target.prerenderedEntryId = entryId
             target.prerenderedKey = renderKey
             target.prerenderedStyleVarsJson = styleVarsJson
-            target.prerenderedNavJs = navJs
             target.prerenderedSummaryPayloadJson = summaryPayloadJson
             target.webView.setBackgroundColor(if (isDark) AndroidColor.BLACK else AndroidColor.WHITE)
             if (target.shellReady) {

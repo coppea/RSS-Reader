@@ -588,7 +588,7 @@
       return;
     }
 
-    if (t.closest('a, button, img, video, iframe, .video-embed, .ai-summary-inline, .article-nav, .meta-feed, .warn-note')) {
+    if (t.closest('a, button, img, video, iframe, .video-embed, .ai-summary-inline, .meta-feed, .warn-note')) {
       return;
     }
     var sel = '';
@@ -631,10 +631,6 @@
       add('path', { d: 'm6 9 6 6 6-6' });
     } else if (name === 'chevron-up') {
       add('path', { d: 'm18 15-6-6-6 6' });
-    } else if (name === 'chevron-left') {
-      add('path', { d: 'm15 18-6-6 6-6' });
-    } else if (name === 'chevron-right') {
-      add('path', { d: 'm9 18 6-6-6-6' });
     } else if (name === 'copy') {
       add('rect', { width: '14', height: '14', x: '8', y: '8', rx: '2', ry: '2' });
       add('path', { d: 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' });
@@ -806,64 +802,9 @@
     }
   };
 
-  // ---- In-place adjacent article navigation card ----------------------------
-  var navRoot = null;
-  var navSig = '';
-  function makeAdjacentNavBtn(dir, labelText, titleText) {
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'article-nav-btn' + (dir === 'next' ? ' is-next' : ' is-prev');
-    var iconWrap = document.createElement('span');
-    iconWrap.className = 'article-nav-icon';
-    iconWrap.setAttribute('aria-hidden', 'true');
-    iconWrap.appendChild(makeSummaryIcon(dir === 'next' ? 'chevron-right' : 'chevron-left', 18));
-    var textWrap = document.createElement('span');
-    textWrap.className = 'article-nav-text';
-    var label = document.createElement('span');
-    label.className = 'article-nav-label';
-    label.textContent = labelText;
-    var title = document.createElement('span');
-    title.className = 'article-nav-title';
-    title.textContent = titleText;
-    textWrap.appendChild(label);
-    textWrap.appendChild(title);
-    if (dir === 'prev') {
-      btn.appendChild(iconWrap);
-      btn.appendChild(textWrap);
-    } else {
-      btn.appendChild(textWrap);
-      btn.appendChild(iconWrap);
-    }
-    btn.addEventListener('click', function(ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (bridge && typeof bridge.onNavigateAdjacent === 'function') {
-        try { bridge.onNavigateAdjacent(dir); } catch (e) {}
-      }
-    });
-    return btn;
-  }
-  window.__applyAdjacentNav = function(state) {
-    if (!navRoot) return;
-    var s = state || {};
-    var prevTitle = (s.prev && typeof s.prev.title === 'string') ? s.prev.title : '';
-    var nextTitle = (s.next && typeof s.next.title === 'string') ? s.next.title : '';
-    var sig = (s.prev ? '1' : '0') + '|' + prevTitle + '|' + (s.next ? '1' : '0') + '|' + nextTitle;
-    if (sig === navSig) return;
-    navSig = sig;
-    while (navRoot.firstChild) navRoot.removeChild(navRoot.firstChild);
-    if (!s.prev && !s.next) return;
-    var card = document.createElement('div');
-    card.className = 'article-nav-card';
-    if (s.prev) card.appendChild(makeAdjacentNavBtn('prev', '上一篇', prevTitle || '无标题'));
-    if (s.next) card.appendChild(makeAdjacentNavBtn('next', '下一篇', nextTitle || '无标题'));
-    navRoot.appendChild(card);
-  };
-
   // ---- In-place article swap & pool reset ------------------------------------
   function refreshRefs() {
     summaryRoot = document.getElementById('ai-summary-inline');
-    navRoot = document.getElementById('article-nav');
   }
 
   function resetSummaryCard() {
@@ -935,10 +876,6 @@
     replaceSlot('warn-note', '', summaryRoot, false);
     var content = document.getElementById('content');
     if (content) content.innerHTML = '';
-    navSig = '';
-    if (navRoot) {
-      while (navRoot.firstChild) navRoot.removeChild(navRoot.firstChild);
-    }
     refreshRefs();
     resetSummaryCard();
     lastAtBottom = null;
@@ -986,10 +923,6 @@
       window.__applyAiSummary(payload.summary);
     } else {
       resetSummaryCard();
-    }
-    if (payload.nav) {
-      navSig = '';
-      window.__applyAdjacentNav(payload.nav);
     }
     enhanceContent(Boolean(payload.extractBlocks));
     lastAtBottom = null;

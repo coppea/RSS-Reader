@@ -1,6 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,10 +13,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import cn.coppea.rssreader.core.ui.AppCapsuleShape
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.MiuixBackButton
 import cn.coppea.rssreader.core.ui.MiuixBarIconButton
@@ -23,6 +27,7 @@ import cn.coppea.rssreader.core.ui.MiuixSearchField
 import top.yukonga.miuix.kmp.basic.DropdownDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.menu.WindowIconDropdownMenu
@@ -187,5 +192,70 @@ internal fun ArticleFindBar(
                 .height(0.5.dp)
                 .background(cs.outline.copy(alpha = 0.2f)),
         )
+    }
+}
+
+internal fun shouldShowArticleNavCapsule(
+    hasPrev: Boolean,
+    hasNext: Boolean,
+    hideChrome: Boolean,
+    findBarOpen: Boolean,
+    extracting: Boolean,
+): Boolean = (hasPrev || hasNext) && !hideChrome && !findBarOpen && !extracting
+
+@Composable
+internal fun ArticleAdjacentNavCapsule(
+    canGoPrev: Boolean,
+    canGoNext: Boolean,
+    isDark: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MiuixTheme.colorScheme
+    val capsuleBg = if (isDark) cs.surfaceContainerHigh else cs.surfaceContainer
+    val borderColor = cs.outline.copy(alpha = if (isDark) 0.28f else 0.16f)
+    val disabledTint = cs.onSurfaceVariantSummary.copy(alpha = 0.35f)
+
+    Row(
+        modifier = modifier
+            .shadow(
+                elevation = if (isDark) 10.dp else 8.dp,
+                shape = AppCapsuleShape,
+                ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.14f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.18f),
+            )
+            .clip(AppCapsuleShape)
+            .background(capsuleBg)
+            .border(width = 0.5.dp, color = borderColor, shape = AppCapsuleShape)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = onPrev,
+            enabled = canGoPrev,
+            minWidth = 48.dp,
+            minHeight = 44.dp,
+            modifier = Modifier.semantics { contentDescription = "上一篇" },
+        ) {
+            AppIcon(
+                name = "chevron-up",
+                size = 20.dp,
+                tint = if (canGoPrev) cs.onSurface else disabledTint,
+            )
+        }
+        IconButton(
+            onClick = onNext,
+            enabled = canGoNext,
+            minWidth = 48.dp,
+            minHeight = 44.dp,
+            modifier = Modifier.semantics { contentDescription = "下一篇" },
+        ) {
+            AppIcon(
+                name = "chevron-down",
+                size = 20.dp,
+                tint = if (canGoNext) cs.onSurface else disabledTint,
+            )
+        }
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
@@ -92,24 +93,12 @@ private data class ArticleScreenSlice(
     val cachedDetail: EntryDetailDto? = null,
     val summaryFallback: EntrySummaryDto? = null,
     val feed: FeedDto? = null,
-    val adjacentNav: ArticleAdjacentNav = ArticleAdjacentNav(),
+    val prevId: Long? = null,
+    val nextId: Long? = null,
     val serverBase: String = "",
     val fontSizeSp: Int = ReaderPrefs.DEFAULT_ARTICLE_FONT_SIZE_SP,
     val lineHeight: Float = ReaderPrefs.DEFAULT_ARTICLE_LINE_HEIGHT,
-) {
-    val prevId: Long? get() = adjacentNav.prev?.id
-    val nextId: Long? get() = adjacentNav.next?.id
-}
-
-private fun resolveNavTitle(st: RssUiState, id: Long): String {
-    val fromCache = st.entryCache[id]?.title?.trim().orEmpty()
-    if (fromCache.isNotEmpty()) return fromCache
-    val fromNavMap = st.articleNavTitles[id]?.trim().orEmpty()
-    if (fromNavMap.isNotEmpty()) return fromNavMap
-    val fromEntries = st.entries.firstOrNull { it.id == id }?.title?.trim().orEmpty()
-    if (fromEntries.isNotEmpty()) return fromEntries
-    return "无标题"
-}
+)
 
 private fun buildArticleScreenSlice(st: RssUiState, activeEntryId: Long): ArticleScreenSlice {
     val cached = st.entryCache[activeEntryId]
@@ -118,23 +107,14 @@ private fun buildArticleScreenSlice(st: RssUiState, activeEntryId: Long): Articl
     val feed = feedId?.let { id -> st.feeds.firstOrNull { it.id == id } }
     val navIds = st.articleNavIds.ifEmpty { st.navigableIds }
     val idx = navIds.indexOf(activeEntryId)
-    val prevItem = if (idx > 0) {
-        val id = navIds[idx - 1]
-        ArticleAdjacentItem(id = id, title = resolveNavTitle(st, id))
-    } else {
-        null
-    }
-    val nextItem = if (idx >= 0 && idx < navIds.lastIndex) {
-        val id = navIds[idx + 1]
-        ArticleAdjacentItem(id = id, title = resolveNavTitle(st, id))
-    } else {
-        null
-    }
+    val prevId = if (idx > 0) navIds[idx - 1] else null
+    val nextId = if (idx >= 0 && idx < navIds.lastIndex) navIds[idx + 1] else null
     return ArticleScreenSlice(
         cachedDetail = cached,
         summaryFallback = summary,
         feed = feed,
-        adjacentNav = ArticleAdjacentNav(prev = prevItem, next = nextItem),
+        prevId = prevId,
+        nextId = nextId,
         serverBase = st.config.normalizedBase,
         fontSizeSp = st.prefs.articleFontSizeSp,
         lineHeight = st.prefs.articleLineHeight,
@@ -222,9 +202,6 @@ fun ArticleScreen(
     var lastAppliedStyleVarsJson by remember {
         mutableStateOf(if (initialPrerenderMatched) pooled?.prerenderedStyleVarsJson.orEmpty() else "")
     }
-    var lastAppliedNavJs by remember {
-        mutableStateOf(if (initialPrerenderMatched) pooled?.prerenderedNavJs.orEmpty() else "")
-    }
     var lastAppliedSummaryPayloadJson by remember {
         mutableStateOf(if (initialPrerenderMatched) pooled?.prerenderedSummaryPayloadJson.orEmpty() else "")
     }
@@ -236,7 +213,6 @@ fun ArticleScreen(
             if (acquired.prerenderedEntryId == detail?.id && acquired.prerenderedKey.isNotEmpty()) {
                 lastLoadedKey = acquired.prerenderedKey
                 lastAppliedStyleVarsJson = acquired.prerenderedStyleVarsJson
-                lastAppliedNavJs = acquired.prerenderedNavJs
                 lastAppliedSummaryPayloadJson = acquired.prerenderedSummaryPayloadJson
             }
             pooled = acquired
@@ -575,7 +551,6 @@ fun ArticleScreen(
                 val previous = pooled
                 lastLoadedKey = prerendered.prerenderedKey
                 lastAppliedStyleVarsJson = prerendered.prerenderedStyleVarsJson
-                lastAppliedNavJs = prerendered.prerenderedNavJs
                 lastAppliedSummaryPayloadJson = prerendered.prerenderedSummaryPayloadJson
                 pooled = prerendered
                 shellReady = prerendered.shellReady
@@ -722,16 +697,6 @@ fun ArticleScreen(
     val latestOpenOriginal by rememberUpdatedState(openCurrentOriginal)
     val latestOpenFeed by rememberUpdatedState(openCurrentFeed)
     val latestRetryExtract by rememberUpdatedState(triggerRetryExtract)
-    val latestNavigateAdjacent by rememberUpdatedState<(String) -> Unit> { direction ->
-        val target = when (direction) {
-            "prev" -> slice.prevId
-            "next" -> slice.nextId
-            else -> null
-        }
-        if (target != null) {
-            switchToArticle(target)
-        }
-    }
     val latestOnImageClick by rememberUpdatedState<(String, Int) -> Unit> { urlsJson, idx ->
         val list = runCatching {
             jsonCodec.decodeFromString<List<String>>(urlsJson)
@@ -864,20 +829,6 @@ fun ArticleScreen(
         }
     }
 
-    // Build and push adjacent navigation card JS (WebView mode only)
-    val navUpdateJs = remember(slice.adjacentNav) {
-        ArticleHtmlBuilder.buildAdjacentNavUpdateJs(slice.adjacentNav)
-    }
-    val latestNavJs by rememberUpdatedState(navUpdateJs)
-    val latestAdjacentNav by rememberUpdatedState(slice.adjacentNav)
-    LaunchedEffect(shellReady, navUpdateJs, useNativeReader) {
-        val activeView = webView
-        if (!useNativeReader && activeView != null && shellReady && navUpdateJs != lastAppliedNavJs) {
-            lastAppliedNavJs = navUpdateJs
-            activeView.evaluateJavascript(navUpdateJs, null)
-        }
-    }
-
     // Wire pooled WebView callbacks when a WebView slot is active
     DisposableEffect(pooled) {
         val activePooled = pooled ?: return@DisposableEffect onDispose {}
@@ -918,10 +869,6 @@ fun ArticleScreen(
 
             override fun onTitleClick() {
                 latestOpenOriginal()
-            }
-
-            override fun onNavigateAdjacent(direction: String) {
-                latestNavigateAdjacent(direction)
             }
         }
         activePooled.clientProxy.delegate = object : ArticleWebClientDelegate {
@@ -1065,8 +1012,6 @@ fun ArticleScreen(
             d.extractionStatus == "failed" &&
             !d.extractionError.isNullOrBlank()
         val styleSnapshot = latestStyleVarsJson
-        val navSnapshot = latestAdjacentNav
-        val navJsSnapshot = latestNavJs
         val summarySnapshot = latestBuiltSummaryPayloadJson
         val applyJs = withContext(Dispatchers.Default) {
             ArticleHtmlBuilder.buildApplyArticleJs(
@@ -1076,13 +1021,11 @@ fun ArticleScreen(
                 baseUrl = baseUrl,
                 showExtractWarn = showExtractWarn,
                 styleVarsJson = styleSnapshot,
-                adjacentNav = navSnapshot,
                 summaryPayloadJson = summarySnapshot.takeIf { it.isNotEmpty() },
                 extractBlocks = !d.skipAi && d.autoTranslate,
             )
         }
         lastAppliedStyleVarsJson = styleSnapshot
-        lastAppliedNavJs = navJsSnapshot
         if (summarySnapshot.isNotEmpty()) {
             lastAppliedSummaryPayloadJson = summarySnapshot
         }
@@ -1155,7 +1098,6 @@ fun ArticleScreen(
                     topInsetDp = topContentInsetDp,
                     bottomInsetDp = bottomContentInsetDp,
                     showExtractWarn = showExtractWarn,
-                    adjacentNav = slice.adjacentNav,
                     translateMode = translateMode,
                     translatedTitle = translatedTitle,
                     translatedBlocks = translatedBlocks,
@@ -1201,7 +1143,6 @@ fun ArticleScreen(
                     onImageFallback = { host -> store.reportImgHost(host) },
                     onRetryExtract = { latestRetryExtract() },
                     onSummaryAction = { action -> latestOnSummaryAction(action) },
-                    onNavigateAdjacent = { dir -> latestNavigateAdjacent(dir) },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else if (activePooled != null) {
@@ -1395,6 +1336,32 @@ fun ArticleScreen(
                         findBarOpen = false
                         findQuery = ""
                     },
+                )
+            }
+
+            // Folo-style floating bottom-center prev/next capsule synced with ArticleTopBar
+            val showNavCapsule = shouldShowArticleNavCapsule(
+                hasPrev = slice.prevId != null,
+                hasNext = slice.nextId != null,
+                hideChrome = hideChrome,
+                findBarOpen = findBarOpen,
+                extracting = extracting,
+            )
+            AnimatedVisibility(
+                visible = showNavCapsule,
+                enter = slideInVertically(animationSpec = tween(160)) { it } + fadeIn(animationSpec = tween(140)),
+                exit = slideOutVertically(animationSpec = tween(160)) { it } + fadeOut(animationSpec = tween(140)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                ArticleAdjacentNavCapsule(
+                    canGoPrev = slice.prevId != null,
+                    canGoNext = slice.nextId != null,
+                    isDark = isDark,
+                    onPrev = { slice.prevId?.let(switchToArticle) },
+                    onNext = { slice.nextId?.let(switchToArticle) },
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
                 )
             }
         }

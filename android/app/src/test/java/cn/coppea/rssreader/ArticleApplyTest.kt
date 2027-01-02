@@ -1,15 +1,13 @@
 package cn.coppea.rssreader
 
-import cn.coppea.rssreader.feature.rss.ArticleAdjacentItem
-import cn.coppea.rssreader.feature.rss.ArticleAdjacentNav
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
 import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.RuleHitDto
+import cn.coppea.rssreader.feature.rss.shouldShowArticleNavCapsule
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,9 +43,9 @@ class ArticleApplyTest {
         assertTrue(shell.contains("data-has-url=\"0\""))
         assertTrue(shell.contains("id=\"ai-summary-inline\""))
         assertTrue(shell.contains("id=\"content\""))
-        assertTrue(shell.contains("id=\"article-nav\""))
+        assertFalse(shell.contains("id=\"article-nav\""))
         assertTrue(shell.contains("window.__applyArticle = function"))
-        assertTrue(shell.contains("window.__applyAdjacentNav = function"))
+        assertFalse(shell.contains("window.__applyAdjacentNav"))
         assertTrue(shell.contains("window.__resetArticle = function"))
         assertTrue(shell.contains("window.__extractBlocks = function"))
         assertFalse(shell.contains("s.model"))
@@ -69,7 +67,7 @@ class ArticleApplyTest {
         assertTrue(html.contains("<base id=\"article-base\" href=\"https://article.example.com/post/1\" />"))
         assertTrue(html.contains("<html lang=\"zh-CN\" data-render-key=\"feed:12:123:456\">"))
         assertTrue(html.contains("data-has-url=\"1\""))
-        assertTrue(html.contains("id=\"article-nav\""))
+        assertFalse(html.contains("id=\"article-nav\""))
         assertTrue(html.contains("window.__applyArticle = function"))
     }
 
@@ -129,62 +127,19 @@ class ArticleApplyTest {
     }
 
     @Test
-    fun buildAdjacentNavUpdateJsCoversAllCombinationsAndEscapesTitles() {
-        fun parseNav(js: String) = json.parseToJsonElement(
-            js.removePrefix("window.__applyAdjacentNav && window.__applyAdjacentNav(")
-                .removeSuffix(");"),
-        ).jsonObject
-
-        val both = parseNav(
-            ArticleHtmlBuilder.buildAdjacentNavUpdateJs(
-                ArticleAdjacentNav(
-                    prev = ArticleAdjacentItem(id = 1L, title = "上一篇 <\"测试\">\n换行"),
-                    next = ArticleAdjacentItem(id = 2L, title = "   "),
-                ),
-            ),
-        )
-        assertEquals("上一篇 <\"测试\">\n换行", both["prev"]!!.jsonObject["title"]!!.jsonPrimitive.content)
-        assertEquals("无标题", both["next"]!!.jsonObject["title"]!!.jsonPrimitive.content)
-
-        val prevOnly = parseNav(
-            ArticleHtmlBuilder.buildAdjacentNavUpdateJs(
-                ArticleAdjacentNav(prev = ArticleAdjacentItem(id = 3L, title = "仅上一篇")),
-            ),
-        )
-        assertEquals("仅上一篇", prevOnly["prev"]!!.jsonObject["title"]!!.jsonPrimitive.content)
-        assertEquals(JsonNull, prevOnly["next"])
-
-        val nextOnly = parseNav(
-            ArticleHtmlBuilder.buildAdjacentNavUpdateJs(
-                ArticleAdjacentNav(next = ArticleAdjacentItem(id = 4L, title = "仅下一篇")),
-            ),
-        )
-        assertEquals(JsonNull, nextOnly["prev"])
-        assertEquals("仅下一篇", nextOnly["next"]!!.jsonObject["title"]!!.jsonPrimitive.content)
-
-        val empty = parseNav(ArticleHtmlBuilder.buildAdjacentNavUpdateJs(ArticleAdjacentNav()))
-        assertEquals(JsonNull, empty["prev"])
-        assertEquals(JsonNull, empty["next"])
-    }
-
-    @Test
-    fun buildApplyArticleJsEmbedsStyleVarsNavSummaryAndExtractBlocksFlag() {
+    fun buildApplyArticleJsEmbedsStyleVarsSummaryAndExtractBlocksFlag() {
         val styleVars = ArticleHtmlBuilder.buildStyleVarsJson(
             isDark = true,
             fontSizeSp = 18,
             lineHeight = 1.85f,
             topInsetDp = 112,
-            bottomInsetDp = 56,
+            bottomInsetDp = 96,
         )
         val summaryPayload = ArticleHtmlBuilder.buildSummaryPayloadJson(
             expanded = true,
             loading = false,
             error = null,
             markdown = "**要点**",
-        )
-        val nav = ArticleAdjacentNav(
-            prev = ArticleAdjacentItem(id = 1L, title = "上一篇"),
-            next = ArticleAdjacentItem(id = 2L, title = "下一篇"),
         )
         val js = ArticleHtmlBuilder.buildApplyArticleJs(
             entry = sampleEntry(),
@@ -193,7 +148,6 @@ class ArticleApplyTest {
             baseUrl = "https://article.example.com/post/1",
             showExtractWarn = false,
             styleVarsJson = styleVars,
-            adjacentNav = nav,
             summaryPayloadJson = summaryPayload,
             extractBlocks = true,
         )
@@ -201,10 +155,21 @@ class ArticleApplyTest {
         assertTrue(payload["extractBlocks"]!!.jsonPrimitive.boolean)
         assertEquals("18px", payload["styleVars"]!!.jsonObject["--fs"]!!.jsonPrimitive.content)
         assertEquals("112px", payload["styleVars"]!!.jsonObject["--top-inset"]!!.jsonPrimitive.content)
-        assertEquals("56px", payload["styleVars"]!!.jsonObject["--bottom-inset"]!!.jsonPrimitive.content)
-        assertEquals("上一篇", payload["nav"]!!.jsonObject["prev"]!!.jsonObject["title"]!!.jsonPrimitive.content)
-        assertEquals("下一篇", payload["nav"]!!.jsonObject["next"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+        assertEquals("96px", payload["styleVars"]!!.jsonObject["--bottom-inset"]!!.jsonPrimitive.content)
+        assertFalse(payload.containsKey("nav"))
         assertTrue(payload["summary"]!!.jsonObject["expanded"]!!.jsonPrimitive.boolean)
         assertFalse(payload["summary"]!!.jsonObject.containsKey("model"))
+    }
+
+    @Test
+    fun shouldShowArticleNavCapsuleReflectsChromeAndAdjacentState() {
+        assertTrue(shouldShowArticleNavCapsule(hasPrev = true, hasNext = true, hideChrome = false, findBarOpen = false, extracting = false))
+        assertTrue(shouldShowArticleNavCapsule(hasPrev = true, hasNext = false, hideChrome = false, findBarOpen = false, extracting = false))
+        assertTrue(shouldShowArticleNavCapsule(hasPrev = false, hasNext = true, hideChrome = false, findBarOpen = false, extracting = false))
+
+        assertFalse(shouldShowArticleNavCapsule(hasPrev = false, hasNext = false, hideChrome = false, findBarOpen = false, extracting = false))
+        assertFalse(shouldShowArticleNavCapsule(hasPrev = true, hasNext = true, hideChrome = true, findBarOpen = false, extracting = false))
+        assertFalse(shouldShowArticleNavCapsule(hasPrev = true, hasNext = true, hideChrome = false, findBarOpen = true, extracting = false))
+        assertFalse(shouldShowArticleNavCapsule(hasPrev = true, hasNext = true, hideChrome = false, findBarOpen = false, extracting = true))
     }
 }

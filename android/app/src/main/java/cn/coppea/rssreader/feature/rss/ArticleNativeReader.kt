@@ -161,7 +161,6 @@ internal fun ArticleNativeReader(
     topInsetDp: Int,
     bottomInsetDp: Int,
     showExtractWarn: Boolean,
-    adjacentNav: ArticleAdjacentNav,
     translateMode: AiTranslateMode,
     translatedTitle: String?,
     translatedBlocks: Map<String, String>,
@@ -181,7 +180,6 @@ internal fun ArticleNativeReader(
     onImageFallback: (host: String) -> Unit,
     onRetryExtract: () -> Unit,
     onSummaryAction: (String) -> Unit,
-    onNavigateAdjacent: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cs = MiuixTheme.colorScheme
@@ -627,17 +625,6 @@ internal fun ArticleNativeReader(
                     }
                 }
             }
-
-            if (adjacentNav.prev != null || adjacentNav.next != null) {
-                item(key = "native-nav", contentType = "nav") {
-                    NativeAdjacentNavCard(
-                        nav = adjacentNav,
-                        cardBg = cardBg,
-                        onNavigate = onNavigateAdjacent,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
-                }
-            }
         }
     }
 }
@@ -1044,93 +1031,6 @@ private fun NativeAiSummaryCard(
                         style = MiuixTheme.textStyles.footnote1,
                         color = cs.onSurfaceVariantSummary,
                     )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NativeAdjacentNavCard(
-    nav: ArticleAdjacentNav,
-    cardBg: Color,
-    onNavigate: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val cs = MiuixTheme.colorScheme
-    val cardRadius = CardDefaults.CornerRadius
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .squircleBackground(
-                color = cardBg,
-                topStart = cardRadius,
-                topEnd = cardRadius,
-                bottomEnd = cardRadius,
-                bottomStart = cardRadius,
-            )
-            .clip(appRoundedShape(cardRadius)),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            nav.prev?.let { prev ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onNavigate("prev") }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppIcon("chevron-left", size = 18.dp, tint = cs.onSurfaceVariantSummary)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "上一篇",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = cs.onSurfaceVariantSummary,
-                        )
-                        Text(
-                            text = prev.title.ifBlank { "无标题" },
-                            style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
-                            color = cs.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            if (nav.prev != null && nav.next != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp)
-                        .height(0.5.dp)
-                        .background(cs.outline.copy(alpha = 0.2f)),
-                )
-            }
-            nav.next?.let { next ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onNavigate("next") }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "下一篇",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = cs.onSurfaceVariantSummary,
-                        )
-                        Text(
-                            text = next.title.ifBlank { "无标题" },
-                            style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
-                            color = cs.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    AppIcon("chevron-right", size = 18.dp, tint = cs.onSurfaceVariantSummary)
                 }
             }
         }
