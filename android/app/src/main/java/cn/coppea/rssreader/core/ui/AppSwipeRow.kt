@@ -416,6 +416,8 @@ fun AppSwipeRow(
                 armT = { if (offsetPx < 0f) armT.value else 0f },
                 pulse = { key -> if (pulsingKey == key) pulseAnim.value else 0f },
                 keyBase = { -(it + 1) },
+                rowWidth = { widthPx.toFloat() },
+                rowHeight = { heightPx.toFloat() },
                 slotPx = slotPx,
                 inset = metrics.edgeInset,
                 gap = metrics.gap,
@@ -430,6 +432,8 @@ fun AppSwipeRow(
                 armT = { if (offsetPx > 0f) armT.value else 0f },
                 pulse = { key -> if (pulsingKey == key) pulseAnim.value else 0f },
                 keyBase = { it + 1 },
+                rowWidth = { widthPx.toFloat() },
+                rowHeight = { heightPx.toFloat() },
                 slotPx = slotPx,
                 inset = metrics.edgeInset,
                 gap = metrics.gap,
@@ -467,13 +471,14 @@ private fun BoxScope.SwipeActionsLayer(
     armT: () -> Float,
     pulse: (Int) -> Float,
     keyBase: (Int) -> Int,
+    rowWidth: () -> Float,
+    rowHeight: () -> Float,
     slotPx: Float,
     inset: Float,
     gap: Float,
     fromEnd: Boolean,
     onFire: (AppSwipeAction) -> Unit,
 ) {
-    val frames = remember(actions) { Array(actions.size) { Rect.Zero } }
     Layout(
         // matchParentSize 而不是 fillMaxSize：列表项里高度约束无界（maxHeight = Infinity），
         // fillMaxSize 会让本层量出 Int.MAX_VALUE 高，画布 Size(宽 × Int.MAX_VALUE) 直接抛
@@ -483,10 +488,23 @@ private fun BoxScope.SwipeActionsLayer(
             actions.forEachIndexed { index, action ->
                 SwipePill(
                     action = action,
+                    // 在绘制期用当前露出量现算：先前把布局阶段量出的矩形宽度存进普通数组再读，
+                    // 真机上滑开稳定后读到的还是中途的旧值，文字/图标几乎透明（只剩蓝色空胶囊）。
                     labelAlpha = {
-                        val w = frames.getOrNull(index)?.width ?: 0f
+                        val rect = swipeActionRect(
+                            rowWidth = rowWidth(),
+                            rowHeight = rowHeight(),
+                            revealed = revealed(),
+                            count = actions.size,
+                            index = index,
+                            progress = armT(),
+                            inset = inset,
+                            gap = gap,
+                            fromEnd = fromEnd,
+                            slotWidth = slotPx,
+                        )
                         val natural = (slotPx - gap).coerceAtLeast(1f)
-                        ((w - natural * 0.55f) / (natural * 0.4f)).coerceIn(0f, 1f)
+                        ((rect.width - natural * 0.55f) / (natural * 0.4f)).coerceIn(0f, 1f)
                     },
                     pulse = { pulse(keyBase(index)) },
                     shape = AppCapsuleShape,
@@ -501,7 +519,6 @@ private fun BoxScope.SwipeActionsLayer(
         val t = armT()
         val placeables = measurables.mapIndexed { index, measurable ->
             val rect = swipeActionRect(rowW, rowH, r, actions.size, index, t, inset, gap, fromEnd, slotPx)
-            frames[index] = rect
             measurable.measure(
                 Constraints.fixed(
                     rect.width.roundToInt().coerceAtLeast(0),
