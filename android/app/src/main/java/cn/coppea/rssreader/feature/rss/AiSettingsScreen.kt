@@ -1,5 +1,12 @@
 package cn.coppea.rssreader.feature.rss
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -8,7 +15,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import cn.coppea.rssreader.core.theme.AppTone
+import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixDialog
@@ -17,11 +31,16 @@ import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
+import cn.coppea.rssreader.core.ui.MiuixListStatusChip
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
+import cn.coppea.rssreader.core.ui.MiuixSegmentedRow
 import cn.coppea.rssreader.core.ui.MiuixSwitchRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val TRANSLATE_PROVIDERS = listOf("bilibili", "shared", "custom")
 private val TRANSLATE_PROVIDER_LABELS = persistentListOf("B站免费", "复用总结", "自定义")
@@ -150,6 +169,9 @@ fun AiSettingsScreen(
         )
     }
 
+    val green = appTone(AppTone.Green)
+    val red = appTone(AppTone.Red)
+
     val dirty = !loading && baseline != null && currentInput() != baseline
     val summaryKeyClearable = summaryKeyPreview.isNotBlank()
     val translateKeyClearable = translateKeyPreview.isNotBlank() &&
@@ -168,9 +190,7 @@ fun AiSettingsScreen(
         },
     ) {
         if (loading) {
-            MiuixListSection {
-                MiuixListRow(title = "正在读取 AI 配置…", loading = true)
-            }
+            AiSettingsLoadingSkeleton()
             return@SettingsFormScaffold
         }
 
@@ -250,12 +270,20 @@ fun AiSettingsScreen(
                 },
             )
             summaryTestResult?.let { res ->
+                val chipColor = if (res.ok) green else red
                 MiuixListRow(
                     title = if (res.ok) "通道正常" else "通道测试失败",
                     subtitle = if (res.ok) {
                         "${res.model.orEmpty()} (${res.latencyMs}ms) ${res.sample.orEmpty()}".trim()
                     } else {
                         res.error.orEmpty()
+                    },
+                    trailing = {
+                        MiuixListStatusChip(
+                            text = if (res.ok) "正常" else "失败",
+                            containerColor = softTint(chipColor),
+                            contentColor = chipColor,
+                        )
                     },
                 )
             }
@@ -265,7 +293,7 @@ fun AiSettingsScreen(
             header = "翻译通道",
             footer = "默认使用 B 站免费 Index-Translate-9B 接口，无需 API Key。",
         ) {
-            MiuixPickerRow(
+            MiuixSegmentedRow(
                 title = "服务来源",
                 options = TRANSLATE_PROVIDER_LABELS,
                 selectedIndex = TRANSLATE_PROVIDERS.indexOf(translateProvider).coerceAtLeast(0),
@@ -323,7 +351,7 @@ fun AiSettingsScreen(
                 selectedIndex = TARGET_LANGS.indexOf(targetLang).coerceAtLeast(0),
                 onSelect = { idx -> targetLang = TARGET_LANGS.getOrElse(idx) { "zh-CN" } },
             )
-            MiuixPickerRow(
+            MiuixSegmentedRow(
                 title = "默认样式",
                 options = DISPLAY_MODE_LABELS,
                 selectedIndex = DISPLAY_MODES.indexOf(defaultDisplay).coerceAtLeast(0),
@@ -362,12 +390,20 @@ fun AiSettingsScreen(
                 },
             )
             translateTestResult?.let { res ->
+                val chipColor = if (res.ok) green else red
                 MiuixListRow(
                     title = if (res.ok) "通道正常" else "通道测试失败",
                     subtitle = if (res.ok) {
                         "${res.model.orEmpty()} (${res.latencyMs}ms) ${res.sample.orEmpty()}".trim()
                     } else {
                         res.error.orEmpty()
+                    },
+                    trailing = {
+                        MiuixListStatusChip(
+                            text = if (res.ok) "正常" else "失败",
+                            containerColor = softTint(chipColor),
+                            contentColor = chipColor,
+                        )
                     },
                 )
             }
@@ -426,4 +462,53 @@ fun AiSettingsScreen(
     )
 
     SettingsLeaveGuard(form = form, dirty = dirty, onDiscard = onSaved)
+}
+
+@Composable
+private fun AiSettingsLoadingSkeleton() {
+    val placeholder = MiuixTheme.colorScheme.surfaceContainerHigh
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        repeat(2) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    repeat(4) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AiSkeletonBar(color = placeholder, widthFraction = 0.24f, heightDp = 14)
+                            AiSkeletonBar(color = placeholder, widthFraction = 0.44f, heightDp = 14)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiSkeletonBar(color: Color, widthFraction: Float, heightDp: Int) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth(widthFraction)
+            .height(heightDp.dp)
+            .squircleBackground(
+                color = color,
+                topStart = 5.dp,
+                topEnd = 5.dp,
+                bottomEnd = 5.dp,
+                bottomStart = 5.dp,
+            ),
+    )
 }

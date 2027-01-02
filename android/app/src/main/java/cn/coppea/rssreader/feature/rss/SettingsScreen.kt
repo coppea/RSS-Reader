@@ -22,6 +22,8 @@ import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixListStatusChip
 import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.feature.update.AppUpdater
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
@@ -49,8 +51,13 @@ private fun SettingsNavRow(
         value = if (trailingValue != null) null else value,
         trailing = resolvedTrailing,
         leading = {
-            MiuixListIconTile(containerColor = tone, size = 30.dp) {
-                AppIcon(icon, size = 14.dp)
+            MiuixListIconTile(
+                containerColor = softTint(tone),
+                contentColor = tone,
+                size = 32.dp,
+                cornerRadius = 9.dp,
+            ) {
+                AppIcon(icon, size = 16.dp, tint = tone)
             }
         },
         chevron = true,
@@ -72,12 +79,18 @@ fun SettingsScreen(
     onOpenOpmlSettings: () -> Unit,
     onOpenUpdateSettings: () -> Unit,
 ) {
-    val state by store.state.collectAsState()
+    val initialSummary = remember(store) { buildSettingsSummaryModel(store.state.value) }
+    val summary by remember(store) {
+        store.state
+            .map(::buildSettingsSummaryModel)
+            .distinctUntilChanged()
+    }.collectAsState(initial = initialSummary)
+
     val scope = rememberCoroutineScope()
     var refreshingSummary by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.config.isReady) {
-        if (state.config.isReady) {
+    LaunchedEffect(summary.isReady) {
+        if (summary.isReady) {
             store.refreshSettingsSummaries()
         }
     }
@@ -85,54 +98,10 @@ fun SettingsScreen(
     val orange = appTone(AppTone.Orange)
     val green = appTone(AppTone.Green)
     val blue = appTone(AppTone.Blue)
-    val purple = appTone(AppTone.Purple)
     val indigo = appTone(AppTone.Indigo)
     val teal = appTone(AppTone.Teal)
-    val pink = appTone(AppTone.Pink)
+    val amber = appTone(AppTone.Amber)
     val slate = appTone(AppTone.Slate)
-
-    // 与服务端 resolveSummaryEndpoint 同口径：BaseUrl 非空且至少一个模型；Key 可为空。
-    // null = 摘要尚未加载（不显示），true = 已配置，false = 未配置。
-    val aiSummaryConfigured = remember(state.aiSettingsSummary) {
-        state.aiSettingsSummary?.let { s ->
-            val hasModel = s.summaryModels.split(',', '\n', '\r').any { it.isNotBlank() }
-            s.summaryBaseUrl.isNotBlank() && hasModel
-        }
-    }
-
-    val rulesValue = remember(state.enabledRulesCount, state.rules.size) {
-        val enabled = state.enabledRulesCount
-        if (enabled == null) null else {
-            val total = state.rules.size
-            when {
-                total == 0 -> "未设置"
-                enabled >= total -> "$enabled 条启用"
-                else -> "$enabled/$total 启用"
-            }
-        }
-    }
-
-    val retentionValue = remember(state.retentionSummary) {
-        state.retentionSummary?.let { r ->
-            when {
-                r.expirableEntries > 0 -> "可清理 ${r.expirableEntries} 篇"
-                r.retentionDays <= 0 -> "不自动清理"
-                else -> "保留 ${r.retentionDays} 天"
-            }
-        }
-    }
-
-    val cacheSizeValue = remember(state.localCacheStats.dbSizeBytes) {
-        RssFormatters.formatBytes(state.localCacheStats.dbSizeBytes)
-    }
-
-    val readingValue = remember(state.prefs.defaultFilter) {
-        if (state.prefs.defaultFilter == EntryFilter.ALL) "默认全部" else "默认未读"
-    }
-
-    val opmlValue = remember(state.feeds.size) {
-        if (state.feeds.isEmpty()) "暂无订阅源" else "${state.feeds.size} 个订阅源"
-    }
 
     FeatureSettingsScaffold(title = "设置", largeTitle = true) {
         MiuixListSection(header = "连接") {
@@ -141,12 +110,12 @@ fun SettingsScreen(
                 icon = "server",
                 tone = green,
                 subtitle = when {
-                    state.config.isReady -> null
-                    state.initialConfigLoading -> "正在读取服务器配置…"
+                    summary.isReady -> summary.serverHost
+                    summary.initialConfigLoading -> "正在读取服务器配置…"
                     else -> "填写地址与 Token 后可开始阅读"
                 },
                 trailing = when {
-                    state.config.isReady -> {
+                    summary.isReady -> {
                         {
                             MiuixListStatusChip(
                                 text = "已连接",
@@ -155,7 +124,7 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    state.initialConfigLoading -> null
+                    summary.initialConfigLoading -> null
                     else -> {
                         {
                             MiuixListStatusChip(
@@ -169,14 +138,19 @@ fun SettingsScreen(
                 onClick = onOpenServerSettings,
             )
 
-            if (state.config.isReady && !state.settingsSummaryError.isNullOrBlank()) {
+            if (summary.isReady && summary.summaryError != null) {
                 MiuixListRow(
                     title = "部分设置摘要读取失败，点此重试",
-                    subtitle = state.settingsSummaryError,
+                    subtitle = summary.summaryError,
                     loading = refreshingSummary,
                     leading = {
-                        MiuixListIconTile(containerColor = orange, size = 30.dp) {
-                            AppIcon("refresh-cw", size = 14.dp)
+                        MiuixListIconTile(
+                            containerColor = softTint(orange),
+                            contentColor = orange,
+                            size = 32.dp,
+                            cornerRadius = 9.dp,
+                        ) {
+                            AppIcon("refresh-cw", size = 16.dp, tint = orange)
                         }
                     },
                     onClick = if (!refreshingSummary) {
@@ -206,16 +180,16 @@ fun SettingsScreen(
                 title = "阅读与交互",
                 icon = "sliders-horizontal",
                 tone = blue,
-                value = readingValue,
+                value = summary.readingValue,
                 onClick = onOpenReadingSettings,
             )
-            if (state.config.isReady) {
+            if (summary.isReady) {
                 SettingsNavRow(
                     title = "AI 总结与翻译",
                     icon = "sparkles",
-                    tone = purple,
-                    value = if (aiSummaryConfigured == true) "已配置" else null,
-                    trailing = if (aiSummaryConfigured == false) {
+                    tone = indigo,
+                    value = if (summary.aiSummaryConfigured == true) "已配置" else null,
+                    trailing = if (summary.aiSummaryConfigured == false) {
                         {
                             MiuixListStatusChip(
                                 text = "未配置",
@@ -231,34 +205,34 @@ fun SettingsScreen(
                 SettingsNavRow(
                     title = "内容规则",
                     icon = "filter",
-                    tone = indigo,
-                    value = rulesValue,
+                    tone = blue,
+                    value = summary.rulesValue,
                     onClick = onOpenRules,
                 )
             }
         }
 
-        if (state.config.isReady) {
+        if (summary.isReady) {
             MiuixListSection(header = "数据") {
                 SettingsNavRow(
                     title = "离线缓存与同步",
                     icon = "database",
                     tone = teal,
-                    value = cacheSizeValue,
+                    value = summary.cacheSizeValue,
                     onClick = onOpenCacheSyncSettings,
                 )
                 SettingsNavRow(
                     title = "文章留存与清理",
                     icon = "trash-2",
                     tone = orange,
-                    value = retentionValue,
+                    value = summary.retentionValue,
                     onClick = onOpenRetentionSettings,
                 )
                 SettingsNavRow(
                     title = "OPML 订阅迁移",
                     icon = "folder",
-                    tone = pink,
-                    value = opmlValue,
+                    tone = amber,
+                    value = summary.opmlValue,
                     onClick = onOpenOpmlSettings,
                 )
             }

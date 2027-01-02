@@ -18,6 +18,8 @@ import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
@@ -26,19 +28,22 @@ fun ServerSettingsScreen(
     toast: AppToastState,
     onSaved: () -> Unit,
 ) {
-    val state by store.state.collectAsState()
+    val initialConfig = remember(store) { store.state.value.config }
+    val savedConfig by remember(store) {
+        store.state.map { it.config }.distinctUntilChanged()
+    }.collectAsState(initial = initialConfig)
     val scope = rememberCoroutineScope()
 
-    var baseInput by remember(state.config.base) { mutableStateOf(state.config.base) }
-    var tokenInput by remember(state.config.apiToken) { mutableStateOf(state.config.apiToken) }
+    var baseInput by remember(savedConfig.base) { mutableStateOf(savedConfig.base) }
+    var tokenInput by remember(savedConfig.apiToken) { mutableStateOf(savedConfig.apiToken) }
     val form = rememberSettingsFormState()
     var testing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
 
     // 脏状态：输入与已保存配置（按 trim 口径）不一致时，保存按钮才可点、离开需确认。
-    val dirty = baseInput.trim() != state.config.base.trim() ||
-        tokenInput.trim() != state.config.apiToken.trim()
+    val dirty = baseInput.trim() != savedConfig.base.trim() ||
+        tokenInput.trim() != savedConfig.apiToken.trim()
     fun submitSave() {
         if (saving) return
         saving = true
@@ -127,7 +132,7 @@ fun ServerSettingsScreen(
 
         SettingsFormError(form)
 
-        if (state.config.base.isNotBlank() || state.config.apiToken.isNotBlank()) {
+        if (savedConfig.base.isNotBlank() || savedConfig.apiToken.isNotBlank()) {
             MiuixListSection {
                 MiuixListButton(
                     text = "清空本地配置",

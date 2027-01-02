@@ -1,6 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,37 +23,67 @@ import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import cn.coppea.rssreader.core.ui.MiuixSwitchRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+@Immutable
+private data class CacheSyncSlice(
+    val isReady: Boolean,
+    val stats: LocalCacheStats,
+    val bgSyncIntervalHours: Int,
+    val offlineMaxArticles: Int,
+    val offlineWifiOnly: Boolean,
+)
 
 @Composable
 fun CacheSyncSettingsScreen(
     store: RssStore,
     toast: AppToastState,
 ) {
-    val state by store.state.collectAsState()
-    val scope = rememberCoroutineScope()
+    val initialSlice = remember(store) {
+        val s = store.state.value
+        CacheSyncSlice(
+            isReady = s.config.isReady,
+            stats = s.localCacheStats,
+            bgSyncIntervalHours = s.prefs.bgSyncIntervalHours,
+            offlineMaxArticles = s.prefs.offlineMaxArticles,
+            offlineWifiOnly = s.prefs.offlineWifiOnly,
+        )
+    }
+    val slice by remember(store) {
+        store.state
+            .map { s ->
+                CacheSyncSlice(
+                    isReady = s.config.isReady,
+                    stats = s.localCacheStats,
+                    bgSyncIntervalHours = s.prefs.bgSyncIntervalHours,
+                    offlineMaxArticles = s.prefs.offlineMaxArticles,
+                    offlineWifiOnly = s.prefs.offlineWifiOnly,
+                )
+            }
+            .distinctUntilChanged()
+    }.collectAsState(initial = initialSlice)
 
+    val scope = rememberCoroutineScope()
     var syncingNow by remember { mutableStateOf(false) }
     var confirmClearLocal by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.config.isReady) {
+    LaunchedEffect(slice.isReady) {
         store.refreshCacheStats()
     }
 
-    val cacheStats = state.localCacheStats
+    val cacheStats = slice.stats
     val syncLabels = remember { ReaderPrefs.BG_SYNC_LABELS.toImmutableList() }
-    val selectedSyncIdx = ReaderPrefs.BG_SYNC_INTERVALS.indexOf(state.prefs.bgSyncIntervalHours).coerceAtLeast(0)
+    val selectedSyncIdx = ReaderPrefs.BG_SYNC_INTERVALS.indexOf(slice.bgSyncIntervalHours).coerceAtLeast(0)
     val maxLabels = remember { ReaderPrefs.OFFLINE_MAX_LABELS.toImmutableList() }
-    val selectedMaxIdx = ReaderPrefs.OFFLINE_MAX_OPTIONS.indexOf(state.prefs.offlineMaxArticles).coerceAtLeast(1)
+    val selectedMaxIdx = ReaderPrefs.OFFLINE_MAX_OPTIONS.indexOf(slice.offlineMaxArticles).coerceAtLeast(1)
 
     FeatureSettingsScaffold(
         title = "离线缓存与同步",
         navigationIcon = { MiuixBackButton() },
     ) {
-        MiuixListSection(
-            header = "离线缓存与同步",
-            footer = "弱网或离线时自动读取本地 SQLite 缓存，操作队列会在联网后自动回传服务端。",
-        ) {
+        MiuixListSection(header = "本地缓存") {
             MiuixListRow(
                 title = "已缓存正文",
                 subtitle = "摘要 ${cacheStats.cachedEntries} 篇，AI 结果 ${cacheStats.cachedAi} 条",
@@ -68,6 +99,12 @@ fun CacheSyncSettingsScreen(
                 title = "本地数据库大小",
                 value = RssFormatters.formatBytes(cacheStats.dbSizeBytes),
             )
+        }
+
+        MiuixListSection(
+            header = "同步策略",
+            footer = "弱网或离线时自动读取本地 SQLite 缓存，操作队列会在联网后自动回传服务端。",
+        ) {
             MiuixPickerRow(
                 title = "后台同步频率",
                 options = syncLabels,
@@ -88,7 +125,7 @@ fun CacheSyncSettingsScreen(
             )
             MiuixSwitchRow(
                 title = "仅 Wi-Fi 后台预缓存",
-                checked = state.prefs.offlineWifiOnly,
+                checked = slice.offlineWifiOnly,
                 onCheckedChange = { checked ->
                     store.updatePrefs { it.copy(offlineWifiOnly = checked) }
                 },

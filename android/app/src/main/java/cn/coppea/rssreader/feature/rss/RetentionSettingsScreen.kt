@@ -1,6 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -19,27 +20,62 @@ import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
+import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private val RETENTION_OPTIONS = listOf(30, 60, 90, 180, 365, 0)
 private val RETENTION_LABELS = persistentListOf("保留 30 天", "保留 60 天", "保留 90 天", "保留 180 天", "保留 365 天", "永久保留")
+
+@Immutable
+private data class RetentionSlice(
+    val isReady: Boolean,
+    val summary: RetentionStatusDto?,
+)
 
 @Composable
 fun RetentionSettingsScreen(
     store: RssStore,
     toast: AppToastState,
 ) {
-    val state by store.state.collectAsState()
-    val scope = rememberCoroutineScope()
+    val initialSlice = remember(store) {
+        val s = store.state.value
+        RetentionSlice(isReady = s.config.isReady, summary = s.retentionSummary)
+    }
+    val slice by remember(store) {
+        store.state
+            .map { s -> RetentionSlice(isReady = s.config.isReady, summary = s.retentionSummary) }
+            .distinctUntilChanged()
+    }.collectAsState(initial = initialSlice)
 
-    var retention by remember(state.retentionSummary) { mutableStateOf(state.retentionSummary) }
+    val scope = rememberCoroutineScope()
+    var retention by remember(slice.summary) { mutableStateOf(slice.summary) }
+    var loading by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var purging by remember { mutableStateOf(false) }
     var confirmPurge by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.config.isReady) {
-        if (state.config.isReady) {
-            store.loadRetention().onSuccess { retention = it }
+    suspend fun loadRetention() {
+        loading = true
+        loadError = null
+        try {
+            store.loadRetention()
+                .onSuccess { retention = it }
+                .onFailure { err ->
+                    val msg = err.message ?: "请检查网络或服务连接"
+                    loadError = msg
+                    toast.show("读取失败", subtitle = msg)
+                }
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(slice.isReady) {
+        if (slice.isReady) {
+            loadRetention()
         }
     }
 
@@ -53,13 +89,22 @@ fun RetentionSettingsScreen(
         title = "文章留存与清理",
         navigationIcon = { MiuixBackButton() },
     ) {
+        if (!loadError.isNullOrBlank()) {
+            SettingsErrorRow(
+                title = "读取留存状态失败",
+                message = loadError.orEmpty(),
+                onRetry = { scope.launch { loadRetention() } },
+            )
+        }
+
         MiuixListSection(
-            header = "文章留存与清理",
+            header = "留存策略",
             footer = "自动清理仅删除超期且未加星标的旧文章，星标文章永久保留。",
         ) {
             MiuixListRow(
                 title = "可清理旧文章",
                 subtitle = ret?.lastPurgeAt?.let { "上次清理：${RssFormatters.relativeTime(it)}" },
+                loading = loading && ret == null,
                 trailing = if (expirableText != null) {
                     { MiuixListTrailingValue(expirableText) }
                 } else {
@@ -76,6 +121,7 @@ fun RetentionSettingsScreen(
                         store.saveRetentionDays(days)
                             .onSuccess {
                                 retention = it
+                                loadError = null
                                 toast.show(if (days == 0) "已设为永久保留" else "已设为保留 $days 天")
                             }
                             .onFailure { toast.show("保存失败", subtitle = it.message) }
@@ -114,13 +160,16 @@ fun RetentionSettingsScreen(
                 confirmPurge = false
                 purging = true
                 scope.launch {
-                    store.purgeExpired()
-                        .onSuccess { res ->
-                            toast.show("已清理 ${res.deleted} 篇旧文章", subtitle = "剩余 ${res.remaining} 篇")
-                            retention = store.state.value.retentionSummary
-                        }
-                        .onFailure { toast.show("清理失败", subtitle = it.message) }
-                    purging = false
+                    try {
+                        store.purgeExpired()
+                            .onSuccess { res ->
+                                toast.show("已清理 ${res.deleted} 篇旧文章", subtitle = "剩余 ${res.remaining} 篇")
+                                retention = store.state.value.retentionSummary
+                            }
+                            .onFailure { toast.show("清理失败", subtitle = it.message) }
+                    } finally {
+                        purging = false
+                    }
                 }
             },
         ),

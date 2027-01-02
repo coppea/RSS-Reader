@@ -2,6 +2,7 @@ package cn.coppea.rssreader.core.ui
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -375,6 +376,48 @@ fun MiuixPickerRow(
         enabled = enabled,
         onSelectedIndexChange = onSelect,
     )
+}
+
+/** 卡片内嵌分段选择行：标题（可选副标题）+ 满宽 Squircle 分段控件，适合 2–3 项切换。 */
+@Composable
+fun MiuixSegmentedRow(
+    title: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+) {
+    val cs = MiuixTheme.colorScheme
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MiuixTheme.textStyles.headline1.copy(fontWeight = FontWeight.Medium),
+                color = if (enabled) cs.onBackground else cs.onSurfaceVariantSummary,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = cs.onSurfaceVariantSummary,
+                )
+            }
+        }
+        AppSegmentedControl(
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            items = options,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 /**

@@ -20,6 +20,8 @@ import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.feature.update.AppUpdater
 import cn.coppea.rssreader.feature.update.UpdatePhase
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun UpdateSettingsScreen(
@@ -28,15 +30,18 @@ fun UpdateSettingsScreen(
     toast: AppToastState,
     onSaved: () -> Unit = {},
 ) {
-    val state by store.state.collectAsState()
+    val initialProxy = remember(store) { store.state.value.prefs.updateProxyCustomUrl }
+    val savedProxy by remember(store) {
+        store.state.map { it.prefs.updateProxyCustomUrl }.distinctUntilChanged()
+    }.collectAsState(initial = initialProxy)
     val phase by updater.phase.collectAsState()
     val context = LocalContext.current
 
-    var proxyInput by remember(state.prefs.updateProxyCustomUrl) {
-        mutableStateOf(state.prefs.updateProxyCustomUrl)
+    var proxyInput by remember(savedProxy) {
+        mutableStateOf(savedProxy)
     }
     val form = rememberSettingsFormState()
-    val dirty = proxyInput.trim() != state.prefs.updateProxyCustomUrl.trim()
+    val dirty = proxyInput.trim() != savedProxy.trim()
 
     fun submitSaveProxy() {
         AppUpdater.normalizeProxyPrefix(proxyInput)
@@ -54,7 +59,7 @@ fun UpdateSettingsScreen(
     val requestDownload: (UpdatePhase.Available) -> Unit = { available ->
         AppUpdater.normalizeProxyPrefix(proxyInput).onSuccess { normalized ->
             form.clearError()
-            if (normalized != state.prefs.updateProxyCustomUrl) {
+            if (normalized != savedProxy) {
                 store.updatePrefs { it.copy(updateProxyCustomUrl = normalized) }
                 proxyInput = normalized
             }

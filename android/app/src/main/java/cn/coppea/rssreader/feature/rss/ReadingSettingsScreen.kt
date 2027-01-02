@@ -8,19 +8,26 @@ import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
 import cn.coppea.rssreader.core.ui.MiuixBackButton
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
+import cn.coppea.rssreader.core.ui.MiuixSegmentedRow
 import cn.coppea.rssreader.core.ui.MiuixSwitchRow
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun ReadingSettingsScreen(
     store: RssStore,
 ) {
-    val state by store.state.collectAsState()
+    val initialPrefs = remember(store) { store.state.value.prefs }
+    val prefs by remember(store) {
+        store.state.map { it.prefs }.distinctUntilChanged()
+    }.collectAsState(initial = initialPrefs)
+
     val defaultFilterOptions = remember { persistentListOf("未读", "全部") }
-    val selectedDefaultFilterIdx = if (state.prefs.defaultFilter == EntryFilter.ALL) 1 else 0
-    val selectedFontSizeIdx = (state.prefs.articleFontSizeSp - ReaderPrefs.MIN_ARTICLE_FONT_SIZE_SP)
+    val selectedDefaultFilterIdx = if (prefs.defaultFilter == EntryFilter.ALL) 1 else 0
+    val selectedFontSizeIdx = (prefs.articleFontSizeSp - ReaderPrefs.MIN_ARTICLE_FONT_SIZE_SP)
         .coerceIn(0, ReaderPrefs.FONT_SIZE_OPTIONS.lastIndex)
-    val selectedLineHeightIdx = ReaderPrefs.lineHeightIndex(state.prefs.articleLineHeight)
+    val selectedLineHeightIdx = ReaderPrefs.lineHeightIndex(prefs.articleLineHeight)
 
     FeatureSettingsScaffold(
         title = "阅读与交互",
@@ -39,7 +46,7 @@ fun ReadingSettingsScreen(
                     store.updatePrefs { it.copy(articleFontSizeSp = next) }
                 },
             )
-            MiuixPickerRow(
+            MiuixSegmentedRow(
                 title = "正文行距",
                 options = ReaderPrefs.LINE_HEIGHT_LABELS,
                 selectedIndex = selectedLineHeightIdx,
@@ -53,7 +60,7 @@ fun ReadingSettingsScreen(
             header = "列表与交互",
             footer = "所有阅读与交互偏好均即时生效并自动保存在本机。",
         ) {
-            MiuixPickerRow(
+            MiuixSegmentedRow(
                 title = "默认打开视图",
                 options = defaultFilterOptions,
                 selectedIndex = selectedDefaultFilterIdx,
@@ -64,7 +71,7 @@ fun ReadingSettingsScreen(
             )
             MiuixSwitchRow(
                 title = "列表显示缩略图",
-                checked = state.prefs.showThumbnails,
+                checked = prefs.showThumbnails,
                 onCheckedChange = { checked ->
                     store.updatePrefs { it.copy(showThumbnails = checked) }
                 },
@@ -72,7 +79,7 @@ fun ReadingSettingsScreen(
             MiuixSwitchRow(
                 title = "音量键上下切换",
                 subtitle = "阅读时按音量上键切换上一篇，音量下键切换下一篇",
-                checked = state.prefs.volumeKeySwitch,
+                checked = prefs.volumeKeySwitch,
                 onCheckedChange = { checked ->
                     store.updatePrefs { it.copy(volumeKeySwitch = checked) }
                 },

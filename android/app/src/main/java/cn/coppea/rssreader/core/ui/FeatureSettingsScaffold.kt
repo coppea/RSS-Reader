@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
+import cn.coppea.rssreader.core.theme.softTint
 
 /**
  * 设置体系的统一骨架：B5 起顶栏与滚动容器都换 miuix（[MiuixScrollScaffold]），
@@ -29,7 +30,7 @@ fun FeatureSettingsScaffold(
         modifier = modifier,
         navigationIcon = navigationIcon,
         actions = actions,
-        contentSpacing = 18.dp,
+        contentSpacing = 12.dp,
         largeTitle = largeTitle,
         content = content,
     )
@@ -50,8 +51,13 @@ fun SettingsErrorRow(
             title = if (onRetry != null) "$title，$retryLabel" else title,
             subtitle = message,
             leading = {
-                MiuixListIconTile(containerColor = tileColor, size = 30.dp) {
-                    AppIcon(iconName, size = 14.dp)
+                MiuixListIconTile(
+                    containerColor = softTint(tileColor),
+                    contentColor = tileColor,
+                    size = 32.dp,
+                    cornerRadius = 9.dp,
+                ) {
+                    AppIcon(iconName, size = 16.dp, tint = tileColor)
                 }
             },
             chevron = onRetry != null,
