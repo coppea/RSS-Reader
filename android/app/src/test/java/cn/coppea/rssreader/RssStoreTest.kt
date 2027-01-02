@@ -512,4 +512,21 @@ class RssStoreTest {
         assertEquals(20, reloaded.state.value.prefs.articleFontSizeSp)
         assertEquals(1.95f, reloaded.state.value.prefs.articleLineHeight, 0.001f)
     }
+
+    @Test
+    fun setArticleNavIdsStoresTitlesAndClearConfigResetsThem() {
+        store.setArticleNavIds(
+            ids = listOf(10L, 20L),
+            titles = mapOf(10L to "上一篇标题", 20L to "下一篇标题"),
+        )
+        assertEquals(listOf(10L, 20L), store.state.value.articleNavIds)
+        assertEquals(
+            mapOf(10L to "上一篇标题", 20L to "下一篇标题"),
+            store.state.value.articleNavTitles,
+        )
+
+        store.clearConfig()
+        assertTrue(store.state.value.articleNavIds.isEmpty())
+        assertTrue(store.state.value.articleNavTitles.isEmpty())
+    }
 }

@@ -337,10 +337,11 @@ fun TimelineScreen(
                         expandedCollapsedIds = expandedCollapsedIds + entry.id
                     },
                     onOpenEntry = { entry ->
-                        val navIds = slice.entries
-                            .filter { it.ruleState != "hidden" }
-                            .map { it.id }
-                        store.setArticleNavIds(navIds)
+                        val navEntries = slice.entries.filter { it.ruleState != "hidden" }
+                        store.setArticleNavIds(
+                            ids = navEntries.map { it.id },
+                            titles = navEntries.associate { it.id to it.title },
+                        )
                         onOpenArticle(entry.id)
                     },
                     onLabelClick = { lbl ->

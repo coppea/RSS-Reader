@@ -1,11 +1,15 @@
 package cn.coppea.rssreader
 
+import cn.coppea.rssreader.feature.rss.ArticleAdjacentItem
+import cn.coppea.rssreader.feature.rss.ArticleAdjacentNav
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
 import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.RuleHitDto
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,9 +42,12 @@ class ArticleApplyTest {
     fun buildShellDocumentSupportsPrewarmAndPoolReset() {
         val shell = ArticleHtmlBuilder.buildShellDocument(isDark = false)
         assertTrue(shell.contains("<html lang=\"zh-CN\" data-render-key=\"shell\">"))
+        assertTrue(shell.contains("data-has-url=\"0\""))
         assertTrue(shell.contains("id=\"ai-summary-inline\""))
         assertTrue(shell.contains("id=\"content\""))
+        assertTrue(shell.contains("id=\"article-nav\""))
         assertTrue(shell.contains("window.__applyArticle = function"))
+        assertTrue(shell.contains("window.__applyAdjacentNav = function"))
         assertTrue(shell.contains("window.__resetArticle = function"))
         assertFalse(shell.contains("pull-refresh-top"))
         assertFalse(shell.contains("pull-open-footer"))
@@ -59,18 +66,21 @@ class ArticleApplyTest {
         )
         assertTrue(html.contains("<base id=\"article-base\" href=\"https://article.example.com/post/1\" />"))
         assertTrue(html.contains("<html lang=\"zh-CN\" data-render-key=\"feed:12:123:456\">"))
+        assertTrue(html.contains("data-has-url=\"1\""))
+        assertTrue(html.contains("id=\"article-nav\""))
         assertTrue(html.contains("window.__applyArticle = function"))
     }
 
     @Test
     fun buildDocumentOmitsBaseAndRenderKeyWhenAbsent() {
         val html = ArticleHtmlBuilder.buildDocument(
-            entry = sampleEntry(),
+            entry = sampleEntry().copy(url = "   "),
             bodyHtml = "<p>Body</p>",
             serverBase = "https://rss.example.com",
             isDark = true,
         )
         assertFalse(html.contains("id=\"article-base\""))
+        assertTrue(html.contains("data-has-url=\"0\""))
         assertEquals("<html lang=\"zh-CN\">", html.substringAfter("<!doctype html>\n").substringBefore("\n"))
     }
 
@@ -86,6 +96,7 @@ class ArticleApplyTest {
         assertTrue(js.startsWith("window.__applyArticle && window.__applyArticle("))
         val payload = parsePayload(js)
         assertEquals("https://article.example.com/post/1", payload["baseUrl"]!!.jsonPrimitive.content)
+        assertTrue(payload["hasUrl"]!!.jsonPrimitive.boolean)
         assertTrue(payload["titleHtml"]!!.jsonPrimitive.content.contains("&lt;script&gt;"))
         assertTrue(payload["metaHtml"]!!.jsonPrimitive.content.contains("Test &lt;Feed&gt; &amp; &quot;Co&quot;"))
         assertTrue(payload["metaHtml"]!!.jsonPrimitive.content.contains("class=\"meta-feed\""))
@@ -109,8 +120,48 @@ class ArticleApplyTest {
             showExtractWarn = false,
         )
         val payload = parsePayload(js)
+        assertFalse(payload["hasUrl"]!!.jsonPrimitive.boolean)
         assertEquals("", payload["ruleHitHtml"]!!.jsonPrimitive.content)
         assertEquals("", payload["warnHtml"]!!.jsonPrimitive.content)
         assertTrue(payload["bodyHtml"]!!.jsonPrimitive.content.contains("class=\"empty-hint\""))
+    }
+
+    @Test
+    fun buildAdjacentNavUpdateJsCoversAllCombinationsAndEscapesTitles() {
+        fun parseNav(js: String) = json.parseToJsonElement(
+            js.removePrefix("window.__applyAdjacentNav && window.__applyAdjacentNav(")
+                .removeSuffix(");"),
+        ).jsonObject
+
+        val both = parseNav(
+            ArticleHtmlBuilder.buildAdjacentNavUpdateJs(
+                ArticleAdjacentNav(
+                    prev = ArticleAdjacentItem(id = 1L, title = "上一篇 <\"测试\">\n换行"),
+                    next = ArticleAdjacentItem(id = 2L, title = "   "),
+                ),
+            ),
+        )
+        assertEquals("上一篇 <\"测试\">\n换行", both["prev"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+        assertEquals("无标题", both["next"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+
+        val prevOnly = parseNav(
+            ArticleHtmlBuilder.buildAdjacentNavUpdateJs(
+                ArticleAdjacentNav(prev = ArticleAdjacentItem(id = 3L, title = "仅上一篇")),
+            ),
+        )
+        assertEquals("仅上一篇", prevOnly["prev"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, prevOnly["next"])
+
+        val nextOnly = parseNav(
+            ArticleHtmlBuilder.buildAdjacentNavUpdateJs(
+                ArticleAdjacentNav(next = ArticleAdjacentItem(id = 4L, title = "仅下一篇")),
+            ),
+        )
+        assertEquals(JsonNull, nextOnly["prev"])
+        assertEquals("仅下一篇", nextOnly["next"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+
+        val empty = parseNav(ArticleHtmlBuilder.buildAdjacentNavUpdateJs(ArticleAdjacentNav()))
+        assertEquals(JsonNull, empty["prev"])
+        assertEquals(JsonNull, empty["next"])
     }
 }

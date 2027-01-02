@@ -3,6 +3,16 @@ package cn.coppea.rssreader.feature.rss
 import java.io.File
 import kotlin.math.roundToInt
 
+data class ArticleAdjacentItem(
+    val id: Long,
+    val title: String,
+)
+
+data class ArticleAdjacentNav(
+    val prev: ArticleAdjacentItem? = null,
+    val next: ArticleAdjacentItem? = null,
+)
+
 /**
  * Builds self-contained HTML for the article WebView matching the app's miuix / HyperOS
  * dark/light theme and connecting images, videos, bilingual translation, inline AI summary,
@@ -70,16 +80,8 @@ object ArticleHtmlBuilder {
         return (effectiveBarDp + 14f).roundToInt().coerceAtLeast(88)
     }
 
-    fun resolveBottomInsetDp(
-        navBarBottomDp: Float,
-        measuredBottomBarDp: Float,
-        hasBottomBar: Boolean,
-    ): Int = if (hasBottomBar) {
-        val effectiveBarDp = maxOf(measuredBottomBarDp, navBarBottomDp.coerceAtLeast(0f) + 64f)
-        (effectiveBarDp + 24f).roundToInt().coerceAtLeast(96)
-    } else {
+    fun resolveBottomInsetDp(navBarBottomDp: Float): Int =
         (navBarBottomDp.coerceAtLeast(0f) + 40f).roundToInt().coerceAtLeast(48)
-    }
 
     fun jsonString(raw: String): String = buildString(raw.length + 2) {
         append('"')
@@ -171,7 +173,7 @@ object ArticleHtmlBuilder {
         fontSizeSp: Int = ReaderPrefs.DEFAULT_ARTICLE_FONT_SIZE_SP,
         lineHeight: Float = ReaderPrefs.DEFAULT_ARTICLE_LINE_HEIGHT,
         topInsetDp: Int = 104,
-        bottomInsetDp: Int = 96,
+        bottomInsetDp: Int = 48,
     ): String {
         val rootVars = buildRootVars(isDark, fontSizeSp, lineHeight, topInsetDp, bottomInsetDp)
         return """<!doctype html>
@@ -183,12 +185,13 @@ object ArticleHtmlBuilder {
 $rootVars
 ${staticCss()}</style>
 </head>
-<body data-tr-mode="original">
+<body data-tr-mode="original" data-has-url="0">
 <div class="article-meta"></div>
 <h1 class="article-title" id="article-title"></h1>
 <div class="article-title-tr" id="title-tr"></div>
 <section class="ai-summary-inline" id="ai-summary-inline" aria-label="AI 摘要"></section>
 <article class="article-body" id="content"></article>
+<nav class="article-nav" id="article-nav" aria-label="相邻文章"></nav>
 <script>
 ${staticJs()}</script>
 </body>
@@ -204,7 +207,7 @@ ${staticJs()}</script>
         fontSizeSp: Int = ReaderPrefs.DEFAULT_ARTICLE_FONT_SIZE_SP,
         lineHeight: Float = ReaderPrefs.DEFAULT_ARTICLE_LINE_HEIGHT,
         topInsetDp: Int = 104,
-        bottomInsetDp: Int = 96,
+        bottomInsetDp: Int = 48,
         baseUrl: String = "",
         renderKey: String = "",
     ): String {
@@ -214,6 +217,7 @@ ${staticJs()}</script>
         val ruleHitHtml = buildRuleHitHtml(entry)
         val extractWarnHtml = buildExtractWarnHtml(entry, showExtractWarn)
         val bodyInner = buildBodyHtml(bodyHtml, serverBase)
+        val hasUrlAttr = if (entry.url.isNotBlank()) "1" else "0"
         val baseTag = if (baseUrl.isNotBlank()) {
             "<base id=\"article-base\" href=\"${escapeHtml(baseUrl.trim())}\" />\n"
         } else {
@@ -234,7 +238,7 @@ $baseTag<style>
 $rootVars
 ${staticCss()}</style>
 </head>
-<body data-tr-mode="original">
+<body data-tr-mode="original" data-has-url="$hasUrlAttr">
 <div class="article-meta">$metaHtml</div>
 <h1 class="article-title" id="article-title">$safeTitle</h1>
 <div class="article-title-tr" id="title-tr"></div>
@@ -242,6 +246,7 @@ $ruleHitHtml
 $extractWarnHtml
 <section class="ai-summary-inline" id="ai-summary-inline" aria-label="AI 摘要"></section>
 <article class="article-body" id="content">$bodyInner</article>
+<nav class="article-nav" id="article-nav" aria-label="相邻文章"></nav>
 <script>
 ${staticJs()}</script>
 </body>
@@ -262,6 +267,7 @@ ${staticJs()}</script>
         val payload = buildString {
             append('{')
             append("\"baseUrl\":").append(jsonString(baseUrl.trim()))
+            append(",\"hasUrl\":").append(if (entry.url.isNotBlank()) "true" else "false")
             append(",\"titleHtml\":").append(jsonString(buildTitleHtml(entry)))
             append(",\"metaHtml\":").append(jsonString(buildMetaHtml(entry)))
             append(",\"ruleHitHtml\":").append(jsonString(buildRuleHitHtml(entry)))
@@ -270,6 +276,17 @@ ${staticJs()}</script>
             append('}')
         }
         return "window.__applyArticle && window.__applyArticle($payload);"
+    }
+
+    /** 组装文末「上一篇 / 下一篇」内联卡片的 JS；只传递标题文本，跳转方向交由原生按 ID 执行。 */
+    fun buildAdjacentNavUpdateJs(nav: ArticleAdjacentNav): String {
+        fun encodeItem(item: ArticleAdjacentItem?): String {
+            if (item == null) return "null"
+            val safeTitle = item.title.trim().ifBlank { "无标题" }
+            return "{\"title\":${jsonString(safeTitle)}}"
+        }
+        val payload = "{\"prev\":${encodeItem(nav.prev)},\"next\":${encodeItem(nav.next)}}"
+        return "window.__applyAdjacentNav && window.__applyAdjacentNav($payload);"
     }
 
     fun buildStyleUpdateJs(

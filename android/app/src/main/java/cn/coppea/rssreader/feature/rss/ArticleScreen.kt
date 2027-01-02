@@ -91,12 +91,24 @@ private data class ArticleScreenSlice(
     val cachedDetail: EntryDetailDto? = null,
     val summaryFallback: EntrySummaryDto? = null,
     val feed: FeedDto? = null,
-    val prevId: Long? = null,
-    val nextId: Long? = null,
+    val adjacentNav: ArticleAdjacentNav = ArticleAdjacentNav(),
     val serverBase: String = "",
     val fontSizeSp: Int = ReaderPrefs.DEFAULT_ARTICLE_FONT_SIZE_SP,
     val lineHeight: Float = ReaderPrefs.DEFAULT_ARTICLE_LINE_HEIGHT,
-)
+) {
+    val prevId: Long? get() = adjacentNav.prev?.id
+    val nextId: Long? get() = adjacentNav.next?.id
+}
+
+private fun resolveNavTitle(st: RssUiState, id: Long): String {
+    val fromCache = st.entryCache[id]?.title?.trim().orEmpty()
+    if (fromCache.isNotEmpty()) return fromCache
+    val fromNavMap = st.articleNavTitles[id]?.trim().orEmpty()
+    if (fromNavMap.isNotEmpty()) return fromNavMap
+    val fromEntries = st.entries.firstOrNull { it.id == id }?.title?.trim().orEmpty()
+    if (fromEntries.isNotEmpty()) return fromEntries
+    return "无标题"
+}
 
 private fun buildArticleScreenSlice(st: RssUiState, activeEntryId: Long): ArticleScreenSlice {
     val cached = st.entryCache[activeEntryId]
@@ -105,12 +117,23 @@ private fun buildArticleScreenSlice(st: RssUiState, activeEntryId: Long): Articl
     val feed = feedId?.let { id -> st.feeds.firstOrNull { it.id == id } }
     val navIds = st.articleNavIds.ifEmpty { st.navigableIds }
     val idx = navIds.indexOf(activeEntryId)
+    val prevItem = if (idx > 0) {
+        val id = navIds[idx - 1]
+        ArticleAdjacentItem(id = id, title = resolveNavTitle(st, id))
+    } else {
+        null
+    }
+    val nextItem = if (idx >= 0 && idx < navIds.lastIndex) {
+        val id = navIds[idx + 1]
+        ArticleAdjacentItem(id = id, title = resolveNavTitle(st, id))
+    } else {
+        null
+    }
     return ArticleScreenSlice(
         cachedDetail = cached,
         summaryFallback = summary,
         feed = feed,
-        prevId = if (idx > 0) navIds[idx - 1] else null,
-        nextId = if (idx >= 0 && idx < navIds.lastIndex) navIds[idx + 1] else null,
+        adjacentNav = ArticleAdjacentNav(prev = prevItem, next = nextItem),
         serverBase = st.config.normalizedBase,
         fontSizeSp = st.prefs.articleFontSizeSp,
         lineHeight = st.prefs.articleLineHeight,
@@ -162,7 +185,6 @@ fun ArticleScreen(
     var hideChrome by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
     var showTopBarTitle by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
     var readProgress by remember(activeEntryId, sourceMode) { mutableFloatStateOf(0f) }
-    var atBottom by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
     val scrollAccumulator = remember(activeEntryId, sourceMode) { ScrollAccumulator() }
     var lastLoadedKey by remember { mutableStateOf("") }
 
@@ -380,6 +402,15 @@ fun ArticleScreen(
         }
     }
 
+    val openCurrentOriginal: () -> Unit = {
+        val url = detail?.url.orEmpty()
+        if (url.isNotBlank()) {
+            openExternal(url)
+        } else {
+            toast.show("该文章缺少原文链接")
+        }
+    }
+
     val shareArticle: () -> Unit = {
         val d = detail
         val url = d?.url.orEmpty()
@@ -446,7 +477,6 @@ fun ArticleScreen(
         showTopBarTitle = false
         readProgress = 0f
         scrollAccumulator.dyDp = 0f
-        atBottom = false
         activeEntryId = target
     }
 
@@ -535,16 +565,12 @@ fun ArticleScreen(
     val statusBarTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp().value }
     val navBarBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp().value }
     var measuredTopBarDp by remember { mutableFloatStateOf(0f) }
-    var measuredBottomBarDp by remember { mutableFloatStateOf(0f) }
-    val hasAdjacent = slice.prevId != null || slice.nextId != null
     val topContentInsetDp = ArticleHtmlBuilder.resolveTopInsetDp(
         statusBarTopDp = statusBarTopDp,
         measuredTopBarDp = measuredTopBarDp,
     )
     val bottomContentInsetDp = ArticleHtmlBuilder.resolveBottomInsetDp(
         navBarBottomDp = navBarBottomDp,
-        measuredBottomBarDp = measuredBottomBarDp,
-        hasBottomBar = hasAdjacent,
     )
 
     val styleUpdateJs = remember(isDark, slice.fontSizeSp, slice.lineHeight, topContentInsetDp, bottomContentInsetDp) {
@@ -560,8 +586,19 @@ fun ArticleScreen(
 
     // Latest callbacks stored for stable bridge/delegate forwarding
     val latestOpenExternal by rememberUpdatedState(openExternal)
+    val latestOpenOriginal by rememberUpdatedState(openCurrentOriginal)
     val latestOpenFeed by rememberUpdatedState(openCurrentFeed)
     val latestRetryExtract by rememberUpdatedState(triggerRetryExtract)
+    val latestNavigateAdjacent by rememberUpdatedState<(String) -> Unit> { direction ->
+        val target = when (direction) {
+            "prev" -> slice.prevId
+            "next" -> slice.nextId
+            else -> null
+        }
+        if (target != null) {
+            switchToArticle(target)
+        }
+    }
     val latestOnImageClick by rememberUpdatedState<(String, Int) -> Unit> { urlsJson, idx ->
         val list = runCatching {
             jsonCodec.decodeFromString<List<String>>(urlsJson)
@@ -575,7 +612,6 @@ fun ArticleScreen(
     val latestOnScroll by rememberUpdatedState<(Float, Boolean) -> Unit> { progress, bottom ->
         if (!loadingEntry && !extracting) {
             readProgress = progress
-            atBottom = bottom
             if (bottom) hideChrome = false
         }
     }
@@ -672,6 +708,17 @@ fun ArticleScreen(
         }
     }
 
+    // Build and push adjacent navigation card JS
+    val navUpdateJs = remember(slice.adjacentNav) {
+        ArticleHtmlBuilder.buildAdjacentNavUpdateJs(slice.adjacentNav)
+    }
+    val latestNavJs by rememberUpdatedState(navUpdateJs)
+    LaunchedEffect(shellReady, navUpdateJs) {
+        if (shellReady) {
+            webView.evaluateJavascript(navUpdateJs, null)
+        }
+    }
+
     // Wire pooled WebView callbacks & release back to pool on exit
     DisposableEffect(pooled) {
         shellReady = pooled.shellReady
@@ -706,6 +753,14 @@ fun ArticleScreen(
 
             override fun onFeedClick() {
                 latestOpenFeed()
+            }
+
+            override fun onTitleClick() {
+                latestOpenOriginal()
+            }
+
+            override fun onNavigateAdjacent(direction: String) {
+                latestNavigateAdjacent(direction)
             }
         }
         pooled.clientProxy.delegate = object : ArticleWebClientDelegate {
@@ -793,7 +848,6 @@ fun ArticleScreen(
         showTopBarTitle = false
         readProgress = 0f
         scrollAccumulator.dyDp = 0f
-        atBottom = false
 
         val showExtractWarn = sourceMode == "feed" &&
             d.extractionStatus == "failed" &&
@@ -811,6 +865,7 @@ fun ArticleScreen(
         webView.clearMatches()
         webView.evaluateJavascript(applyJs, null)
         webView.evaluateJavascript(latestStyleJs, null)
+        webView.evaluateJavascript(latestNavJs, null)
         if (latestBuiltSummaryJs.isNotEmpty()) {
             webView.evaluateJavascript(latestBuiltSummaryJs, null)
         }
@@ -974,14 +1029,7 @@ fun ArticleScreen(
                                 .onFailure { toast.show("操作失败", subtitle = it.message) }
                         }
                     },
-                    onOpenOriginal = {
-                        val url = detail?.url.orEmpty()
-                        if (url.isNotBlank()) {
-                            openExternal(url)
-                        } else {
-                            toast.show("该文章缺少原文链接")
-                        }
-                    },
+                    onOpenOriginal = openCurrentOriginal,
                     onOpenTranslate = { translateSheet.show() },
                     onOpenAppearance = { appearanceSheet.show() },
                     onOpenFind = {
@@ -1031,26 +1079,6 @@ fun ArticleScreen(
                     onClose = {
                         findBarOpen = false
                         findQuery = ""
-                    },
-                )
-            }
-
-            // Clean miuix bottom bar with [上一篇] [下一篇]
-            AnimatedVisibility(
-                visible = !hideChrome && !findBarOpen && hasAdjacent && detail != null && !loadingEntry && !extracting,
-                enter = slideInVertically(animationSpec = tween(160)) { it } + fadeIn(animationSpec = tween(140)),
-                exit = slideOutVertically(animationSpec = tween(160)) { it } + fadeOut(animationSpec = tween(140)),
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                ArticleBottomBar(
-                    hasPrev = slice.prevId != null,
-                    hasNext = slice.nextId != null,
-                    onPrev = { slice.prevId?.let(switchToArticle) },
-                    onNext = { slice.nextId?.let(switchToArticle) },
-                    modifier = Modifier.onSizeChanged { size ->
-                        if (size.height > 0) {
-                            measuredBottomBarDp = with(density) { size.height.toDp().value }
-                        }
                     },
                 )
             }

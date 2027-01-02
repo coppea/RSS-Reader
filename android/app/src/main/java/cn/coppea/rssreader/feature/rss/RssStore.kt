@@ -95,6 +95,7 @@ data class RssUiState(
     val settingsSummaryError: String? = null,
     val entryCache: Map<Long, EntryDetailDto> = emptyMap(),
     val articleNavIds: List<Long> = emptyList(),
+    val articleNavTitles: Map<Long, String> = emptyMap(),
     val entryStateOverrides: Map<Long, Pair<Boolean, Boolean>> = emptyMap(),
     val retentionSummary: RetentionStatusDto? = null,
     val aiSettingsSummary: AiSettingsPublicDto? = null,
@@ -337,6 +338,7 @@ class RssStore(
                 selectedLabel = null,
                 entryCache = emptyMap(),
                 articleNavIds = emptyList(),
+                articleNavTitles = emptyMap(),
                 entryStateOverrides = emptyMap(),
                 retentionSummary = null,
                 aiSettingsSummary = null,
@@ -351,8 +353,8 @@ class RssStore(
         }
     }
 
-    fun setArticleNavIds(ids: List<Long>) {
-        _state.update { it.copy(articleNavIds = ids) }
+    fun setArticleNavIds(ids: List<Long>, titles: Map<Long, String> = emptyMap()) {
+        _state.update { it.copy(articleNavIds = ids, articleNavTitles = titles) }
     }
 
     fun updatePrefs(transform: (ReaderPrefs) -> ReaderPrefs) {

@@ -375,10 +375,11 @@ fun ScopedTimelineScreen(
                         expandedCollapsedIds = expandedCollapsedIds + entry.id
                     },
                     onOpenEntry = { entry ->
-                        val navIds = displayedEntries
-                            .filter { it.ruleState != "hidden" }
-                            .map { it.id }
-                        store.setArticleNavIds(navIds)
+                        val navEntries = displayedEntries.filter { it.ruleState != "hidden" }
+                        store.setArticleNavIds(
+                            ids = navEntries.map { it.id },
+                            titles = navEntries.associate { it.id to it.title },
+                        )
                         onOpenArticle(entry.id)
                     },
                     onLabelClick = { lbl ->

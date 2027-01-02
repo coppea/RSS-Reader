@@ -25,6 +25,8 @@ interface ArticleBridgeListener {
     fun onSummaryAction(action: String)
     fun onTapBody()
     fun onFeedClick()
+    fun onTitleClick()
+    fun onNavigateAdjacent(direction: String)
 }
 
 interface ArticleWebClientDelegate {
@@ -79,6 +81,16 @@ internal class ArticleBridgeProxy {
     @JavascriptInterface
     fun onFeedClick() {
         mainHandler.post { listener?.onFeedClick() }
+    }
+
+    @JavascriptInterface
+    fun onTitleClick() {
+        mainHandler.post { listener?.onTitleClick() }
+    }
+
+    @JavascriptInterface
+    fun onNavigateAdjacent(direction: String) {
+        mainHandler.post { listener?.onNavigateAdjacent(direction) }
     }
 }
 
