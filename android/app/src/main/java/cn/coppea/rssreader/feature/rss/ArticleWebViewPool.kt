@@ -352,6 +352,10 @@ class ArticleWebViewPool(
         webView.apply {
             setBackgroundColor(if (isDark) AndroidColor.BLACK else AndroidColor.WHITE)
             overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = true
+            isHorizontalScrollBarEnabled = false
+            scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+            isScrollbarFadingEnabled = true
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false

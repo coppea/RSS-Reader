@@ -1,5 +1,7 @@
 package cn.coppea.rssreader.feature.rss
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -11,11 +13,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -32,7 +37,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -62,11 +70,77 @@ import cn.coppea.rssreader.core.ui.appRoundedShape
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+internal data class ScrollbarItemSpan(
+    val index: Int,
+    val offset: Int,
+    val size: Int,
+)
+
+internal data class ScrollbarThumbGeometry(
+    val thumbFraction: Float,
+    val offsetFraction: Float,
+)
+
+internal fun computeLazyListScrollbarGeometry(
+    totalItemsCount: Int,
+    visibleItems: List<ScrollbarItemSpan>,
+    viewportStartOffset: Int,
+    viewportEndOffset: Int,
+    beforeContentPadding: Int,
+    afterContentPadding: Int,
+    canScrollForward: Boolean,
+    canScrollBackward: Boolean,
+    minThumbFraction: Float = 0.06f,
+): ScrollbarThumbGeometry? {
+    if ((!canScrollForward && !canScrollBackward) || totalItemsCount <= 0 || visibleItems.isEmpty()) {
+        return null
+    }
+    val viewportHeight = (viewportEndOffset - viewportStartOffset).coerceAtLeast(1)
+    val first = visibleItems.first()
+    val last = visibleItems.last()
+    if (first.index == 0 && last.index == totalItemsCount - 1) {
+        val contentTop = first.offset - beforeContentPadding
+        val contentBottom = last.offset + last.size + afterContentPadding
+        val totalContentPx = (contentBottom - contentTop).coerceAtLeast(viewportHeight)
+        val maxScrollPx = totalContentPx - viewportHeight
+        if (maxScrollPx <= 0) return null
+        val thumbFraction = (viewportHeight.toFloat() / totalContentPx.toFloat()).coerceIn(minThumbFraction, 1f)
+        val scrolledPx = (viewportStartOffset - contentTop).coerceIn(0, maxScrollPx)
+        val offsetFraction = when {
+            !canScrollBackward -> 0f
+            !canScrollForward -> 1f
+            else -> scrolledPx.toFloat() / maxScrollPx.toFloat()
+        }
+        return ScrollbarThumbGeometry(thumbFraction = thumbFraction, offsetFraction = offsetFraction)
+    }
+
+    var visibleItemsSpan = 0f
+    for (item in visibleItems) {
+        if (item.size > 0) {
+            val visStart = maxOf(item.offset, viewportStartOffset)
+            val visEnd = minOf(item.offset + item.size, viewportEndOffset)
+            visibleItemsSpan += (visEnd - visStart).coerceAtLeast(0).toFloat() / item.size.toFloat()
+        }
+    }
+    val safeVisibleSpan = visibleItemsSpan.coerceIn(0.01f, totalItemsCount.toFloat())
+    val thumbFraction = (safeVisibleSpan / totalItemsCount.toFloat()).coerceIn(minThumbFraction, 1f)
+    val firstHiddenTop = (viewportStartOffset - first.offset).coerceAtLeast(0).toFloat() / first.size.coerceAtLeast(1).toFloat()
+    val firstFractionalIndex = (first.index.toFloat() + firstHiddenTop).coerceIn(0f, totalItemsCount.toFloat())
+    val maxScrollIndex = (totalItemsCount.toFloat() - safeVisibleSpan).coerceAtLeast(0.001f)
+    val offsetFraction = when {
+        !canScrollBackward -> 0f
+        !canScrollForward -> 1f
+        else -> (firstFractionalIndex / maxScrollIndex).coerceIn(0f, 1f)
+    }
+    return ScrollbarThumbGeometry(thumbFraction = thumbFraction, offsetFraction = offsetFraction)
+}
 
 /**
  * Pure Compose native article reader for standard text + image RSS entries.
@@ -97,7 +171,7 @@ internal fun ArticleNativeReader(
     summaryMarkdown: String,
     findMatches: List<NativeFindMatch>,
     activeFindOrdinal: Int,
-    onScrollProgress: (progress: Float, atBottom: Boolean) -> Unit,
+    onAtBottomChange: (Boolean) -> Unit,
     onScrollDelta: (dyDp: Float, showTitle: Boolean, nearTop: Boolean) -> Unit,
     onTapBody: () -> Unit,
     onFeedClick: () -> Unit,
@@ -145,31 +219,41 @@ internal fun ArticleNativeReader(
         listState.animateScrollToItem(targetBlock + 1)
     }
 
-    // Track scroll progress & atBottom
+    // Track atBottom & header chrome thresholds
     LaunchedEffect(listState, doc.blocks.size) {
         snapshotFlow {
-            val info = listState.layoutInfo
-            val total = info.totalItemsCount.coerceAtLeast(1)
             val firstIdx = listState.firstVisibleItemIndex
-            val lastVisible = info.visibleItemsInfo.lastOrNull()
             val canScroll = listState.canScrollForward || listState.canScrollBackward
             val atBottom = !canScroll || !listState.canScrollForward
-            val progress = if (!canScroll) {
-                1f
-            } else {
-                val endIdx = lastVisible?.index ?: firstIdx
-                ((endIdx + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f)
-            }
             val showTitle = firstIdx > 0 || listState.firstVisibleItemScrollOffset > with(density) { 72.dp.roundToPx() }
             val nearTop = firstIdx == 0 && listState.firstVisibleItemScrollOffset < with(density) { 28.dp.roundToPx() }
-            Triple(progress, atBottom, showTitle to nearTop)
+            Triple(atBottom, showTitle, nearTop)
         }
             .distinctUntilChanged()
-            .collect { (progress, atBottom, headerState) ->
-                onScrollProgress(progress, atBottom)
-                onScrollDelta(0f, headerState.first, headerState.second)
+            .collect { (atBottom, showTitle, nearTop) ->
+                onAtBottomChange(atBottom)
+                onScrollDelta(0f, showTitle, nearTop)
             }
     }
+
+    var scrollbarVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            scrollbarVisible = true
+        } else if (scrollbarVisible) {
+            delay(900L)
+            scrollbarVisible = false
+        }
+    }
+    val scrollbarAlpha by animateFloatAsState(
+        targetValue = if (scrollbarVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = if (scrollbarVisible) 120 else 320),
+        label = "nativeReaderScrollbarAlpha",
+    )
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val thumbColor = cs.onSurface
+    val thumbBaseAlpha = if (isDark) 0.34f else 0.24f
 
     val nestedScroll = remember(density, listState) {
         object : NestedScrollConnection {
@@ -205,7 +289,40 @@ internal fun ArticleNativeReader(
                 bottom = bottomInsetDp.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawContent()
+                    if (scrollbarAlpha <= 0.005f) return@drawWithContent
+                    val info = listState.layoutInfo
+                    val geometry = computeLazyListScrollbarGeometry(
+                        totalItemsCount = info.totalItemsCount,
+                        visibleItems = info.visibleItemsInfo.map {
+                            ScrollbarItemSpan(index = it.index, offset = it.offset, size = it.size)
+                        },
+                        viewportStartOffset = info.viewportStartOffset,
+                        viewportEndOffset = info.viewportEndOffset,
+                        beforeContentPadding = info.beforeContentPadding,
+                        afterContentPadding = info.afterContentPadding,
+                        canScrollForward = listState.canScrollForward,
+                        canScrollBackward = listState.canScrollBackward,
+                    ) ?: return@drawWithContent
+                    val trackTop = statusBarTopPx + 8.dp.toPx()
+                    val trackBottom = size.height - navBarBottomPx - 8.dp.toPx()
+                    val trackHeight = (trackBottom - trackTop).coerceAtLeast(0f)
+                    if (trackHeight <= 0f) return@drawWithContent
+                    val thumbWidth = 3.dp.toPx()
+                    val endMargin = 3.dp.toPx()
+                    val minThumbHeight = 36.dp.toPx().coerceAtMost(trackHeight)
+                    val thumbHeight = (trackHeight * geometry.thumbFraction).coerceIn(minThumbHeight, trackHeight)
+                    val thumbTop = trackTop + (trackHeight - thumbHeight) * geometry.offsetFraction
+                    drawRoundRect(
+                        color = thumbColor.copy(alpha = thumbBaseAlpha * scrollbarAlpha),
+                        topLeft = Offset(size.width - endMargin - thumbWidth, thumbTop),
+                        size = Size(thumbWidth, thumbHeight),
+                        cornerRadius = CornerRadius(thumbWidth / 2f, thumbWidth / 2f),
+                    )
+                },
         ) {
             // Header: Meta, Title, Rule Hits, Extract Warn, AI Summary
             item(key = "native-header", contentType = "header") {

@@ -185,7 +185,6 @@ fun ArticleScreen(
     val sourceMode = resolveArticleBodySource(detail)
     var hideChrome by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
     var showTopBarTitle by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
-    var readProgress by remember(activeEntryId, sourceMode) { mutableFloatStateOf(0f) }
     val scrollAccumulator = remember(activeEntryId, sourceMode) { ScrollAccumulator() }
 
     // Hybrid engine: parse simple text+image posts for <16ms native Compose rendering;
@@ -573,7 +572,6 @@ fun ArticleScreen(
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         hideChrome = false
         showTopBarTitle = false
-        readProgress = 0f
         scrollAccumulator.dyDp = 0f
         val nextCached = store.state.value.entryCache[target]
         val nextIsNative = nextCached != null && ArticleNativeParser.canRenderNatively(resolveArticleBody(nextCached))
@@ -752,10 +750,9 @@ fun ArticleScreen(
             lightboxState.open(LIGHTBOX_KEY)
         }
     }
-    val latestOnScroll by rememberUpdatedState<(Float, Boolean) -> Unit> { progress, bottom ->
-        if (!loadingEntry && !extracting) {
-            readProgress = progress
-            if (bottom) hideChrome = false
+    val latestOnScroll by rememberUpdatedState<(Boolean) -> Unit> { bottom ->
+        if (!loadingEntry && !extracting && bottom) {
+            hideChrome = false
         }
     }
     val latestOnNativeScroll by rememberUpdatedState<(Int, Int) -> Unit> { scrollY, oldScrollY ->
@@ -905,7 +902,7 @@ fun ArticleScreen(
             }
 
             override fun onScroll(progress: Float, atBottom: Boolean) {
-                latestOnScroll(progress, atBottom)
+                latestOnScroll(atBottom)
             }
 
             override fun onBlocksReady(blocksJson: String) {
@@ -1071,7 +1068,6 @@ fun ArticleScreen(
         lastLoadedKey = renderKey
         hideChrome = false
         showTopBarTitle = false
-        readProgress = 0f
         scrollAccumulator.dyDp = 0f
 
         val showExtractWarn = sourceMode == "feed" &&
@@ -1179,7 +1175,7 @@ fun ArticleScreen(
                     summaryMarkdown = displaySummaryText,
                     findMatches = nativeFindMatches,
                     activeFindOrdinal = findActiveOrdinal,
-                    onScrollProgress = { progress, bottom -> latestOnScroll(progress, bottom) },
+                    onAtBottomChange = { bottom -> latestOnScroll(bottom) },
                     onScrollDelta = { dyDp, showTitle, nearTop ->
                         if (!loadingEntry && !extracting) {
                             if (showTitle != showTopBarTitle) showTopBarTitle = showTitle
@@ -1314,7 +1310,7 @@ fun ArticleScreen(
                 )
             }
 
-            // Minimal auto-hiding miuix SmallTopAppBar + 2dp reading progress bar
+            // Minimal auto-hiding miuix SmallTopAppBar
             AnimatedVisibility(
                 visible = !hideChrome && !findBarOpen,
                 enter = slideInVertically(animationSpec = tween(160)) { -it } + fadeIn(animationSpec = tween(140)),
@@ -1324,7 +1320,6 @@ fun ArticleScreen(
                 ArticleTopBar(
                     title = feedName,
                     showTitle = showTopBarTitle,
-                    progress = readProgress,
                     isStarred = isStarred,
                     isRead = isRead,
                     hasUrl = hasUrl,

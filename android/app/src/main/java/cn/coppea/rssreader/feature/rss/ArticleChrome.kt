@@ -1,19 +1,15 @@
 package cn.coppea.rssreader.feature.rss
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,7 +33,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun ArticleTopBar(
     title: String,
     showTitle: Boolean,
-    progress: Float,
     isStarred: Boolean,
     isRead: Boolean,
     hasUrl: Boolean,
@@ -57,13 +52,8 @@ internal fun ArticleTopBar(
     modifier: Modifier = Modifier,
 ) {
     val cs = MiuixTheme.colorScheme
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 120),
-        label = "articleReadProgress",
-    )
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth()) {
         SmallTopAppBar(
             title = if (showTitle) title else "",
             navigationIcon = { MiuixBackButton() },
@@ -125,19 +115,6 @@ internal fun ArticleTopBar(
                 }
             },
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(cs.outline.copy(alpha = 0.14f)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(animatedProgress)
-                    .fillMaxHeight()
-                    .background(cs.primary),
-            )
-        }
     }
 }
 
