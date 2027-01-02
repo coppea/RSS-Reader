@@ -47,8 +47,6 @@ class AppToastState internal constructor() {
         val scope = scope ?: return
         val message = subtitle?.takeIf { it.isNotBlank() }?.let { "$title\n$it" } ?: title
         scope.launch {
-            // 新提示顶掉旧提示，避免连续操作时排队连播。
-            hostState.currentSnackbarData?.dismiss()
             hostState.showSnackbar(
                 message = message,
                 duration = SnackbarDuration.Custom(ToastDurationMillis),
