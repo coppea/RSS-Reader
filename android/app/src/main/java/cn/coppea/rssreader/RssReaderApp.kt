@@ -264,6 +264,7 @@ fun RssReaderApp(container: AppContainer) {
                             store = container.rssStore,
                             updater = container.appUpdater,
                             toast = toast,
+                            onSaved = { nav.pop() },
                         )
 
                         is AppRoute.AiSettings -> AiSettingsScreen(

@@ -135,7 +135,7 @@ fun TimelineScreen(
     MiuixLazyScaffold(
         title = "阅读",
         listState = listState,
-        // 有分组胶囊时：标题区到胶囊收紧为 12dp，胶囊到首卡不再叠默认区块间距；没有胶囊时回到 mochi 默认节奏
+        // 有分组胶囊时：标题区到胶囊收紧为 12dp，胶囊到首卡不再叠默认区块间距；没有胶囊时回到默认区块节奏
         contentSpacing = if (groupChips.isEmpty()) MiuixListDefaults.SectionSpacing else 12.dp,
         // 未读开关放进会随列表滚动滚走的筛选行，标题栏右侧留空后没有任何常驻按钮抢注意力
         searchBar = if (state.config.isReady && groupChips.isNotEmpty()) {

@@ -29,6 +29,7 @@ import cn.coppea.rssreader.core.ui.MiuixSheet
 import cn.coppea.rssreader.core.ui.MiuixSuggestionRow
 import cn.coppea.rssreader.core.ui.MiuixSwitchRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
+import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 
@@ -179,13 +180,10 @@ fun FeedEditorSheet(
             }
 
             if (!errorText.isNullOrBlank()) {
-                MiuixListSection {
-                    MiuixListRow(
-                        title = "保存失败",
-                        subtitle = errorText,
-                        destructive = true,
-                    )
-                }
+                SettingsErrorRow(
+                    title = "保存失败",
+                    message = errorText.orEmpty(),
+                )
             }
 
             MiuixListSection {

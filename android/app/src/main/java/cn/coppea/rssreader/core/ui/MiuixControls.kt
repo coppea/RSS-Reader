@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
@@ -376,7 +377,11 @@ fun MiuixPickerRow(
     )
 }
 
-/** 常驻搜索框：胶囊输入框 + 清除按钮；展开态由内部持有，点击聚焦即展开，不自动抢焦点。 */
+/**
+ * 常驻搜索框：miuix `InputField`（自带清除按钮）。
+ * - `autoFocus = true` 时初始化 `expanded = true`，交由 `InputField` 自动拉起焦点与键盘（如文章页内查找）；
+ * - 失焦且内容为空时将 `expanded` 复位为 `false`，确保占位提示文字重新显示（避免 `InputField` 永久隐藏 label）。
+ */
 @Composable
 fun MiuixSearchField(
     query: String,
@@ -384,8 +389,23 @@ fun MiuixSearchField(
     placeholder: String,
     modifier: Modifier = Modifier,
     onSearch: (String) -> Unit = {},
+    color: Color = MiuixTheme.colorScheme.surfaceContainerHigh,
+    autoFocus: Boolean = false,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(autoFocus) }
+    var wasFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+
+    LaunchedEffect(focused, query) {
+        if (focused) {
+            wasFocused = true
+        } else if (wasFocused && query.isEmpty()) {
+            // 只在「曾经聚焦后失焦且为空」时复位，避免 autoFocus 首次进入就被收起。
+            expanded = false
+        }
+    }
+
     InputField(
         query = query,
         onQueryChange = onQueryChange,
@@ -394,5 +414,7 @@ fun MiuixSearchField(
         onExpandedChange = { expanded = it },
         modifier = modifier,
         label = placeholder,
+        color = color,
+        interactionSource = interactionSource,
     )
 }

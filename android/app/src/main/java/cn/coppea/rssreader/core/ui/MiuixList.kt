@@ -268,6 +268,26 @@ fun MiuixListTrailingValue(text: String) {
     )
 }
 
+/** 折叠行右侧旋转箭头（对齐 `MiuixListDisclosure` 与 `ArrowPreference` 的细箭头字形）。 */
+@Composable
+fun MiuixDisclosureArrow(
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        label = "disclosure",
+    )
+    Image(
+        modifier = modifier
+            .size(width = 12.dp, height = 16.dp)
+            .rotate(rotation),
+        painter = rememberSymbolPainter(MiuixIcons.Symbol.Next, weight = SymbolWeights.Light),
+        contentDescription = null,
+        colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurfaceVariantSummary),
+    )
+}
+
 /** 点击展开更多行的列表行（原 `MochiListDisclosure`）：箭头随展开态旋转 90°，展开内容跟在行下方。 */
 @Composable
 fun MiuixListDisclosure(
@@ -280,10 +300,6 @@ fun MiuixListDisclosure(
     leading: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val rotation by animateFloatAsState(
-        targetValue = if (expanded) 90f else 0f,
-        label = "disclosure",
-    )
     Column(modifier = modifier.fillMaxWidth()) {
         MiuixListRow(
             title = title,
@@ -291,16 +307,7 @@ fun MiuixListDisclosure(
             value = value,
             leading = leading,
             onClick = { onExpandedChange(!expanded) },
-            trailing = {
-                Image(
-                    modifier = Modifier
-                        .size(width = 12.dp, height = 16.dp)
-                        .rotate(rotation),
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Next, weight = SymbolWeights.Light),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurfaceVariantSummary),
-                )
-            },
+            trailing = { MiuixDisclosureArrow(expanded = expanded) },
         )
         if (expanded) content()
     }

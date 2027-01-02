@@ -1,13 +1,11 @@
 package cn.coppea.rssreader.core.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
@@ -15,8 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -145,19 +145,22 @@ private fun MiuixSectionSegment(
 ) {
     val spacing = LocalMiuixListItemSpacing.current
     val cs = MiuixTheme.colorScheme
-    val shape = RoundedCornerShape(
-        topStart = if (first) 16.dp else 0.dp,
-        topEnd = if (first) 16.dp else 0.dp,
-        bottomStart = if (last) 16.dp else 0.dp,
-        bottomEnd = if (last) 16.dp else 0.dp,
-    )
+    val radius = CardDefaults.CornerRadius
+    val topRadius = if (first) radius else 0.dp
+    val bottomRadius = if (last) radius else 0.dp
     Column(modifier = Modifier.fillMaxWidth()) {
         if (header != null) MiuixSectionHeader(header)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (last) Modifier else Modifier.coverItemSpacing(spacing))
-                .background(cs.surfaceContainer, shape),
+                .squircleBackground(
+                    color = cs.surfaceContainer,
+                    topStart = topRadius,
+                    topEnd = topRadius,
+                    bottomEnd = bottomRadius,
+                    bottomStart = bottomRadius,
+                ),
         ) {
             content()
         }

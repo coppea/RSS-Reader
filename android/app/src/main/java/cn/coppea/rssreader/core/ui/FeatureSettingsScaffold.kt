@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
-import cn.coppea.rssreader.core.ui.AppIcon
 
 /**
  * 设置体系的统一骨架：B5 起顶栏与滚动容器都换 miuix（[MiuixScrollScaffold]），
@@ -34,7 +33,7 @@ fun FeatureSettingsScaffold(
     )
 }
 
-/** 统一的设置页错误提示：标准列表行（图标 + 原因），传了 onRetry 时整行可点重试。 */
+/** 统一的错误提示行：可重试用橙色刷新图标并带箭头，仅提示用红色警示图标。 */
 @Composable
 fun SettingsErrorRow(
     title: String,
@@ -42,14 +41,15 @@ fun SettingsErrorRow(
     retryLabel: String = "点此重试",
     onRetry: (() -> Unit)? = null,
 ) {
-    val orange = appTone(AppTone.Orange)
+    val tileColor = appTone(if (onRetry != null) AppTone.Orange else AppTone.Red)
+    val iconName = if (onRetry != null) "refresh-cw" else "circle-alert"
     MiuixListSection {
         MiuixListRow(
             title = if (onRetry != null) "$title，$retryLabel" else title,
             subtitle = message,
             leading = {
-                MiuixListIconTile(containerColor = orange, size = 30.dp) {
-                    AppIcon("refresh-cw", size = 14.dp)
+                MiuixListIconTile(containerColor = tileColor, size = 30.dp) {
+                    AppIcon(iconName, size = 14.dp)
                 }
             },
             chevron = onRetry != null,

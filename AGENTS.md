@@ -4,7 +4,7 @@ Guidelines for AI coding agents working in this repository (`rss-reader`).
 
 ## Repository Layout
 - `server/` — Node 24 (`node:sqlite`) + Hono API-only backend (`src/types.ts`, modular `src/routes/{index,shared,sync,feeds,entries,rules,ai}.ts`), scheduler, extractor worker, image proxy signer/fallback, AI streaming endpoints.
-- `android/` — Kotlin + Jetpack Compose + Mochi native Android client (built/tested in GitHub Actions `.github/workflows/android.yml`).
+- `android/` — Kotlin + Jetpack Compose + miuix native Android client (built/tested in GitHub Actions `.github/workflows/android.yml`).
 - `cf-relay/` — Optional Cloudflare Worker outbound relay.
 
 ## Build & Verification

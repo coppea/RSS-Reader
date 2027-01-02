@@ -19,7 +19,7 @@
 }
 -keep @kotlinx.serialization.Serializable class cn.coppea.rssreader.** { *; }
 
-# Navigation sealed routes (kotlinx.serialization + Mochi typed nav)
+# Navigation sealed routes (kotlinx.serialization + miuix-nav)
 -keep class cn.coppea.rssreader.core.navigation.AppRoute** { *; }
 
 # WebView JS Bridge

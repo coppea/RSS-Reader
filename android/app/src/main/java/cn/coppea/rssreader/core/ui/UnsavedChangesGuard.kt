@@ -7,17 +7,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import cn.coppea.rssreader.core.ui.MiuixDialog
-import cn.coppea.rssreader.core.ui.MiuixDialogAction
-import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
 import kotlin.math.abs
 import kotlinx.collections.immutable.persistentListOf
 
 /**
  * 表单页「有未保存修改时离开需确认」的公共守卫：
  * - 有脏数据时拦截系统返回（含返回手势），弹确认框；
- * - 配合页顶 [ui.feice.mochi.navigation.MochiBackButton] 的 onClick（dirty 时改为弹框、history 传 null）
- *   与 [blockSwipeBack]（dirty 时屏蔽 MochiNavHost 的整页右滑返回）一起使用。
+ * - 配合页顶 [MiuixBackButton] 的 onClick（dirty 时改为弹框）
+ *   与 [blockSwipeBack]（dirty 时屏蔽 miuix-nav 的整页右滑返回）一起使用。
  *
  * @param dirty 当前是否有未保存的修改。
  * @param confirmVisible 确认框是否显示。
@@ -56,7 +53,7 @@ fun UnsavedChangesLeaveGuard(
 }
 
 /**
- * 屏蔽 MochiNavHost 挂载在页面外层的整页右滑返回（fullSwipeBack 只在横向拖动未被消费时接管）。
+ * 屏蔽 miuix-nav 挂载在页面外层的整页右滑返回（只在横向拖动未被消费时接管）。
  * 只消费「以横向为主」的拖动事件；竖向滚动、文本选择、开关/按钮点击等内部手势照常工作
  * （它们会先消费事件或让这里判定为竖向并退出）。
  * 用在有未保存修改的表单页根布局上，替代整页右滑返回；系统返回键由 [UnsavedChangesLeaveGuard] 拦截。

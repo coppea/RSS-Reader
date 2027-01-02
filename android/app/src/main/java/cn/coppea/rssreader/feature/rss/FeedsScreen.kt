@@ -1,6 +1,5 @@
 package cn.coppea.rssreader.feature.rss
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -43,6 +41,7 @@ import cn.coppea.rssreader.core.ui.MiuixButton
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
+import cn.coppea.rssreader.core.ui.MiuixDisclosureArrow
 import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
 import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListIconTile
@@ -52,6 +51,7 @@ import cn.coppea.rssreader.core.ui.MiuixListStatusChip
 import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixSheet
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
+import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import cn.coppea.rssreader.core.ui.AppCapsuleSurface
 import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
@@ -290,10 +290,6 @@ fun FeedsScreen(
                 // 顶部只做一行汇总，默认收起；展开后才列出异常源，避免与下方分组里的同一订阅源重复出现。
                 miuixListSection(key = "error-feeds") {
                     row(key = "error-feeds-summary") {
-                        val errorChevron by animateFloatAsState(
-                            targetValue = if (errorSectionExpanded) 90f else 0f,
-                            label = "error-chevron",
-                        )
                         MiuixListRow(
                             title = "需要关注（${errorFeeds.size}）",
                             subtitle = if (errorSectionExpanded) "点此收起" else "有订阅源更新异常，点此展开",
@@ -303,12 +299,7 @@ fun FeedsScreen(
                                 }
                             },
                             trailing = {
-                                AppIcon(
-                                    name = "chevron-right",
-                                    size = 16.dp,
-                                    tint = cs.onSurfaceVariantSummary,
-                                    modifier = Modifier.rotate(errorChevron),
-                                )
+                                MiuixDisclosureArrow(expanded = errorSectionExpanded)
                             },
                             onClick = { errorSectionExpanded = !errorSectionExpanded },
                         )
@@ -396,10 +387,6 @@ fun FeedsScreen(
                     },
                 ) {
                     row(key = "hdr-$groupName") {
-                        val chevronRotation by animateFloatAsState(
-                            targetValue = if (isExpanded) 90f else 0f,
-                            label = "folder-chevron",
-                        )
                         Box(
                             modifier = Modifier.onLongPressOverlay("group-$groupName") {
                                 openGroupActions(groupName)
@@ -434,12 +421,7 @@ fun FeedsScreen(
                                         ) {
                                             AppIcon("ellipsis", size = 18.dp, tint = cs.onSurfaceVariantSummary)
                                         }
-                                        AppIcon(
-                                            name = "chevron-right",
-                                            size = 16.dp,
-                                            tint = cs.onSurfaceVariantSummary,
-                                            modifier = Modifier.rotate(chevronRotation),
-                                        )
+                                        MiuixDisclosureArrow(expanded = isExpanded)
                                     }
                                 },
                                 onClick = {
@@ -754,13 +736,10 @@ fun FeedsScreen(
                 )
             }
             if (!renameGroupError.isNullOrBlank()) {
-                MiuixListSection {
-                    MiuixListRow(
-                        title = "无法重命名",
-                        subtitle = renameGroupError,
-                        destructive = true,
-                    )
-                }
+                SettingsErrorRow(
+                    title = "无法重命名",
+                    message = renameGroupError.orEmpty(),
+                )
             }
         }
     }

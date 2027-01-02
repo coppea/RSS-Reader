@@ -573,7 +573,7 @@ fun formatFindMatchCounter(activeMatchOrdinal: Int, totalMatches: Int): String =
         "${(activeMatchOrdinal + 1).coerceIn(1, totalMatches)}/$totalMatches"
     }
 
-/** Maps timeline/list loading flags to the shared MochiLoadMore state. */
+/** Maps timeline/list loading flags to the shared [cn.coppea.rssreader.core.ui.LoadMoreState]. */
 fun resolveLoadMoreState(
     loadingFirstPage: Boolean,
     loadingMore: Boolean,

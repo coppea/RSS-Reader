@@ -1,15 +1,15 @@
 package cn.coppea.rssreader.core.ui
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -31,10 +31,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
@@ -43,14 +46,14 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ArrowLeft
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
@@ -88,14 +91,20 @@ fun MiuixBackButton(
     onClick: (() -> Unit)? = null,
 ) {
     val back = LocalAppBack.current
+    val layoutDirection = LocalLayoutDirection.current
     IconButton(
         onClick = { if (onClick != null) onClick() else back() },
         modifier = modifier.semantics { contentDescription = "返回" },
     ) {
         Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.ArrowLeft, weight = SymbolWeights.Regular),
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Back, weight = SymbolWeights.Regular),
             contentDescription = null,
-            modifier = Modifier.size(24.dp),
+            tint = MiuixTheme.colorScheme.onBackground,
+            modifier = Modifier
+                .size(24.dp)
+                .graphicsLayer {
+                    if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                },
         )
     }
 }
@@ -196,14 +205,11 @@ fun MiuixScrollScaffold(
     largeTitle: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val cs = MiuixTheme.colorScheme
     val behavior = MiuixScrollBehavior()
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(cs.surface),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    val layoutDirection = LocalLayoutDirection.current
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
             if (largeTitle) {
                 TopAppBar(
                     title = title,
@@ -220,18 +226,25 @@ fun MiuixScrollScaffold(
                     actions = { actions?.invoke(this) },
                 )
             }
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (largeTitle) Modifier.nestedScroll(behavior.nestedScrollConnection) else Modifier,
-                    )
-                    .verticalScroll(scrollState)
-                    .padding(bottom = appContentBottomPadding()),
-                verticalArrangement = Arrangement.spacedBy(contentSpacing),
-                content = content,
-            )
-        }
+        },
+    ) { innerPadding ->
+        val contentPaddingBottom = maxOf(innerPadding.calculateBottomPadding(), appContentBottomPadding())
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (largeTitle) Modifier.nestedScroll(behavior.nestedScrollConnection) else Modifier,
+                )
+                .verticalScroll(scrollState)
+                .padding(
+                    start = innerPadding.calculateStartPadding(layoutDirection),
+                    top = innerPadding.calculateTopPadding(),
+                    end = innerPadding.calculateEndPadding(layoutDirection),
+                    bottom = contentPaddingBottom,
+                ),
+            verticalArrangement = Arrangement.spacedBy(contentSpacing),
+            content = content,
+        )
     }
 }
 
@@ -260,12 +273,10 @@ fun MiuixLazyScaffold(
     val behavior = MiuixScrollBehavior()
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(cs.surface),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    val layoutDirection = LocalLayoutDirection.current
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
             if (largeTitle) {
                 TopAppBar(
                     title = title,
@@ -282,56 +293,60 @@ fun MiuixLazyScaffold(
                     actions = { actions?.invoke(this) },
                 )
             }
-            CompositionLocalProvider(LocalMiuixListItemSpacing provides contentSpacing) {
-                val list: @Composable () -> Unit = {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(
-                                if (largeTitle && onRefresh == null) {
-                                    Modifier.nestedScroll(behavior.nestedScrollConnection)
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                        contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
-                            bottom = appContentBottomPadding(),
+        },
+    ) { innerPadding ->
+        val listContentPadding = PaddingValues(
+            start = innerPadding.calculateStartPadding(layoutDirection) + 12.dp,
+            top = innerPadding.calculateTopPadding(),
+            end = innerPadding.calculateEndPadding(layoutDirection) + 12.dp,
+            bottom = maxOf(innerPadding.calculateBottomPadding(), appContentBottomPadding()),
+        )
+        CompositionLocalProvider(LocalMiuixListItemSpacing provides contentSpacing) {
+            val list: @Composable () -> Unit = {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (largeTitle && onRefresh == null) {
+                                Modifier.nestedScroll(behavior.nestedScrollConnection)
+                            } else {
+                                Modifier
+                            },
                         ),
-                        verticalArrangement = Arrangement.spacedBy(contentSpacing),
-                    ) {
-                        if (searchBar != null) {
-                            item(key = "searchBar") { searchBar() }
-                        }
-                        content()
+                    contentPadding = listContentPadding,
+                    verticalArrangement = Arrangement.spacedBy(contentSpacing),
+                ) {
+                    if (searchBar != null) {
+                        item(key = "searchBar") { searchBar() }
                     }
+                    content()
                 }
-                if (onRefresh != null) {
-                    PullToRefresh(
-                        isRefreshing = refreshing,
-                        onRefresh = {
-                            if (!refreshing) {
-                                refreshing = true
-                                scope.launch {
-                                    try {
-                                        onRefresh()
-                                    } finally {
-                                        refreshing = false
-                                    }
+            }
+            if (onRefresh != null) {
+                PullToRefresh(
+                    isRefreshing = refreshing,
+                    onRefresh = {
+                        if (!refreshing) {
+                            refreshing = true
+                            scope.launch {
+                                try {
+                                    onRefresh()
+                                } finally {
+                                    refreshing = false
                                 }
                             }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        topAppBarScrollBehavior = if (largeTitle) behavior else null,
-                        color = cs.primary,
-                        refreshTexts = RefreshTexts,
-                        content = list,
-                    )
-                } else {
-                    list()
-                }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = innerPadding,
+                    topAppBarScrollBehavior = if (largeTitle) behavior else null,
+                    color = cs.primary,
+                    refreshTexts = RefreshTexts,
+                    content = list,
+                )
+            } else {
+                list()
             }
         }
     }

@@ -1,6 +1,5 @@
 package cn.coppea.rssreader.feature.rss
 
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -10,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
@@ -27,11 +25,10 @@ import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixPickerRow
 import cn.coppea.rssreader.core.ui.MiuixSwitchRow
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
+import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val RULE_SCOPES = listOf("global", "group", "feed")
 private val RULE_SCOPE_LABELS = persistentListOf("全局", "按分组", "按单源")
@@ -564,11 +561,9 @@ fun RuleEditorScreen(
         }
 
         if (!errorText.isNullOrBlank()) {
-            Text(
-                text = errorText.orEmpty(),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 28.dp),
+            SettingsErrorRow(
+                title = "操作失败",
+                message = errorText.orEmpty(),
             )
         }
 

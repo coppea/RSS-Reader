@@ -12,14 +12,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import cn.coppea.rssreader.core.ui.AppToastState
-import cn.coppea.rssreader.core.ui.FeatureSettingsScaffold
-import cn.coppea.rssreader.core.ui.MiuixBackButton
+import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixListButton
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListSection
 import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
 import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
-import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import cn.coppea.rssreader.feature.update.AppUpdater
 import cn.coppea.rssreader.feature.update.UpdatePhase
 
@@ -28,6 +26,7 @@ fun UpdateSettingsScreen(
     store: RssStore,
     updater: AppUpdater,
     toast: AppToastState,
+    onSaved: () -> Unit = {},
 ) {
     val state by store.state.collectAsState()
     val phase by updater.phase.collectAsState()
@@ -36,11 +35,25 @@ fun UpdateSettingsScreen(
     var proxyInput by remember(state.prefs.updateProxyCustomUrl) {
         mutableStateOf(state.prefs.updateProxyCustomUrl)
     }
-    var proxyError by remember { mutableStateOf<String?>(null) }
+    val form = rememberSettingsFormState()
+    val dirty = proxyInput.trim() != state.prefs.updateProxyCustomUrl.trim()
+
+    fun submitSaveProxy() {
+        AppUpdater.normalizeProxyPrefix(proxyInput)
+            .onSuccess { normalized ->
+                store.updatePrefs { it.copy(updateProxyCustomUrl = normalized) }
+                proxyInput = normalized
+                form.clearError()
+                toast.show("已保存代理前缀")
+            }
+            .onFailure { err ->
+                form.setError("更新线路配置有误", err.message ?: "代理前缀地址格式无效")
+            }
+    }
 
     val requestDownload: (UpdatePhase.Available) -> Unit = { available ->
         AppUpdater.normalizeProxyPrefix(proxyInput).onSuccess { normalized ->
-            proxyError = null
+            form.clearError()
             if (normalized != state.prefs.updateProxyCustomUrl) {
                 store.updatePrefs { it.copy(updateProxyCustomUrl = normalized) }
                 proxyInput = normalized
@@ -48,7 +61,7 @@ fun UpdateSettingsScreen(
             updater.startDownload(available, normalized)
         }.onFailure { err ->
             val msg = err.message ?: "代理前缀地址格式无效"
-            proxyError = msg
+            form.setError("更新线路配置有误", msg)
             toast.show("代理前缀无效", subtitle = msg)
         }
     }
@@ -61,9 +74,17 @@ fun UpdateSettingsScreen(
         }
     }
 
-    FeatureSettingsScaffold(
+    SettingsFormScaffold(
         title = "版本与更新",
-        navigationIcon = { MiuixBackButton() },
+        dirty = dirty,
+        form = form,
+        actions = {
+            MiuixBarButton(
+                text = "保存",
+                onClick = ::submitSaveProxy,
+                enabled = dirty,
+            )
+        },
     ) {
         MiuixListSection(header = "版本信息") {
             MiuixListRow(
@@ -119,33 +140,15 @@ fun UpdateSettingsScreen(
                 value = proxyInput,
                 onValueChange = {
                     proxyInput = it
-                    proxyError = null
+                    form.clearError()
                 },
                 placeholder = "https://gh-proxy.com/",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
-            MiuixListButton(
-                text = "保存代理前缀",
-                onClick = {
-                    AppUpdater.normalizeProxyPrefix(proxyInput)
-                        .onSuccess { normalized ->
-                            store.updatePrefs { it.copy(updateProxyCustomUrl = normalized) }
-                            proxyInput = normalized
-                            proxyError = null
-                            toast.show("已保存代理前缀")
-                        }
-                        .onFailure { err ->
-                            proxyError = err.message ?: "代理前缀地址格式无效"
-                        }
-                },
-            )
         }
 
-        if (!proxyError.isNullOrBlank()) {
-            SettingsErrorRow(
-                title = "更新线路配置有误",
-                message = proxyError.orEmpty(),
-            )
-        }
+        SettingsFormError(form)
     }
+
+    SettingsLeaveGuard(form = form, dirty = dirty, onDiscard = onSaved)
 }

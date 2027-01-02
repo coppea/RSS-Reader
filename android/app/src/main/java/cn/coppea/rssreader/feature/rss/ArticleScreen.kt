@@ -72,7 +72,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -83,7 +82,7 @@ import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppCapsuleShape
 import cn.coppea.rssreader.core.ui.AppEmptyState
 import cn.coppea.rssreader.core.ui.AppIcon
-import cn.coppea.rssreader.core.ui.AppIconSymbols
+import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import cn.coppea.rssreader.core.ui.AppLightbox
 import cn.coppea.rssreader.core.ui.AppMotion
 import cn.coppea.rssreader.core.ui.AppSegmentedControl
@@ -832,7 +831,7 @@ fun ArticleScreen(
     val isStarred = detail?.starred ?: state.entries.firstOrNull { it.id == activeEntryId }?.starred ?: false
     val isRead = detail?.read ?: state.entries.firstOrNull { it.id == activeEntryId }?.read ?: true
     val floatingChipBg = cs.surfaceContainerHigh.copy(alpha = 0.84f)
-    // 浅灰实底，靠底色分层（mochi 规范不给正文控件加描边或阴影）
+    // 浅灰实底，靠底色分层（不给正文控件加描边或阴影）
     val capsuleBg = if (isDark) cs.surfaceContainerHighest else cs.surfaceContainerHigh
 
     Box(
@@ -922,7 +921,7 @@ fun ArticleScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (isDark) Color(0x88000000) else Color(0x88FFFFFF)),
+                    .background((if (isDark) Color.Black else Color.White).copy(alpha = 0.55f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
@@ -941,7 +940,7 @@ fun ArticleScreen(
             AppEmptyState(
                 title = "加载失败",
                 message = loadError,
-                icon = { SafeLucideIcon("circle-alert", "inbox", size = 34.dp, tint = cs.onSurfaceVariantSummary) },
+                icon = { AppIcon("circle-alert", size = 34.dp, tint = cs.onSurfaceVariantSummary) },
                 action = {
                     MiuixButton(onClick = { reloadNonce += 1 }) {
                         Text("重试")
@@ -1024,6 +1023,8 @@ fun ArticleScreen(
                     query = findQuery,
                     onQueryChange = { findQuery = it },
                     placeholder = "页内查找",
+                    color = cs.surfaceContainer,
+                    autoFocus = true,
                     modifier = Modifier.weight(1f),
                 )
                 if (findQuery.isNotBlank()) {
@@ -1039,7 +1040,7 @@ fun ArticleScreen(
                         enabled = findTotalMatches > 0,
                         modifier = Modifier.semantics { contentDescription = "上一个匹配" },
                     ) {
-                        SafeLucideIcon("chevron-up", "chevrons-up", size = 18.dp, tint = LocalContentColor.current)
+                        AppIcon("chevron-up", size = 18.dp, tint = LocalContentColor.current)
                     }
                     MiuixBarIconButton(
                         onClick = { webViewRef.value?.findNext(true) },
@@ -1357,13 +1358,15 @@ fun ArticleScreen(
             }
 
             if (!translateError.isNullOrBlank()) {
-                Text(
-                    text = translateError.orEmpty(),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = cs.error,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                SettingsErrorRow(
+                    title = "翻译失败",
+                    message = translateError.orEmpty(),
+                    onRetry = {
+                        startTranslate(
+                            if (translateMode == AiTranslateMode.ORIGINAL) AiTranslateMode.BILINGUAL else translateMode,
+                            force = true,
+                        )
+                    },
                 )
             }
 
@@ -1507,18 +1510,4 @@ private fun CapsuleStaggerItem(
     ) {
         content()
     }
-}
-
-@Composable
-private fun SafeLucideIcon(
-    iconName: String,
-    fallbackIconName: String,
-    size: androidx.compose.ui.unit.Dp,
-    tint: Color,
-) {
-    AppIcon(
-        name = if (iconName in AppIconSymbols) iconName else fallbackIconName,
-        size = size,
-        tint = tint,
-    )
 }

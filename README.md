@@ -1,6 +1,6 @@
 # 个人版 RSS 阅读器（rss-reader）
 
-单用户自用、**纯 API 后端 + 原生 Android 客户端**：单 Docker 容器（Node 24 内置 `node:sqlite` + TypeScript + Hono）+ Jetpack Compose + Mochi 客户端，专为 **1Panel + OpenResty + 国内小带宽 VPS** 设计。
+单用户自用、**纯 API 后端 + 原生 Android 客户端**：单 Docker 容器（Node 24 内置 `node:sqlite` + TypeScript + Hono）+ Jetpack Compose + miuix 客户端，专为 **1Panel + OpenResty + 国内小带宽 VPS** 设计。
 
 ## 核心能力
 
