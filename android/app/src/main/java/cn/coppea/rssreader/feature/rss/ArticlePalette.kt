@@ -10,8 +10,9 @@ import kotlin.math.roundToInt
 
 /**
  * 正文 WebView 全部主题色的唯一来源，100% 从 miuix `Colors` 槽位派生。
- * 移除了旧版紫色 `--ai-*`、渐变 `--status-fade-*` 与上下拉 `--pull-*` 变量，
- * 卡片/引用/代码块/AI 摘要统一用 `surfaceContainer` / `surfaceContainerHigh` 面色差分层。
+ * 移除了旧版紫色 `--ai-*`、渐变 `--status-fade-*` 与上下拉 `--pull-*` 变量；
+ * 卡片/引用/代码块/AI 摘要在深色纯黑底上用 `surfaceContainer` / `surfaceContainerHigh`，
+ * 在浅色纯白底上反转为 `surfaceContainerHigh` / `surfaceContainer`，确保与正文画布清晰分层。
  */
 class ArticlePalette(
     val bg: String,
@@ -64,8 +65,8 @@ class ArticlePalette(
                 accent = c.primary.toCss(),
                 accentSoft = c.primary.copy(alpha = if (dark) 0.20f else 0.10f).toCss(),
                 onAccent = c.onPrimary.toCss(),
-                cardBg = c.surfaceContainer.toCss(),
-                cardBgElevated = c.surfaceContainerHigh.toCss(),
+                cardBg = (if (dark) c.surfaceContainer else c.surfaceContainerHigh).toCss(),
+                cardBgElevated = (if (dark) c.surfaceContainerHigh else c.surfaceContainer).toCss(),
                 divider = c.outline.copy(alpha = if (dark) 0.35f else 0.24f).toCss(),
                 trBorder = c.primary.copy(alpha = 0.48f).toCss(),
                 linkBorder = c.primary.copy(alpha = 0.32f).toCss(),

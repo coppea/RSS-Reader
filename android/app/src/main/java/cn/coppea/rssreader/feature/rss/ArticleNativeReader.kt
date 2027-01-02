@@ -72,7 +72,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
-import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -167,7 +167,6 @@ internal fun ArticleNativeReader(
     summaryExpanded: Boolean,
     summaryLoading: Boolean,
     summaryError: String?,
-    summaryModel: String,
     summaryMarkdown: String,
     findMatches: List<NativeFindMatch>,
     activeFindOrdinal: Int,
@@ -187,6 +186,8 @@ internal fun ArticleNativeReader(
     val cs = MiuixTheme.colorScheme
     val density = LocalDensity.current
     val pageBg = if (isDark) Color.Black else Color.White
+    val cardBg = if (isDark) cs.surfaceContainer else cs.surfaceContainerHigh
+    val cardBgElevated = if (isDark) cs.surfaceContainerHigh else cs.surfaceContainer
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = 0)
     val bodyLineHeightSp = (fontSizeSp * lineHeight).sp
     val bodyStyle = TextStyle(
@@ -385,7 +386,7 @@ internal fun ArticleNativeReader(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .squircleBackground(
-                                    color = cs.surfaceContainer,
+                                    color = cardBg,
                                     topStart = 10.dp,
                                     topEnd = 10.dp,
                                     bottomEnd = 10.dp,
@@ -422,7 +423,7 @@ internal fun ArticleNativeReader(
                                 color = cs.error,
                                 modifier = Modifier
                                     .squircleBackground(
-                                        color = cs.surfaceContainerHigh,
+                                        color = cardBgElevated,
                                         topStart = 8.dp,
                                         topEnd = 8.dp,
                                         bottomEnd = 8.dp,
@@ -439,8 +440,8 @@ internal fun ArticleNativeReader(
                         expanded = summaryExpanded,
                         loading = summaryLoading,
                         error = summaryError,
-                        model = summaryModel,
                         markdown = summaryMarkdown,
+                        cardBg = cardBg,
                         onAction = onSummaryAction,
                     )
 
@@ -507,7 +508,7 @@ internal fun ArticleNativeReader(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .squircleBackground(
-                                        color = cs.surfaceContainer,
+                                        color = cardBg,
                                         topStart = 12.dp,
                                         topEnd = 12.dp,
                                         bottomEnd = 12.dp,
@@ -577,7 +578,7 @@ internal fun ArticleNativeReader(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .squircleBackground(
-                                            color = cs.surfaceContainer,
+                                            color = cardBg,
                                             topStart = 12.dp,
                                             topEnd = 12.dp,
                                             bottomEnd = 12.dp,
@@ -604,6 +605,7 @@ internal fun ArticleNativeReader(
                             NativeArticleImage(
                                 block = block,
                                 imageLoader = imageLoader,
+                                placeholderColor = cardBg,
                                 onHostFallback = onImageFallback,
                                 onClick = { onImageClick(doc.imageUrls, imgIdx) },
                             )
@@ -626,6 +628,7 @@ internal fun ArticleNativeReader(
                 item(key = "native-nav", contentType = "nav") {
                     NativeAdjacentNavCard(
                         nav = adjacentNav,
+                        cardBg = cardBg,
                         onNavigate = onNavigateAdjacent,
                         modifier = Modifier.padding(top = 12.dp),
                     )
@@ -820,6 +823,7 @@ private fun buildHighlightedPlain(
 private fun NativeArticleImage(
     block: ArticleNativeBlock.ImageBlock,
     imageLoader: ImageLoader,
+    placeholderColor: Color,
     onHostFallback: (String) -> Unit,
     onClick: () -> Unit,
 ) {
@@ -842,7 +846,7 @@ private fun NativeArticleImage(
             modifier = Modifier
                 .fillMaxWidth()
                 .squircleBackground(
-                    color = cs.surfaceContainer,
+                    color = placeholderColor,
                     topStart = 12.dp,
                     topEnd = 12.dp,
                     bottomEnd = 12.dp,
@@ -881,13 +885,25 @@ private fun NativeAiSummaryCard(
     expanded: Boolean,
     loading: Boolean,
     error: String?,
-    model: String,
     markdown: String,
+    cardBg: Color,
     onAction: (String) -> Unit,
 ) {
     val cs = MiuixTheme.colorScheme
     val hasText = markdown.isNotBlank()
-    Card(modifier = Modifier.fillMaxWidth()) {
+    val cardRadius = CardDefaults.CornerRadius
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircleBackground(
+                color = cardBg,
+                topStart = cardRadius,
+                topEnd = cardRadius,
+                bottomEnd = cardRadius,
+                bottomStart = cardRadius,
+            )
+            .clip(appRoundedShape(cardRadius)),
+    ) {
         if (!expanded) {
             Row(
                 modifier = Modifier
@@ -947,10 +963,9 @@ private fun NativeAiSummaryCard(
                             style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
                             color = cs.onSurface,
                         )
-                        val badge = if (loading) "生成中…" else model
-                        if (badge.isNotBlank()) {
+                        if (loading) {
                             Text(
-                                text = badge,
+                                text = "生成中…",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = cs.onSurfaceVariantSummary,
                                 maxLines = 1,
@@ -1038,11 +1053,24 @@ private fun NativeAiSummaryCard(
 @Composable
 private fun NativeAdjacentNavCard(
     nav: ArticleAdjacentNav,
+    cardBg: Color,
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cs = MiuixTheme.colorScheme
-    Card(modifier = modifier.fillMaxWidth()) {
+    val cardRadius = CardDefaults.CornerRadius
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .squircleBackground(
+                color = cardBg,
+                topStart = cardRadius,
+                topEnd = cardRadius,
+                bottomEnd = cardRadius,
+                bottomStart = cardRadius,
+            )
+            .clip(appRoundedShape(cardRadius)),
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             nav.prev?.let { prev ->
                 Row(

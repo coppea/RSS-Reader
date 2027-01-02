@@ -50,6 +50,7 @@ class ArticleApplyTest {
         assertTrue(shell.contains("window.__applyAdjacentNav = function"))
         assertTrue(shell.contains("window.__resetArticle = function"))
         assertTrue(shell.contains("window.__extractBlocks = function"))
+        assertFalse(shell.contains("s.model"))
         assertFalse(shell.contains("pull-refresh-top"))
         assertFalse(shell.contains("pull-open-footer"))
         assertFalse(shell.contains("status-bar-fade"))
@@ -179,7 +180,6 @@ class ArticleApplyTest {
             expanded = true,
             loading = false,
             error = null,
-            model = "gpt-4o-mini",
             markdown = "**要点**",
         )
         val nav = ArticleAdjacentNav(
@@ -205,6 +205,6 @@ class ArticleApplyTest {
         assertEquals("上一篇", payload["nav"]!!.jsonObject["prev"]!!.jsonObject["title"]!!.jsonPrimitive.content)
         assertEquals("下一篇", payload["nav"]!!.jsonObject["next"]!!.jsonObject["title"]!!.jsonPrimitive.content)
         assertTrue(payload["summary"]!!.jsonObject["expanded"]!!.jsonPrimitive.boolean)
-        assertEquals("gpt-4o-mini", payload["summary"]!!.jsonObject["model"]!!.jsonPrimitive.content)
+        assertFalse(payload["summary"]!!.jsonObject.containsKey("model"))
     }
 }

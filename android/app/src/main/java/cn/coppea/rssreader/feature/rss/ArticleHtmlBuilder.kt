@@ -371,7 +371,6 @@ ${staticJs()}</script>
         expanded: Boolean,
         loading: Boolean,
         error: String?,
-        model: String,
         markdown: String,
     ): String {
         val html = SummaryMarkdownHtml.toHtml(markdown)
@@ -379,7 +378,6 @@ ${staticJs()}</script>
             append("{\"expanded\":").append(if (expanded) "true" else "false")
             append(",\"loading\":").append(if (loading) "true" else "false")
             append(",\"error\":").append(error?.takeIf { it.isNotBlank() }?.let(::jsonString) ?: "null")
-            append(",\"model\":").append(jsonString(model))
             append(",\"html\":").append(jsonString(html))
             append("}")
         }
@@ -390,8 +388,7 @@ ${staticJs()}</script>
         expanded: Boolean,
         loading: Boolean,
         error: String?,
-        model: String,
         markdown: String,
     ): String =
-        "window.__applyAiSummary && window.__applyAiSummary(${buildSummaryPayloadJson(expanded, loading, error, model, markdown)});"
+        "window.__applyAiSummary && window.__applyAiSummary(${buildSummaryPayloadJson(expanded, loading, error, markdown)});"
 }

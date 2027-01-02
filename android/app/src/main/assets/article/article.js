@@ -711,12 +711,11 @@
     if (!summaryRoot) return;
     var s = state || {};
     var html = String(s.html || '');
-    var model = String(s.model || '');
     var loading = Boolean(s.loading);
     var expanded = Boolean(s.expanded);
     var err = s.error ? String(s.error) : '';
     var hasText = html.length > 0;
-    var chromeSig = [expanded ? '1' : '0', loading ? '1' : '0', hasText ? '1' : '0', model, err].join('|');
+    var chromeSig = [expanded ? '1' : '0', loading ? '1' : '0', hasText ? '1' : '0', err].join('|');
     if (chromeSig !== summaryChromeSig) {
       summaryChromeSig = chromeSig;
       summaryBodySig = '';
@@ -764,11 +763,6 @@
           lb.className = 'ai-summary-badge';
           lb.textContent = '生成中…';
           hLeft.appendChild(lb);
-        } else if (model) {
-          var mb = document.createElement('span');
-          mb.className = 'ai-summary-badge';
-          mb.textContent = model;
-          hLeft.appendChild(mb);
         }
         var actions = document.createElement('div');
         actions.className = 'ai-summary-actions';

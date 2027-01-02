@@ -246,7 +246,6 @@ fun ArticleScreen(
 
     // 1B Inline AI summary state
     var summaryText by remember(activeEntryId, sourceMode) { mutableStateOf("") }
-    var summaryModel by remember(activeEntryId, sourceMode) { mutableStateOf("") }
     var summaryLoading by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
     var summaryError by remember(activeEntryId, sourceMode) { mutableStateOf<String?>(null) }
     var summaryExpanded by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
@@ -342,11 +341,7 @@ fun ArticleScreen(
                     entryId = d.id,
                     sourceMode = sourceMode,
                     force = force,
-                    onMeta = { meta ->
-                        scope.launch {
-                            if (summaryRunToken == token) summaryModel = meta.model
-                        }
-                    },
+                    onMeta = {},
                     onDelta = { delta ->
                         val nextText = synchronized(buf) {
                             buf.append(delta)
@@ -360,7 +355,6 @@ fun ArticleScreen(
                         scope.launch {
                             if (summaryRunToken == token) {
                                 summaryText = done.markdown
-                                summaryModel = done.model
                             }
                         }
                     },
@@ -651,7 +645,6 @@ fun ArticleScreen(
             val localSum = local.summary
             if (localSum != null && localSum.markdown.isNotBlank()) {
                 summaryText = localSum.markdown
-                summaryModel = localSum.model
                 hasSummary = true
             }
             val localTr = local.translation
@@ -666,7 +659,6 @@ fun ArticleScreen(
             val sum = remote.summary
             if (sum != null && sum.markdown.isNotBlank()) {
                 summaryText = sum.markdown
-                summaryModel = sum.model
                 hasSummary = true
             }
             val tr = remote.translation
@@ -854,14 +846,13 @@ fun ArticleScreen(
 
     // Build and push summary JS off the main thread (WebView mode only)
     var latestBuiltSummaryPayloadJson by remember { mutableStateOf("") }
-    LaunchedEffect(displaySummaryText, summaryModel, summaryLoading, summaryError, summaryExpanded, shellReady, useNativeReader) {
+    LaunchedEffect(displaySummaryText, summaryLoading, summaryError, summaryExpanded, shellReady, useNativeReader) {
         if (useNativeReader) return@LaunchedEffect
         val payloadJson = withContext(Dispatchers.Default) {
             ArticleHtmlBuilder.buildSummaryPayloadJson(
                 expanded = summaryExpanded,
                 loading = summaryLoading,
                 error = summaryError,
-                model = summaryModel,
                 markdown = displaySummaryText,
             )
         }
@@ -1171,7 +1162,6 @@ fun ArticleScreen(
                     summaryExpanded = summaryExpanded,
                     summaryLoading = summaryLoading,
                     summaryError = summaryError,
-                    summaryModel = summaryModel,
                     summaryMarkdown = displaySummaryText,
                     findMatches = nativeFindMatches,
                     activeFindOrdinal = findActiveOrdinal,

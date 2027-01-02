@@ -76,14 +76,13 @@ class SummaryMarkdownHtmlTest {
             expanded = true,
             loading = false,
             error = null,
-            model = "gpt-4o-mini",
             markdown = "第一句 **重点**\n</script><script>alert(1)</script>",
         )
         assertTrue(js.startsWith("window.__applyAiSummary && window.__applyAiSummary("))
         assertTrue(js.contains("\"expanded\":true"))
         assertTrue(js.contains("\"loading\":false"))
         assertTrue(js.contains("\"error\":null"))
-        assertTrue(js.contains("\"model\":\"gpt-4o-mini\""))
+        assertFalse(js.contains("\"model\""))
         // jsonString 会把生成的标签 < > 转成 \u003C \u003E，运行时的 JS 字符串仍是 HTML；
         // 正文里的 </script> 先被 Markdown 转换器转义成 &lt;/script&gt;，两层都不会逃出 payload
         assertTrue(js.contains("\\u003Cstrong\\u003E重点\\u003C/strong\\u003E"))
@@ -94,7 +93,6 @@ class SummaryMarkdownHtmlTest {
             expanded = false,
             loading = false,
             error = "尚未配置 AI 摘要接口",
-            model = "",
             markdown = "",
         )
         assertTrue(errJs.contains("\"error\":\"尚未配置 AI 摘要接口\""))

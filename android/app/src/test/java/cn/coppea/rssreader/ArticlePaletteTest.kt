@@ -54,5 +54,9 @@ class ArticlePaletteTest {
         assertEquals("#3482FF", light["--accent"])
         assertEquals("#277AF7", dark["--accent"])
         assertNotEquals(light["--card-bg"], dark["--card-bg"])
+        assertNotEquals(light["--bg"], light["--card-bg"])
+        assertNotEquals(dark["--bg"], dark["--card-bg"])
+        assertNotEquals(light["--card-bg"], light["--card-bg-elevated"])
+        assertNotEquals(dark["--card-bg"], dark["--card-bg-elevated"])
     }
 }
