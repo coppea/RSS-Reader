@@ -250,7 +250,7 @@ jobs:
           DIGEST=$(sha256sum "$ASSET" | cut -d' ' -f1)
           META=$(printf '{"v":1,"versionCode":%s,"tag":"%s","apk":"%s","size":%s,"sha256":"%s","packageName":"cn.coppea.rssreader","buildSha":"%s"}' \
             "$CODE" "$TAG" "$ASSET" "$SIZE" "$DIGEST" "$SHA")
-          NOTES="自动构建的签名 Release APK（Phase 1 Mochi Compose）。同包名版本可直接覆盖升级。<br/>build-sha: $SHA<br/><!-- update-meta:$META -->"
+          NOTES="自动构建的签名 Release APK（miuix UI）。同包名版本可直接覆盖升级。<br/>build-sha: $SHA<br/><!-- update-meta:$META -->"
           if gh release create "$TAG" "$ASSET" --repo "$GH_REPO" --target "$SHA" --title "$TAG" --notes "$NOTES"; then
             exit 0
           fi

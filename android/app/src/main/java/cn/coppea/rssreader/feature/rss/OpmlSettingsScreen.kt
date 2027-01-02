@@ -81,7 +81,7 @@ fun OpmlSettingsScreen(
             MiuixListButton(
                 text = "导出 OPML 文件",
                 onClick = {
-                    exportOpmlLauncher.launch("rss-reader-feeds.opml")
+                    exportOpmlLauncher.launch("rss-reader-feeds.xml")
                 },
             )
         }
