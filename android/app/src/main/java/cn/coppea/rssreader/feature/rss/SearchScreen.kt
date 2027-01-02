@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppToastState
@@ -23,7 +24,25 @@ import cn.coppea.rssreader.core.ui.MiuixSearchField
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+private data class SearchScreenSlice(
+    val isReady: Boolean = false,
+    val normalizedBase: String = "",
+    val showThumbnails: Boolean = true,
+    val isOffline: Boolean = false,
+    val entryStateOverrides: Map<Long, Pair<Boolean, Boolean>> = emptyMap(),
+)
+
+private fun buildSearchSlice(st: RssUiState): SearchScreenSlice = SearchScreenSlice(
+    isReady = st.config.isReady,
+    normalizedBase = st.config.normalizedBase,
+    showThumbnails = st.prefs.showThumbnails,
+    isOffline = st.isOffline,
+    entryStateOverrides = st.entryStateOverrides,
+)
 
 /**
  * 独立「搜索文章」页：从「订阅」页入口进入，跨全部订阅搜索标题与正文（含已读文章）。
@@ -37,7 +56,11 @@ fun SearchScreen(
     toast: AppToastState,
     onOpenArticle: (Long) -> Unit,
 ) {
-    val state by store.state.collectAsState()
+    val initialSlice = remember(store) { buildSearchSlice(store.state.value) }
+    val sliceFlow = remember(store) {
+        store.state.map(::buildSearchSlice).distinctUntilChanged()
+    }
+    val slice by sliceFlow.collectAsState(initial = initialSlice)
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
@@ -104,8 +127,8 @@ fun SearchScreen(
         searchQuery = searchInput.trim()
     }
 
-    LaunchedEffect(searchQuery, state.config.isReady) {
-        if (!state.config.isReady) return@LaunchedEffect
+    LaunchedEffect(searchQuery, slice.isReady) {
+        if (!slice.isReady) return@LaunchedEffect
         if (searchQuery.isBlank()) {
             entries = emptyList()
             nextCursor = null
@@ -119,15 +142,13 @@ fun SearchScreen(
         loadPage(reset = true)
     }
 
-    val displayedEntries = remember(entries, state.entryStateOverrides) {
-        entries.map { it.withStateOverride(state.entryStateOverrides) }
+    val displayedEntries = remember(entries, slice.entryStateOverrides) {
+        entries.map { it.withStateOverride(slice.entryStateOverrides) }
     }
 
-    val orange = appTone(AppTone.Orange)
     val blue = appTone(AppTone.Blue)
     val amber = appTone(AppTone.Amber)
     val slate = appTone(AppTone.Slate)
-    val purple = appTone(AppTone.Purple)
 
     val loadMoreState = resolveLoadMoreState(
         loadingFirstPage = loading,
@@ -138,13 +159,14 @@ fun SearchScreen(
 
     LoadMoreEffect(
         listState = listState,
-        state = if (state.config.isReady) loadMoreState else LoadMoreState.End,
+        state = if (slice.isReady) loadMoreState else LoadMoreState.End,
         onLoadMore = { scope.launch { loadPage(reset = false) } },
     )
 
     MiuixLazyScaffold(
         title = "搜索文章",
         listState = listState,
+        contentSpacing = 10.dp,
         navigationIcon = { MiuixBackButton() },
         searchBar = {
             MiuixSearchField(
@@ -173,8 +195,8 @@ fun SearchScreen(
             }
 
             loading && displayedEntries.isEmpty() -> {
-                item(key = "loading") {
-                    TimelineLoadingItem()
+                item(key = "loading", contentType = "skeleton") {
+                    TimelineLoadingSkeleton(showThumbnails = slice.showThumbnails)
                 }
             }
 
@@ -191,15 +213,13 @@ fun SearchScreen(
                 timelineEntriesSection(
                     sectionKey = "search-entries",
                     entries = displayedEntries,
-                    serverBase = state.config.normalizedBase,
-                    showThumbnails = state.prefs.showThumbnails,
+                    serverBase = slice.normalizedBase,
+                    showThumbnails = slice.showThumbnails,
                     showHiddenReason = false,
                     imageLoader = imageLoader,
-                    orange = orange,
                     blue = blue,
                     amber = amber,
                     slate = slate,
-                    purple = purple,
                     expandedCollapsedIds = expandedCollapsedIds,
                     onExpandCollapsed = { entry ->
                         expandedCollapsedIds = expandedCollapsedIds + entry.id
@@ -223,7 +243,7 @@ fun SearchScreen(
                     toast = toast,
                     loadMoreState = loadMoreState,
                     onLoadMore = { scope.launch { loadPage(reset = false) } },
-                    footer = if (state.isOffline) {
+                    footer = if (slice.isOffline) {
                         "离线：仅搜索本地缓存的标题与摘要。"
                     } else {
                         "点文章进入正文；长按可批量标为已读。"

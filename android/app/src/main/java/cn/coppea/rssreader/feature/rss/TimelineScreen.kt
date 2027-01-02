@@ -1,12 +1,9 @@
 package cn.coppea.rssreader.feature.rss
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -20,7 +17,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -39,20 +35,62 @@ import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.LoadMoreEffect
 import cn.coppea.rssreader.core.ui.LoadMoreState
+import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixButton
 import cn.coppea.rssreader.core.ui.MiuixLazyScaffold
-import cn.coppea.rssreader.core.ui.MiuixListDefaults
 import cn.coppea.rssreader.core.ui.MiuixListRow
 import cn.coppea.rssreader.core.ui.MiuixListStatusChip
-import cn.coppea.rssreader.core.ui.AppCapsuleSurface
 import cn.coppea.rssreader.core.ui.miuixListSection
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private data class TimelineScreenSlice(
+    val isReady: Boolean = false,
+    val initialConfigLoading: Boolean = false,
+    val configError: String? = null,
+    val normalizedBase: String = "",
+    val apiToken: String = "",
+    val showThumbnails: Boolean = true,
+    val feeds: List<FeedDto> = emptyList(),
+    val entries: List<EntrySummaryDto> = emptyList(),
+    val filter: EntryFilter = EntryFilter.UNREAD,
+    val selectedGroup: String? = null,
+    val selectedLabel: String? = null,
+    val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val loadMoreError: String? = null,
+    val hasMore: Boolean = false,
+    val isOffline: Boolean = false,
+    val pendingSyncCount: Int = 0,
+    val error: String? = null,
+)
+
+private fun buildTimelineSlice(st: RssUiState): TimelineScreenSlice = TimelineScreenSlice(
+    isReady = st.config.isReady,
+    initialConfigLoading = st.initialConfigLoading,
+    configError = st.configError,
+    normalizedBase = st.config.normalizedBase,
+    apiToken = st.config.apiToken,
+    showThumbnails = st.prefs.showThumbnails,
+    feeds = st.feeds,
+    entries = st.entries,
+    filter = st.filter,
+    selectedGroup = st.selectedGroup,
+    selectedLabel = st.selectedLabel,
+    loading = st.loading,
+    loadingMore = st.loadingMore,
+    loadMoreError = st.loadMoreError,
+    hasMore = st.hasMore,
+    isOffline = st.isOffline,
+    pendingSyncCount = st.pendingSyncCount,
+    error = st.error,
+)
 
 @Composable
 fun TimelineScreen(
@@ -63,25 +101,28 @@ fun TimelineScreen(
     onOpenServerSettings: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    val state by store.state.collectAsState()
+    val initialSlice = remember(store) { buildTimelineSlice(store.state.value) }
+    val sliceFlow = remember(store) {
+        store.state.map(::buildTimelineSlice).distinctUntilChanged()
+    }
+    val slice by sliceFlow.collectAsState(initial = initialSlice)
+
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val cs = MiuixTheme.colorScheme
-    // 分组胶囊：只在标题区内单独成行，不再与搜索框/未读分段挤在一起
-    val groupChips = remember(state.feeds) { groupFilterChips(state.feeds) }
+    val groupChips = remember(slice.feeds) { groupFilterChips(slice.feeds) }
 
-    var expandedCollapsedIds by remember(state.filter) { mutableStateOf(setOf<Long>()) }
+    var expandedCollapsedIds by remember(slice.filter) { mutableStateOf(setOf<Long>()) }
     var actionEntry by remember { mutableStateOf<EntrySummaryDto?>(null) }
     val actionSheet = rememberAppSheetState()
 
-    LaunchedEffect(state.config.normalizedBase, state.config.apiToken) {
-        if (state.config.isReady) {
+    LaunchedEffect(slice.normalizedBase, slice.apiToken) {
+        if (slice.isReady) {
             store.ensureInitialLoaded()
         }
     }
 
-    LaunchedEffect(state.filter) {
-        if (state.filter == EntryFilter.HIDDEN) {
+    LaunchedEffect(slice.filter) {
+        if (slice.filter == EntryFilter.HIDDEN) {
             store.selectFilter(EntryFilter.UNREAD)
         }
     }
@@ -93,8 +134,6 @@ fun TimelineScreen(
         }
     }
 
-    // 长按分组胶囊：整组标已读（全部胶囊 = 全部标已读），成功后 markAllRead 自己会重拉时间线与订阅源；
-    // 撤销走批量恢复未读，本地列表与各分组未读数要重新拉一次才对得上
     val markGroupRead: (String?) -> Unit = { group ->
         markAllReadWithUndo(
             scope = scope,
@@ -114,42 +153,50 @@ fun TimelineScreen(
     val blue = appTone(AppTone.Blue)
     val amber = appTone(AppTone.Amber)
     val slate = appTone(AppTone.Slate)
-    val purple = appTone(AppTone.Purple)
 
     val loadMoreState = resolveLoadMoreState(
-        loadingFirstPage = state.loading,
-        loadingMore = state.loadingMore,
-        loadMoreError = state.loadMoreError,
-        hasMore = state.hasMore && state.error.isNullOrBlank() && state.entries.isNotEmpty(),
+        loadingFirstPage = slice.loading,
+        loadingMore = slice.loadingMore,
+        loadMoreError = slice.loadMoreError,
+        hasMore = slice.hasMore && slice.error.isNullOrBlank() && slice.entries.isNotEmpty(),
     )
 
     LoadMoreEffect(
         listState = listState,
-        state = if (state.config.isReady) loadMoreState else LoadMoreState.End,
+        state = if (slice.isReady) loadMoreState else LoadMoreState.End,
         onLoadMore = { scope.launch { store.loadMore() } },
     )
 
-    // 未读/全部：眼睛斜杠=只看未读（隐藏已读），眼睛=显示全部；沿用原 state.filter 语义
-    val unreadOnly = state.filter == EntryFilter.UNREAD
+    val unreadOnly = slice.filter == EntryFilter.UNREAD
 
     MiuixLazyScaffold(
         title = "阅读",
         listState = listState,
-        // 有分组胶囊时：标题区到胶囊收紧为 12dp，胶囊到首卡不再叠默认区块间距；没有胶囊时回到默认区块节奏
-        contentSpacing = if (groupChips.isEmpty()) MiuixListDefaults.SectionSpacing else 12.dp,
-        // 未读开关放进会随列表滚动滚走的筛选行，标题栏右侧留空后没有任何常驻按钮抢注意力
-        searchBar = if (state.config.isReady && groupChips.isNotEmpty()) {
+        contentSpacing = 10.dp,
+        // 2B: TopAppBar right slot holds only the always-available Unread/All toggle
+        actions = if (slice.isReady) {
             {
-                GroupFilterChipRow(
-                    chips = groupChips,
-                    selectedGroup = state.selectedGroup,
-                    unreadOnly = unreadOnly,
-                    accent = blue,
-                    onToggleUnread = {
+                MiuixBarButton(
+                    text = if (unreadOnly) "仅未读" else "全部",
+                    onClick = {
                         scope.launch {
                             store.selectFilter(if (unreadOnly) EntryFilter.ALL else EntryFilter.UNREAD)
                         }
                     },
+                    modifier = Modifier.semantics {
+                        contentDescription = if (unreadOnly) "当前仅看未读，点击切换为全部" else "当前查看全部，点击切换为仅未读"
+                        stateDescription = if (unreadOnly) "仅未读" else "全部"
+                    },
+                )
+            }
+        } else {
+            null
+        },
+        searchBar = if (slice.isReady && groupChips.isNotEmpty()) {
+            {
+                GroupFilterChipRow(
+                    chips = groupChips,
+                    selectedGroup = slice.selectedGroup,
                     onSelect = { group ->
                         scope.launch {
                             store.selectGroup(group)
@@ -162,167 +209,165 @@ fun TimelineScreen(
         } else {
             null
         },
-        onRefresh = if (state.config.isReady) {
+        onRefresh = if (slice.isReady) {
             { performRefresh() }
         } else {
             null
         },
     ) {
-            if (!state.config.isReady) {
-                if (state.initialConfigLoading) {
-                    item(key = "config-loading") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 96.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(size = 24.dp)
-                        }
-                    }
-                } else {
-                    item(key = "unconfigured") {
-                        AppEmptyState(
-                            title = state.configError ?: "尚未连接 RSS 服务",
-                            message = "配置服务器地址（如 https://rss.example.com）与 APP_TOKEN 后即可开始阅读。",
-                            icon = { AppIcon("rss", size = 34.dp, tint = orange) },
-                            action = {
-                                MiuixButton(onClick = onOpenServerSettings) {
-                                    Text("前往配置服务器")
-                                }
-                            },
-                            modifier = Modifier.padding(top = 56.dp),
-                        )
+        if (!slice.isReady) {
+            if (slice.initialConfigLoading) {
+                item(key = "config-loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 96.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(size = 24.dp)
                     }
                 }
-                return@MiuixLazyScaffold
-            }
-
-            if (state.isOffline || state.pendingSyncCount > 0) {
-                miuixListSection(key = "offline-banner") {
-                    row(key = "offline-banner-row") {
-                        MiuixListRow(
-                            title = if (state.isOffline) "当前离线，展示本地缓存" else "有 ${state.pendingSyncCount} 条操作待同步",
-                            subtitle = if (state.isOffline && state.pendingSyncCount > 0) {
-                                "${state.pendingSyncCount} 条离线操作将在联网后自动回传"
-                            } else {
-                                "点此立即重试同步"
-                            },
-                            trailing = {
-                                MiuixListStatusChip(
-                                    text = if (state.isOffline) "离线" else "待同步",
-                                    containerColor = softTint(amber),
-                                    contentColor = amber,
-                                )
-                            },
-                            onClick = {
-                                scope.launch {
-                                    val flushed = store.flushPendingMutations()
-                                    store.reloadFeeds()
-                                    store.reloadTimeline(showSpinner = false)
-                                    toast.show(if (flushed > 0) "已同步 $flushed 条操作" else "已重试连接")
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-
-            if (!state.selectedLabel.isNullOrBlank()) {
-                miuixListSection(key = "label-filter") {
-                    row(key = "label-filter-row") {
-                        MiuixListRow(
-                            title = "标签筛选：${state.selectedLabel}",
-                            value = "清除",
-                            onClick = { scope.launch { store.selectLabel(null) } },
-                        )
-                    }
-                }
-            }
-
-            val errorText = state.error
-            if (!errorText.isNullOrBlank()) {
-                timelineErrorBanner(
-                    error = errorText,
-                    onRetry = { scope.launch { store.reloadTimeline(showSpinner = false) } },
-                )
-            }
-
-            when {
-                state.loading && state.entries.isEmpty() -> {
-                    item(key = "loading") {
-                        TimelineLoadingItem()
-                    }
-                }
-
-                state.entries.isEmpty() -> {
-                    item(key = "empty") {
-                        val selectedGroup = state.selectedGroup
-                        val emptyMsg = when {
-                            state.filter == EntryFilter.UNREAD -> if (selectedGroup == null) {
-                                "未读已读完，点上方胶囊行最左的眼睛图标可看已读文章。"
-                            } else {
-                                "「$selectedGroup」的未读已读完，点上方胶囊行最左的眼睛图标看已读文章。"
-                            }
-                            else -> if (selectedGroup == null) {
-                                "下拉刷新，或前往「订阅」页添加订阅源。"
-                            } else {
-                                "「$selectedGroup」里还没有文章，下拉刷新试试。"
-                            }
-                        }
-                        TimelineEmptyState(message = emptyMsg, slate = slate)
-                    }
-                }
-
-                else -> {
-                    timelineEntriesSection(
-                        sectionKey = "entries",
-                        entries = state.entries,
-                        serverBase = state.config.normalizedBase,
-                        showThumbnails = state.prefs.showThumbnails,
-                        showHiddenReason = false,
-                        imageLoader = imageLoader,
-                        orange = orange,
-                        blue = blue,
-                        amber = amber,
-                        slate = slate,
-                        purple = purple,
-                        expandedCollapsedIds = expandedCollapsedIds,
-                        onExpandCollapsed = { entry ->
-                            expandedCollapsedIds = expandedCollapsedIds + entry.id
-                        },
-                        onOpenEntry = { entry ->
-                            val navIds = state.entries
-                                .filter { it.ruleState != "hidden" }
-                                .map { it.id }
-                            store.setArticleNavIds(navIds)
-                            onOpenArticle(entry.id)
-                        },
-                        onLabelClick = { lbl ->
-                            scope.launch {
-                                store.selectLabel(if (state.selectedLabel == lbl) null else lbl)
+            } else {
+                item(key = "unconfigured") {
+                    AppEmptyState(
+                        title = slice.configError ?: "尚未连接 RSS 服务",
+                        message = "配置服务器地址（如 https://rss.example.com）与 APP_TOKEN 后即可开始阅读。",
+                        icon = { AppIcon("rss", size = 34.dp, tint = orange) },
+                        action = {
+                            MiuixButton(onClick = onOpenServerSettings) {
+                                Text("前往配置服务器")
                             }
                         },
-                        onHostFallback = { host -> store.reportImgHost(host) },
-                        onLongPress = { entry ->
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            actionEntry = entry
-                            actionSheet.show()
-                        },
-                        scope = scope,
-                        store = store,
-                        toast = toast,
-                        loadMoreState = loadMoreState,
-                        onLoadMore = { scope.launch { store.loadMore() } },
-                        footer = if (groupChips.isEmpty()) {
-                            TIMELINE_SWIPE_FOOTER
+                        modifier = Modifier.padding(top = 56.dp),
+                    )
+                }
+            }
+            return@MiuixLazyScaffold
+        }
+
+        if (slice.isOffline || slice.pendingSyncCount > 0) {
+            miuixListSection(key = "offline-banner") {
+                row(key = "offline-banner-row") {
+                    MiuixListRow(
+                        title = if (slice.isOffline) "当前离线，展示本地缓存" else "有 ${slice.pendingSyncCount} 条操作待同步",
+                        subtitle = if (slice.isOffline && slice.pendingSyncCount > 0) {
+                            "${slice.pendingSyncCount} 条离线操作将在联网后自动回传"
                         } else {
-                            "右滑星标，左滑标为已读/未读，长按文章批量标为已读，长按上方分组胶囊整组标为已读。"
+                            "点此立即重试同步"
+                        },
+                        trailing = {
+                            MiuixListStatusChip(
+                                text = if (slice.isOffline) "离线" else "待同步",
+                                containerColor = softTint(amber),
+                                contentColor = amber,
+                            )
+                        },
+                        onClick = {
+                            scope.launch {
+                                val flushed = store.flushPendingMutations()
+                                store.reloadFeeds()
+                                store.reloadTimeline(showSpinner = false)
+                                toast.show(if (flushed > 0) "已同步 $flushed 条操作" else "已重试连接")
+                            }
                         },
                     )
                 }
             }
         }
+
+        if (!slice.selectedLabel.isNullOrBlank()) {
+            miuixListSection(key = "label-filter") {
+                row(key = "label-filter-row") {
+                    MiuixListRow(
+                        title = "标签筛选：${slice.selectedLabel}",
+                        value = "清除",
+                        onClick = { scope.launch { store.selectLabel(null) } },
+                    )
+                }
+            }
+        }
+
+        val errorText = slice.error
+        if (!errorText.isNullOrBlank()) {
+            timelineErrorBanner(
+                error = errorText,
+                onRetry = { scope.launch { store.reloadTimeline(showSpinner = false) } },
+            )
+        }
+
+        when {
+            slice.loading && slice.entries.isEmpty() -> {
+                item(key = "loading", contentType = "skeleton") {
+                    TimelineLoadingSkeleton(showThumbnails = slice.showThumbnails)
+                }
+            }
+
+            slice.entries.isEmpty() -> {
+                item(key = "empty") {
+                    val selectedGroup = slice.selectedGroup
+                    val emptyMsg = when {
+                        slice.filter == EntryFilter.UNREAD -> if (selectedGroup == null) {
+                            "未读已读完，点右上角「仅未读」可切换查看全部文章。"
+                        } else {
+                            "「$selectedGroup」的未读已读完，点右上角「仅未读」可切换查看全部文章。"
+                        }
+                        else -> if (selectedGroup == null) {
+                            "下拉刷新，或前往「订阅」页添加订阅源。"
+                        } else {
+                            "「$selectedGroup」里还没有文章，下拉刷新试试。"
+                        }
+                    }
+                    TimelineEmptyState(message = emptyMsg, slate = slate)
+                }
+            }
+
+            else -> {
+                timelineEntriesSection(
+                    sectionKey = "entries",
+                    entries = slice.entries,
+                    serverBase = slice.normalizedBase,
+                    showThumbnails = slice.showThumbnails,
+                    showHiddenReason = false,
+                    imageLoader = imageLoader,
+                    blue = blue,
+                    amber = amber,
+                    slate = slate,
+                    expandedCollapsedIds = expandedCollapsedIds,
+                    onExpandCollapsed = { entry ->
+                        expandedCollapsedIds = expandedCollapsedIds + entry.id
+                    },
+                    onOpenEntry = { entry ->
+                        val navIds = slice.entries
+                            .filter { it.ruleState != "hidden" }
+                            .map { it.id }
+                        store.setArticleNavIds(navIds)
+                        onOpenArticle(entry.id)
+                    },
+                    onLabelClick = { lbl ->
+                        scope.launch {
+                            store.selectLabel(if (slice.selectedLabel == lbl) null else lbl)
+                        }
+                    },
+                    onHostFallback = { host -> store.reportImgHost(host) },
+                    onLongPress = { entry ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        actionEntry = entry
+                        actionSheet.show()
+                    },
+                    scope = scope,
+                    store = store,
+                    toast = toast,
+                    loadMoreState = loadMoreState,
+                    onLoadMore = { scope.launch { store.loadMore() } },
+                    footer = if (groupChips.isEmpty()) {
+                        TIMELINE_SWIPE_FOOTER
+                    } else {
+                        "右滑星标，左滑标为已读/未读，长按文章批量标为已读，长按上方分组胶囊整组标为已读。"
+                    },
+                )
+            }
+        }
+    }
 
     val targetEntry = actionEntry
 
@@ -330,94 +375,64 @@ fun TimelineScreen(
         state = actionSheet,
         entry = targetEntry,
         onMarkAboveRead = { e ->
-            markRangeReadWithUndo(scope, store, toast, state.entries, e.id, above = true)
+            markRangeReadWithUndo(scope, store, toast, slice.entries, e.id, above = true)
         },
         onMarkBelowRead = { e ->
-            markRangeReadWithUndo(scope, store, toast, state.entries, e.id, above = false)
+            markRangeReadWithUndo(scope, store, toast, slice.entries, e.id, above = false)
         },
     )
 }
 
 /**
- * 阅读页标题区下的筛选行：最左是未读/全部图标开关（只放图标），后面是分组胶囊「全部分组」打头，
- * 再是各分组（未读数、横向可滑、单行滚动；选中只由点按可见胶囊触发）。
- * 整行放在会随列表滚动滚走的头部槽位里，往下读文章时自动滚出视野；点胶囊切换筛选，
- * 长按任意一颗把该分组整体标为已读（「全部分组」= 全部标为已读），读屏用户可从操作菜单触发同一动作。
+ * 阅读页标题区下的分组筛选行：纯 Squircle 分组胶囊，分组名与未读数分层显示。
+ * 长按任意一颗把该分组整体标为已读（「全部分组」= 全部标为已读）。
  */
 @Composable
 private fun GroupFilterChipRow(
     chips: List<GroupFilterChip>,
     selectedGroup: String?,
-    unreadOnly: Boolean,
-    accent: Color,
-    onToggleUnread: () -> Unit,
     onSelect: (String?) -> Unit,
     onMarkGroupRead: (String?) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val cs = MiuixTheme.colorScheme
-    Row(
+    AppChipGroup(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(0.dp),
     ) {
-        // 未读/全部：眼睛斜杠=只看未读（隐藏已读，浅蓝底 + 蓝图标），眼睛=显示全部（透明底 + 中性图标）
-        AppCapsuleSurface(
-            onClick = onToggleUnread,
-            color = if (unreadOnly) softTint(accent) else Color.Transparent,
-            contentColor = if (unreadOnly) accent else cs.onSurfaceVariantSummary,
-            modifier = Modifier
-                .size(36.dp)
-                .semantics {
-                    contentDescription = if (unreadOnly) "只看未读，点击显示全部" else "显示全部，点击只看未读"
-                    stateDescription = if (unreadOnly) "只看未读" else "显示全部"
-                },
-        ) {
-            AppIcon(
-                name = if (unreadOnly) "eye-off" else "eye",
-                size = 18.dp,
-                tint = if (unreadOnly) accent else cs.onSurfaceVariantSummary,
-            )
-        }
-        // 标题区本身已带 12dp 页边距：contentPadding 归零，胶囊左缘才和下方卡片对齐
-        AppChipGroup(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(0.dp),
-        ) {
-            chips.forEach { chip ->
-                val chipKey = chip.group ?: "all"
-                key(chipKey) {
-                    val description = if (chip.group == null) {
-                        "全部分组，未读 ${chip.unreadCount} 篇"
-                    } else {
-                        "分组 ${chip.title}，未读 ${chip.unreadCount} 篇"
-                    }
-                    val markReadLabel = if (chip.group == null) {
-                        "把全部文章标为已读"
-                    } else {
-                        "把「${chip.title}」分组标为已读"
-                    }
-                    Box(
-                        modifier = Modifier.onLongPressOverlay("group-chip-$chipKey") {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onMarkGroupRead(chip.group)
+        chips.forEach { chip ->
+            val chipKey = chip.group ?: "all"
+            key(chipKey) {
+                val description = if (chip.group == null) {
+                    "全部分组，未读 ${chip.unreadCount} 篇"
+                } else {
+                    "分组 ${chip.title}，未读 ${chip.unreadCount} 篇"
+                }
+                val markReadLabel = if (chip.group == null) {
+                    "把全部文章标为已读"
+                } else {
+                    "把「${chip.title}」分组标为已读"
+                }
+                Box(
+                    modifier = Modifier.onLongPressOverlay("group-chip-$chipKey") {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onMarkGroupRead(chip.group)
+                    },
+                ) {
+                    AppChip(
+                        label = chip.title,
+                        badge = chip.unreadCount.toString(),
+                        selected = selectedGroup == chip.group,
+                        onClick = { onSelect(chip.group) },
+                        modifier = Modifier.semantics {
+                            contentDescription = description
+                            customActions = listOf(
+                                CustomAccessibilityAction(markReadLabel) {
+                                    onMarkGroupRead(chip.group)
+                                    true
+                                },
+                            )
                         },
-                    ) {
-                        AppChip(
-                            label = "${chip.title} ${chip.unreadCount}",
-                            selected = selectedGroup == chip.group,
-                            onClick = { onSelect(chip.group) },
-                            modifier = Modifier.semantics {
-                                contentDescription = description
-                                customActions = listOf(
-                                    CustomAccessibilityAction(markReadLabel) {
-                                        onMarkGroupRead(chip.group)
-                                        true
-                                    },
-                                )
-                            },
-                        )
-                    }
+                    )
                 }
             }
         }

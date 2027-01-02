@@ -168,7 +168,7 @@ fun HomeTabHost(
         CompositionLocalProvider(LocalAppBottomBarInset provides bottomInset) {
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = tabs.size,
+                beyondViewportPageCount = 1,
                 userScrollEnabled = false,
                 modifier = Modifier
                     .fillMaxSize()

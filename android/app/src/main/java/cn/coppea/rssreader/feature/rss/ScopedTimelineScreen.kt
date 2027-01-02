@@ -34,6 +34,8 @@ import cn.coppea.rssreader.core.ui.rememberAppSheetState
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.DropdownDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
@@ -42,6 +44,24 @@ import top.yukonga.miuix.kmp.menu.WindowIconDropdownMenu
 
 private val SCOPED_FILTERS = listOf(EntryFilter.UNREAD, EntryFilter.ALL, EntryFilter.STARRED)
 private val SCOPED_FILTER_LABELS = persistentListOf("未读", "全部", "星标")
+
+private data class ScopedTimelineSlice(
+    val isReady: Boolean = false,
+    val normalizedBase: String = "",
+    val showThumbnails: Boolean = true,
+    val defaultFilter: EntryFilter = EntryFilter.UNREAD,
+    val currentFeed: FeedDto? = null,
+    val entryStateOverrides: Map<Long, Pair<Boolean, Boolean>> = emptyMap(),
+)
+
+private fun buildScopedTimelineSlice(st: RssUiState, feedId: Long?): ScopedTimelineSlice = ScopedTimelineSlice(
+    isReady = st.config.isReady,
+    normalizedBase = st.config.normalizedBase,
+    showThumbnails = st.prefs.showThumbnails,
+    defaultFilter = st.prefs.defaultFilter,
+    currentFeed = feedId?.let { id -> st.feeds.firstOrNull { it.id == id } },
+    entryStateOverrides = st.entryStateOverrides,
+)
 
 @Composable
 fun ScopedTimelineScreen(
@@ -55,7 +75,15 @@ fun ScopedTimelineScreen(
     onOpenRules: () -> Unit = {},
     onFeedDeleted: () -> Unit = {},
 ) {
-    val state by store.state.collectAsState()
+    val initialSlice = remember(store, route.feedId) {
+        buildScopedTimelineSlice(store.state.value, route.feedId)
+    }
+    val sliceFlow = remember(store, route.feedId) {
+        store.state
+            .map { buildScopedTimelineSlice(it, route.feedId) }
+            .distinctUntilChanged()
+    }
+    val slice by sliceFlow.collectAsState(initial = initialSlice)
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
@@ -67,7 +95,7 @@ fun ScopedTimelineScreen(
         val initial = when {
             isLocked -> EntryFilter.fromWire(route.filterWire)
             !route.filterWire.isNullOrBlank() -> EntryFilter.fromWire(route.filterWire)
-            else -> state.prefs.defaultFilter
+            else -> slice.defaultFilter
         }
         mutableStateOf(if (!isLocked && initial == EntryFilter.HIDDEN) EntryFilter.UNREAD else initial)
     }
@@ -87,7 +115,7 @@ fun ScopedTimelineScreen(
     val editorSheet = rememberAppSheetState()
     val actionSheet = rememberAppSheetState()
 
-    val currentFeed = route.feedId?.let { id -> state.feeds.firstOrNull { it.id == id } }
+    val currentFeed = slice.currentFeed
     val screenTitle = currentFeed?.let { RssFormatters.displayFeedName(it.title, it.siteUrl) } ?: route.title
     val groupName = if (currentFeed == null && !isLocked) route.group?.takeIf { it.isNotBlank() } else null
 
@@ -130,8 +158,8 @@ fun ScopedTimelineScreen(
         if (reset) loading = false else loadingMore = false
     }
 
-    LaunchedEffect(route.feedId, route.group, activeFilter, selectedLabel, searchQuery, state.config.isReady) {
-        if (state.config.isReady) {
+    LaunchedEffect(route.feedId, route.group, activeFilter, selectedLabel, searchQuery, slice.isReady) {
+        if (slice.isReady) {
             loadPage(reset = true)
         }
     }
@@ -141,17 +169,15 @@ fun ScopedTimelineScreen(
         searchQuery = searchInput.trim()
     }
 
-    val displayedEntries = remember(entries, state.entryStateOverrides) {
-        val overridden = entries.map { it.withStateOverride(state.entryStateOverrides) }
+    val displayedEntries = remember(entries, slice.entryStateOverrides) {
+        val overridden = entries.map { it.withStateOverride(slice.entryStateOverrides) }
         // 星标列表里取消星标后立即移除该条，不必等重新拉取。
         if (isStarredLocked) overridden.filter { it.starred } else overridden
     }
 
-    val orange = appTone(AppTone.Orange)
     val blue = appTone(AppTone.Blue)
     val amber = appTone(AppTone.Amber)
     val slate = appTone(AppTone.Slate)
-    val purple = appTone(AppTone.Purple)
 
     val selectedFilterIdx = SCOPED_FILTERS.indexOf(activeFilter).coerceAtLeast(0)
 
@@ -171,6 +197,7 @@ fun ScopedTimelineScreen(
     MiuixLazyScaffold(
         title = screenTitle,
         listState = listState,
+        contentSpacing = 10.dp,
         navigationIcon = { MiuixBackButton() },
         actions = {
             val menuTint = DropdownDefaults.dropdownColors().contentColor
@@ -311,8 +338,8 @@ fun ScopedTimelineScreen(
 
         when {
             loading && displayedEntries.isEmpty() -> {
-                item(key = "loading") {
-                    TimelineLoadingItem()
+                item(key = "loading", contentType = "skeleton") {
+                    TimelineLoadingSkeleton(showThumbnails = slice.showThumbnails)
                 }
             }
 
@@ -332,15 +359,13 @@ fun ScopedTimelineScreen(
                 timelineEntriesSection(
                     sectionKey = "scoped-entries",
                     entries = displayedEntries,
-                    serverBase = state.config.normalizedBase,
-                    showThumbnails = state.prefs.showThumbnails,
+                    serverBase = slice.normalizedBase,
+                    showThumbnails = slice.showThumbnails,
                     showHiddenReason = isHiddenLocked,
                     imageLoader = imageLoader,
-                    orange = orange,
                     blue = blue,
                     amber = amber,
                     slate = slate,
-                    purple = purple,
                     expandedCollapsedIds = expandedCollapsedIds,
                     onExpandCollapsed = { entry ->
                         expandedCollapsedIds = expandedCollapsedIds + entry.id

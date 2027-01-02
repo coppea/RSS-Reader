@@ -129,6 +129,7 @@ fun AppSwipeRow(
     fullSwipe: Boolean = true,
     fullSwipeFraction: Float = 0.6f,
     actionWidth: Dp = 76.dp,
+    actionShape: Shape = AppCapsuleShape,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -422,6 +423,7 @@ fun AppSwipeRow(
                 inset = metrics.edgeInset,
                 gap = metrics.gap,
                 fromEnd = true,
+                shape = actionShape,
                 onFire = { action -> fire(action, -1) },
             )
         }
@@ -438,6 +440,7 @@ fun AppSwipeRow(
                 inset = metrics.edgeInset,
                 gap = metrics.gap,
                 fromEnd = false,
+                shape = actionShape,
                 onFire = { action -> fire(action, 1) },
             )
         }
@@ -477,6 +480,7 @@ private fun BoxScope.SwipeActionsLayer(
     inset: Float,
     gap: Float,
     fromEnd: Boolean,
+    shape: Shape,
     onFire: (AppSwipeAction) -> Unit,
 ) {
     Layout(
@@ -507,7 +511,7 @@ private fun BoxScope.SwipeActionsLayer(
                         ((rect.width - natural * 0.55f) / (natural * 0.4f)).coerceIn(0f, 1f)
                     },
                     pulse = { pulse(keyBase(index)) },
-                    shape = AppCapsuleShape,
+                    shape = shape,
                     onClick = { onFire(action) },
                 )
             }

@@ -6,6 +6,7 @@ import cn.coppea.rssreader.feature.rss.AiSettingsPublicDto
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
 import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.EntryFilter
+import cn.coppea.rssreader.feature.rss.EntrySummaryDto
 import cn.coppea.rssreader.feature.rss.FeedDto
 import cn.coppea.rssreader.feature.rss.OpmlImportResultDto
 import cn.coppea.rssreader.feature.rss.ReaderPrefs
@@ -15,6 +16,7 @@ import cn.coppea.rssreader.feature.rss.RuleDto
 import cn.coppea.rssreader.feature.rss.RuleHitDto
 import cn.coppea.rssreader.feature.rss.TimelineResponseDto
 import cn.coppea.rssreader.feature.rss.articleHasExtractedBody
+import cn.coppea.rssreader.feature.rss.buildTimelineEntryRowModel
 import cn.coppea.rssreader.feature.rss.canEditArticleFeed
 import cn.coppea.rssreader.feature.rss.formatFindMatchCounter
 import cn.coppea.rssreader.feature.rss.resolveArticleBody
@@ -314,5 +316,50 @@ class RssModelsAndHtmlTest {
         assertEquals(LoadMoreState.Idle, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = null, hasMore = true))
         assertEquals(LoadMoreState.End, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = null, hasMore = false))
         assertEquals(LoadMoreState.End, resolveLoadMoreState(loadingFirstPage = false, loadingMore = false, loadMoreError = "  ", hasMore = false))
+    }
+
+    @Test
+    fun buildsImmutableTimelineEntryRowModel() {
+        val now = 1_700_000_000_000L
+        val entry = EntrySummaryDto(
+            id = 77L,
+            feedId = 2L,
+            feedTitle = "   ",
+            feedSiteUrl = "https://blog.example.com",
+            title = "",
+            snippet = "  摘要内容  ",
+            publishedAt = now - 180_000L,
+            read = false,
+            starred = true,
+            hasVideo = true,
+            thumbnailUrl = "/thumb.jpg",
+            thumbnailProxyUrl = "/img?u=thumb",
+            thumbnailHost = "blog.example.com",
+            labels = listOf("深度", "精选", "多余"),
+            ruleHits = listOf(RuleHitDto(ruleId = 1L, ruleName = "规则甲")),
+        )
+
+        val normal = buildTimelineEntryRowModel(
+            entry = entry,
+            serverBase = "https://rss.example.com/",
+            showHiddenReason = false,
+            nowMs = now,
+        )
+        assertEquals("无标题", normal.title)
+        assertEquals("摘要内容", normal.snippet)
+        assertEquals("blog.example.com", normal.feedLabel)
+        assertEquals("3 分钟前", normal.relTime)
+        assertEquals("https://rss.example.com/thumb.jpg", normal.directThumb)
+        assertEquals("https://rss.example.com/img?u=thumb", normal.proxyThumb)
+        assertEquals(listOf("深度", "精选"), normal.labels)
+        assertEquals(null, normal.hiddenReason)
+
+        val hidden = buildTimelineEntryRowModel(
+            entry = entry,
+            serverBase = "https://rss.example.com",
+            showHiddenReason = true,
+            nowMs = now,
+        )
+        assertEquals("命中规则：规则甲", hidden.hiddenReason)
     }
 }

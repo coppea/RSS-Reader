@@ -1,7 +1,8 @@
 package cn.coppea.rssreader.core.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,12 +14,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -26,14 +27,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import cn.coppea.rssreader.core.theme.appIsDark
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * B6 自建筛选/标签胶囊（替换旧 `MochiChip` / `MochiChipGroup`）：
- * 未选中 = 中性半透明底 + onSurface 文字；选中 = primary 底 + onPrimary 文字（与旧配色口径一致）。
- * 组只做单行横向滚动，不做换行；选中只由用户点按当前可见的胶囊触发，因此不需要自动滚入视野。
+ * Squircle-styled filter chip group aligned with miuix / HyperOS surfaces.
+ * Unselected chips sit on `surfaceContainer`; selected chips switch to `primary`
+ * with an animated color transition. Optional [badge] renders with lighter weight/alpha.
  */
 @Composable
 fun AppChipGroup(
@@ -59,20 +60,35 @@ fun AppChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    badge: String? = null,
     enabled: Boolean = true,
 ) {
     val cs = MiuixTheme.colorScheme
-    val container = if (selected) {
-        cs.primary
-    } else {
-        cs.onSurfaceVariantSummary.copy(alpha = if (appIsDark()) 0.18f else 0.10f)
-    }
-    val contentColor = if (selected) cs.onPrimary else cs.onSurface
+    val container by animateColorAsState(
+        targetValue = if (selected) cs.primary else cs.surfaceContainer,
+        animationSpec = tween(durationMillis = 150),
+        label = "chipBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) cs.onPrimary else cs.onSurface,
+        animationSpec = tween(durationMillis = 150),
+        label = "chipText",
+    )
+    val footnote = MiuixTheme.textStyles.footnote1
+    val labelStyle = remember(footnote) { footnote.copy(fontWeight = FontWeight.SemiBold) }
+    val badgeStyle = remember(footnote) { footnote.copy(fontWeight = FontWeight.Medium) }
+
     Box(
         modifier = modifier
             .then(if (!enabled) Modifier.alpha(0.38f) else Modifier)
-            .clip(AppCapsuleShape)
-            .background(container)
+            .squircleBackground(
+                color = container,
+                topStart = 12.dp,
+                topEnd = 12.dp,
+                bottomEnd = 12.dp,
+                bottomStart = 12.dp,
+            )
+            .clip(appRoundedShape(12.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = LocalIndication.current,
@@ -85,13 +101,36 @@ fun AppChip(
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            softWrap = false,
-        )
+        if (badge != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = labelStyle,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                )
+                Text(
+                    text = badge,
+                    style = badgeStyle,
+                    color = contentColor.copy(alpha = if (selected) 0.85f else 0.58f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        } else {
+            Text(
+                text = label,
+                style = labelStyle,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+            )
+        }
     }
 }

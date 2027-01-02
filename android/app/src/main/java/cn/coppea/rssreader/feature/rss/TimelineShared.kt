@@ -1,10 +1,17 @@
 package cn.coppea.rssreader.feature.rss
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -19,20 +26,20 @@ import cn.coppea.rssreader.core.ui.LoadMoreState
 import cn.coppea.rssreader.core.ui.MiuixDialog
 import cn.coppea.rssreader.core.ui.MiuixDialogAction
 import cn.coppea.rssreader.core.ui.MiuixDialogActionRole
-import cn.coppea.rssreader.core.ui.MiuixListRow
-import cn.coppea.rssreader.core.ui.MiuixListTrailingValue
-import cn.coppea.rssreader.core.ui.miuixListSection
+import cn.coppea.rssreader.core.ui.appRoundedShape
+import cn.coppea.rssreader.core.ui.miuixErrorBanner
 import cn.coppea.rssreader.core.ui.onLongPressOverlay
-import cn.coppea.rssreader.core.ui.rows
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 时间线行左右滑「松手即执行」的武装阈值：滑过行宽 1/4 即触发（实际取 max(行宽×0.25, 按钮槽宽+32dp)）。
- * 自研 [AppSwipeRow] 默认 0.6 约需滑 60% 行宽，这里显式传 0.25 配合 [TimelineSwipeActionWidth]，K90 上约 100dp。
  */
 internal const val TimelineSwipeFullFraction = 0.25f
 
@@ -63,7 +70,6 @@ internal fun buildTimelineReadAction(
             store.setEntryState(entry.id, read = targetRead)
                 .onSuccess {
                     if (targetRead) {
-                        // 轻滑即标已读后，在「未读」列表里这一行会立刻消失，给一次撤销兜底误触。
                         toast.showUndo("已标为已读", "撤销") {
                             scope.launch {
                                 store.setEntryState(entry.id, read = false)
@@ -103,13 +109,18 @@ internal fun buildTimelineStarAction(
                 .onFailure { toast.show("更新失败", subtitle = it.message) }
         }
     },
-    icon = { tint -> AppIcon("star", size = 18.dp, tint = tint) },
+    icon = { tint ->
+        AppIcon(
+            name = if (entry.starred) "star" else "star-filled",
+            size = 18.dp,
+            tint = tint,
+        )
+    },
 )
 
 /**
  * 全部标为已读，并在成功后给「撤销」toast：
  * 先用当前未读列表预取受影响文章 id，撤销时用 batchSetEntryState 把这些文章恢复未读。
- * 服务端 batch-state 单次最多接收 500 个 id，撤销按 500 分批提交。
  */
 internal fun markAllReadWithUndo(
     scope: CoroutineScope,
@@ -153,30 +164,68 @@ internal fun markAllReadWithUndo(
 }
 
 internal fun LazyListScope.timelineErrorBanner(error: String, onRetry: () -> Unit) {
-    miuixListSection(key = "error-banner") {
-        row(key = "error-banner-row") {
-            MiuixListRow(
-                title = "加载失败",
-                subtitle = error,
-                trailing = {
-                    MiuixListTrailingValue("重试")
-                },
-                onClick = onRetry,
-            )
+    miuixErrorBanner(
+        key = "error-banner",
+        title = "加载失败",
+        message = error,
+        onRetry = onRetry,
+    )
+}
+
+@Composable
+internal fun TimelineLoadingSkeleton(showThumbnails: Boolean = true) {
+    val placeholder = MiuixTheme.colorScheme.surfaceContainerHigh
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        repeat(5) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SkeletonBar(color = placeholder, widthFraction = 0.92f, heightDp = 15)
+                        SkeletonBar(color = placeholder, widthFraction = 0.68f, heightDp = 15)
+                        SkeletonBar(color = placeholder, widthFraction = 0.42f, heightDp = 12)
+                    }
+                    if (showThumbnails) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 84.dp, height = 62.dp)
+                                .squircleBackground(
+                                    color = placeholder,
+                                    topStart = 12.dp,
+                                    topEnd = 12.dp,
+                                    bottomEnd = 12.dp,
+                                    bottomStart = 12.dp,
+                                ),
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-internal fun TimelineLoadingItem() {
+private fun SkeletonBar(color: Color, widthFraction: Float, heightDp: Int) {
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 64.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        CircularProgressIndicator(size = 24.dp)
-    }
+            .fillMaxWidth(widthFraction)
+            .height(heightDp.dp)
+            .squircleBackground(
+                color = color,
+                topStart = 6.dp,
+                topEnd = 6.dp,
+                bottomEnd = 6.dp,
+                bottomStart = 6.dp,
+            ),
+    )
 }
 
 @Composable
@@ -189,6 +238,10 @@ internal fun TimelineEmptyState(message: String, slate: Color) {
     )
 }
 
+/**
+ * 1A: Per-article independent miuix Squircle cards with remembered row models
+ * and swipe actions for smooth scrolling and clean visual hierarchy.
+ */
 internal fun LazyListScope.timelineEntriesSection(
     sectionKey: String,
     entries: List<EntrySummaryDto>,
@@ -196,11 +249,9 @@ internal fun LazyListScope.timelineEntriesSection(
     showThumbnails: Boolean,
     showHiddenReason: Boolean,
     imageLoader: ImageLoader,
-    orange: Color,
     blue: Color,
     amber: Color,
     slate: Color,
-    purple: Color,
     expandedCollapsedIds: Set<Long>,
     onExpandCollapsed: (EntrySummaryDto) -> Unit,
     onOpenEntry: (EntrySummaryDto) -> Unit,
@@ -214,74 +265,104 @@ internal fun LazyListScope.timelineEntriesSection(
     onLoadMore: () -> Unit,
     footer: String = TIMELINE_SWIPE_FOOTER,
 ) {
-    miuixListSection(
-        key = sectionKey,
-        footer = footer,
-    ) {
-        rows(entries, key = { it.id }) { entry ->
-            val isCollapsed = entry.ruleState == "collapsed" && entry.id !in expandedCollapsedIds
-            AppSwipeRow(
-                actions = listOf(
-                    buildTimelineReadAction(
-                        entry = entry,
-                        blue = blue,
-                        slate = slate,
-                        scope = scope,
-                        store = store,
-                        toast = toast,
-                    ),
+    val swipeShape = appRoundedShape(14.dp)
+
+    items(
+        items = entries,
+        key = { entry -> "$sectionKey:${entry.id}" },
+        contentType = { entry ->
+            if (entry.ruleState == "collapsed" && entry.id !in expandedCollapsedIds) {
+                "collapsed-entry"
+            } else {
+                "article-card"
+            }
+        },
+    ) { entry ->
+        val isCollapsed = entry.ruleState == "collapsed" && entry.id !in expandedCollapsedIds
+        val model = remember(entry, serverBase, showHiddenReason) {
+            buildTimelineEntryRowModel(
+                entry = entry,
+                serverBase = serverBase,
+                showHiddenReason = showHiddenReason,
+            )
+        }
+        val trailingActions = remember(entry.id, entry.read, blue, slate) {
+            listOf(
+                buildTimelineReadAction(
+                    entry = entry,
+                    blue = blue,
+                    slate = slate,
+                    scope = scope,
+                    store = store,
+                    toast = toast,
                 ),
-                leadingActions = listOf(
-                    buildTimelineStarAction(
-                        entry = entry,
-                        amber = amber,
-                        scope = scope,
-                        store = store,
-                        toast = toast,
-                    ),
+            )
+        }
+        val leadingActions = remember(entry.id, entry.starred, amber) {
+            listOf(
+                buildTimelineStarAction(
+                    entry = entry,
+                    amber = amber,
+                    scope = scope,
+                    store = store,
+                    toast = toast,
                 ),
-                fullSwipeFraction = TimelineSwipeFullFraction,
-                actionWidth = TimelineSwipeActionWidth,
+            )
+        }
+
+        AppSwipeRow(
+            actions = trailingActions,
+            leadingActions = leadingActions,
+            fullSwipeFraction = TimelineSwipeFullFraction,
+            actionWidth = TimelineSwipeActionWidth,
+            actionShape = swipeShape,
+        ) {
+            Box(
+                modifier = Modifier.onLongPressOverlay(entry.id) {
+                    onLongPress(entry)
+                },
             ) {
-                Box(
-                    modifier = Modifier.onLongPressOverlay(entry.id) {
-                        onLongPress(entry)
-                    },
-                ) {
-                    if (isCollapsed) {
-                        CollapsedEntryRow(
-                            entry = entry,
-                            slate = slate,
-                            onExpand = { onExpandCollapsed(entry) },
-                        )
-                    } else {
-                        TimelineEntryRow(
-                            entry = entry,
-                            serverBase = serverBase,
-                            showThumbnail = showThumbnails,
-                            showHiddenReason = showHiddenReason,
-                            imageLoader = imageLoader,
-                            orange = orange,
-                            blue = blue,
-                            amber = amber,
-                            purple = purple,
-                            onHostFallback = onHostFallback,
-                            onLabelClick = onLabelClick,
-                            onClick = { onOpenEntry(entry) },
-                        )
-                    }
+                if (isCollapsed) {
+                    CollapsedEntryRow(
+                        entry = entry,
+                        slate = slate,
+                        onExpand = { onExpandCollapsed(entry) },
+                    )
+                } else {
+                    TimelineEntryRow(
+                        model = model,
+                        showThumbnail = showThumbnails,
+                        imageLoader = imageLoader,
+                        amber = amber,
+                        onHostFallback = onHostFallback,
+                        onLabelClick = onLabelClick,
+                        onClick = { onOpenEntry(entry) },
+                    )
                 }
             }
         }
+    }
 
-        row(key = "load-more") {
-            AppLoadMore(
-                state = loadMoreState,
-                onLoadMore = onLoadMore,
-                retryText = "重试",
-                loadText = "加载更多",
-                loadingText = "加载更多…",
-                endText = "已全部加载",
+    item(key = "$sectionKey:load-more", contentType = "load-more") {
+        AppLoadMore(
+            state = loadMoreState,
+            onLoadMore = onLoadMore,
+            retryText = "重试",
+            loadText = "加载更多",
+            loadingText = "加载更多…",
+            endText = "已全部加载",
+        )
+    }
+
+    if (footer.isNotBlank()) {
+        item(key = "$sectionKey:footer", contentType = "footer") {
+            Text(
+                text = footer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
     }

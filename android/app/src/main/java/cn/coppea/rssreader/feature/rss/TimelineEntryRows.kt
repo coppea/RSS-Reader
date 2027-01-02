@@ -1,21 +1,19 @@
 package cn.coppea.rssreader.feature.rss
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,12 +25,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import cn.coppea.rssreader.core.theme.surfaceVariantTint
+import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.AppCapsuleShape
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppPill
@@ -45,7 +44,12 @@ import cn.coppea.rssreader.core.ui.appRoundedShape
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun EntrySummaryDto.withStateOverride(
@@ -59,6 +63,59 @@ internal fun EntrySummaryDto.withStateOverride(
     }
 }
 
+/**
+ * Immutable, pre-formatted row model for timeline cards so Compose can skip
+ * recomposing unchanged cards during scroll and sibling state mutations.
+ */
+@Immutable
+internal data class TimelineEntryRowModel(
+    val id: Long,
+    val title: String,
+    val snippet: String,
+    val feedLabel: String,
+    val relTime: String,
+    val read: Boolean,
+    val starred: Boolean,
+    val hasVideo: Boolean,
+    val directThumb: String?,
+    val proxyThumb: String?,
+    val thumbnailHost: String?,
+    val labels: ImmutableList<String>,
+    val hiddenReason: String?,
+)
+
+internal fun buildTimelineEntryRowModel(
+    entry: EntrySummaryDto,
+    serverBase: String,
+    showHiddenReason: Boolean,
+    nowMs: Long = System.currentTimeMillis(),
+): TimelineEntryRowModel {
+    val hiddenReason = if (showHiddenReason && entry.ruleHits.isNotEmpty()) {
+        entry.ruleHits
+            .mapNotNull { it.ruleName.trim().takeIf(String::isNotEmpty) }
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString("、")
+            ?.let { "命中规则：$it" }
+    } else {
+        null
+    }
+    return TimelineEntryRowModel(
+        id = entry.id,
+        title = entry.title.ifBlank { "无标题" },
+        snippet = entry.snippet.trim(),
+        feedLabel = RssFormatters.displayFeedName(entry.feedTitle, entry.feedSiteUrl),
+        relTime = RssFormatters.relativeTime(entry.publishedAt, nowMs),
+        read = entry.read,
+        starred = entry.starred,
+        hasVideo = entry.hasVideo,
+        directThumb = RssFormatters.resolveServerUrl(serverBase, entry.thumbnailUrl),
+        proxyThumb = RssFormatters.resolveServerUrl(serverBase, entry.thumbnailProxyUrl),
+        thumbnailHost = entry.thumbnailHost?.takeIf { it.isNotBlank() },
+        labels = entry.labels.take(2).toImmutableList(),
+        hiddenReason = hiddenReason,
+    )
+}
+
 @Composable
 internal fun CollapsedEntryRow(
     entry: EntrySummaryDto,
@@ -67,200 +124,247 @@ internal fun CollapsedEntryRow(
 ) {
     val cs = MiuixTheme.colorScheme
     val reason = entry.ruleHits.firstOrNull()?.ruleName?.takeIf { it.isNotBlank() } ?: "规则命中"
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = LocalIndication.current,
-                onClick = onExpand,
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppPill(text = "折叠", tint = slate)
-        Text(
-            text = entry.title.ifBlank { "无标题" },
-            style = MiuixTheme.textStyles.footnote1,
-            color = cs.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = reason,
-            style = MiuixTheme.textStyles.footnote1,
-            color = cs.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 92.dp),
-        )
-        AppIcon("chevron-down", size = 14.dp, tint = cs.onSurfaceVariantSummary)
+    Card(modifier = Modifier.fillMaxWidth()) {
+        BasicComponent(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onExpand,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppPill(text = "折叠", tint = slate)
+                Text(
+                    text = entry.title.ifBlank { "无标题" },
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = cs.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = reason,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = cs.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 92.dp),
+                )
+                AppIcon("chevron-down", size = 14.dp, tint = cs.onSurfaceVariantSummary)
+            }
+        }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TimelineEntryRow(
-    entry: EntrySummaryDto,
-    serverBase: String,
+    model: TimelineEntryRowModel,
     showThumbnail: Boolean,
-    showHiddenReason: Boolean,
     imageLoader: ImageLoader,
-    orange: Color,
-    blue: Color,
     amber: Color,
-    purple: Color,
     onHostFallback: (String) -> Unit,
     onLabelClick: ((String) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val cs = MiuixTheme.colorScheme
-    val feedLabel = remember(entry.feedTitle, entry.feedSiteUrl) {
-        RssFormatters.displayFeedName(entry.feedTitle, entry.feedSiteUrl)
-    }
-    val relTime = remember(entry.publishedAt) { RssFormatters.relativeTime(entry.publishedAt) }
+    var useProxy by remember(model.id) { mutableStateOf(false) }
+    val activeThumb = if (useProxy && model.proxyThumb != null) model.proxyThumb else model.directThumb
 
-    val directThumb = remember(entry.thumbnailUrl, serverBase) {
-        RssFormatters.resolveServerUrl(serverBase, entry.thumbnailUrl)
-    }
-    val proxyThumb = remember(entry.thumbnailProxyUrl, serverBase) {
-        RssFormatters.resolveServerUrl(serverBase, entry.thumbnailProxyUrl)
-    }
-    var useProxy by remember(entry.id) { mutableStateOf(false) }
-    val activeThumb = if (useProxy && proxyThumb != null) proxyThumb else directThumb
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = LocalIndication.current,
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+    Card(modifier = Modifier.fillMaxWidth()) {
+        BasicComponent(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onClick,
         ) {
-            Text(
-                text = entry.title.ifBlank { "无标题" },
-                style = MiuixTheme.textStyles.body1.copy(
-                    fontWeight = if (entry.read) FontWeight.Normal else FontWeight.Bold,
-                ),
-                color = if (entry.read) cs.onSurfaceVariantSummary else cs.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            if (entry.snippet.isNotBlank()) {
-                Text(
-                    text = entry.snippet,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = cs.onSurfaceVariantSummary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                if (!entry.read) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(AppCapsuleShape)
-                            .background(orange),
-                    )
-                }
-                Text(
-                    text = feedLabel,
-                    style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
-                    color = cs.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 148.dp),
-                )
-                if (relTime.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
-                        text = relTime,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = cs.onSurfaceVariantSummary.copy(alpha = 0.72f),
-                        maxLines = 1,
-                    )
-                }
-                if (entry.hasVideo) {
-                    AppPill(text = "视频", tint = purple)
-                }
-                if (entry.starred) {
-                    AppIcon("star", size = 13.dp, tint = amber)
-                }
-                entry.labels.take(2).forEach { label ->
-                    AppPill(
-                        text = label,
-                        tint = cs.primary,
-                        maxWidth = 96.dp,
-                        onClick = onLabelClick?.let { cb -> { cb(label) } },
-                    )
-                }
-            }
-
-            if (showHiddenReason && entry.ruleHits.isNotEmpty()) {
-                val hitNames = entry.ruleHits
-                    .mapNotNull { it.ruleName.takeIf(String::isNotBlank) }
-                    .joinToString("、")
-                if (hitNames.isNotEmpty()) {
-                    Text(
-                        text = "命中规则：$hitNames",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = amber,
-                        maxLines = 1,
+                        text = model.title,
+                        style = MiuixTheme.textStyles.body1.copy(
+                            fontWeight = if (model.read) FontWeight.Normal else FontWeight.SemiBold,
+                        ),
+                        color = if (model.read) cs.onSurfaceVariantSummary else cs.onSurface,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+
+                    if (model.snippet.isNotEmpty()) {
+                        Text(
+                            text = model.snippet,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = cs.onSurfaceVariantSummary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    // Single-line meta row (replaces FlowRow to eliminate secondary layout pass)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!model.read) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(AppCapsuleShape)
+                                    .background(cs.primary),
+                            )
+                        }
+                        Text(
+                            text = model.feedLabel,
+                            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                            color = cs.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (model.relTime.isNotEmpty()) {
+                            Text(
+                                text = model.relTime,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = cs.onSurfaceVariantSummary.copy(alpha = 0.72f),
+                                maxLines = 1,
+                            )
+                        }
+                        if (model.hasVideo) {
+                            Box(
+                                modifier = Modifier
+                                    .squircleBackground(
+                                        color = softTint(cs.primary),
+                                        topStart = 6.dp,
+                                        topEnd = 6.dp,
+                                        bottomEnd = 6.dp,
+                                        bottomStart = 6.dp,
+                                    )
+                                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                AppIcon("play", size = 11.dp, tint = cs.primary, contentDescription = "含视频")
+                            }
+                        }
+                        if (model.starred) {
+                            AppIcon("star-filled", size = 13.dp, tint = amber, contentDescription = "已星标")
+                        }
+                    }
+
+                    if (model.labels.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            model.labels.forEach { label ->
+                                TimelineLabelBadge(
+                                    text = label,
+                                    tint = cs.primary,
+                                    onClick = onLabelClick?.let { cb -> { cb(label) } },
+                                )
+                            }
+                        }
+                    }
+
+                    if (model.hiddenReason != null) {
+                        Text(
+                            text = model.hiddenReason,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = amber,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                if (showThumbnail && activeThumb != null) {
+                    val context = LocalContext.current
+                    val density = LocalDensity.current
+                    val thumbW = with(density) { 84.dp.roundToPx() }
+                    val thumbH = with(density) { 62.dp.roundToPx() }
+                    val imageRequest = remember(activeThumb, thumbW, thumbH) {
+                        ImageRequest.Builder(context)
+                            .data(activeThumb)
+                            .size(thumbW, thumbH)
+                            .crossfade(false)
+                            .build()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(width = 84.dp, height = 62.dp)
+                            .squircleBackground(
+                                color = cs.surfaceContainerHigh,
+                                topStart = 12.dp,
+                                topEnd = 12.dp,
+                                bottomEnd = 12.dp,
+                                bottomStart = 12.dp,
+                            )
+                            .clip(appRoundedShape(12.dp)),
+                    ) {
+                        AsyncImage(
+                            model = imageRequest,
+                            imageLoader = imageLoader,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            onError = {
+                                if (!useProxy && model.proxyThumb != null && model.proxyThumb != model.directThumb) {
+                                    useProxy = true
+                                    model.thumbnailHost?.let(onHostFallback)
+                                }
+                            },
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
                 }
             }
         }
+    }
+}
 
-        if (showThumbnail && activeThumb != null) {
-            val thumbShape = appRoundedShape(10.dp)
-            val context = LocalContext.current
-            val density = LocalDensity.current
-            val thumbW = with(density) { 76.dp.roundToPx() }
-            val thumbH = with(density) { 58.dp.roundToPx() }
-            val imageRequest = remember(activeThumb, thumbW, thumbH) {
-                ImageRequest.Builder(context)
-                    .data(activeThumb)
-                    .size(thumbW, thumbH)
-                    .crossfade(false)
-                    .build()
-            }
-            AsyncImage(
-                model = imageRequest,
-                imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onError = {
-                    if (!useProxy && proxyThumb != null && proxyThumb != directThumb) {
-                        useProxy = true
-                        entry.thumbnailHost?.takeIf { it.isNotBlank() }?.let(onHostFallback)
-                    }
-                },
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .size(width = 76.dp, height = 58.dp)
-                    .clip(thumbShape)
-                    .background(surfaceVariantTint()),
-            )
-        } else {
-            Spacer(Modifier.size(0.dp))
-        }
+@Composable
+private fun TimelineLabelBadge(
+    text: String,
+    tint: Color,
+    onClick: (() -> Unit)?,
+) {
+    val bg = softTint(tint)
+    val mod = Modifier
+        .widthIn(max = 104.dp)
+        .squircleBackground(
+            color = bg,
+            topStart = 6.dp,
+            topEnd = 6.dp,
+            bottomEnd = 6.dp,
+            bottomStart = 6.dp,
+        )
+        .clip(appRoundedShape(6.dp))
+        .then(
+            if (onClick != null) {
+                Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+            } else {
+                Modifier
+            },
+        )
+        .padding(horizontal = 7.dp, vertical = 2.dp)
+    Box(modifier = mod, contentAlignment = Alignment.Center) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
