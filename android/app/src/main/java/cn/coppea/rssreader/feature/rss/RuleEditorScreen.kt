@@ -1,7 +1,12 @@
 package cn.coppea.rssreader.feature.rss
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -9,11 +14,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import cn.coppea.rssreader.core.theme.AppTone
-import cn.coppea.rssreader.core.theme.appTone
-import cn.coppea.rssreader.core.ui.AppPill
+import cn.coppea.rssreader.core.ui.AppSegmentedControl
 import cn.coppea.rssreader.core.ui.AppToastState
 import cn.coppea.rssreader.core.ui.MiuixBarButton
 import cn.coppea.rssreader.core.ui.MiuixDialog
@@ -28,27 +33,19 @@ import cn.coppea.rssreader.core.ui.MiuixTextFieldRow
 import cn.coppea.rssreader.core.ui.SettingsErrorRow
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val RULE_SCOPES = listOf("global", "group", "feed")
-private val RULE_SCOPE_LABELS = persistentListOf("全局", "按分组", "按单源")
+@Immutable
+private data class RuleEditorSlice(
+    val rules: List<RuleDto>,
+    val feeds: List<FeedDto>,
+)
 
-private val RULE_MATCH_MODES = listOf("any", "all")
-private val RULE_MATCH_MODE_LABELS = persistentListOf("任一 (OR)", "全部 (AND)")
-
-private val RULE_FIELDS = listOf("title", "plain_text", "author", "url", "domain", "feed_title")
-private val RULE_FIELD_LABELS = persistentListOf("标题", "正文", "作者", "URL", "域名", "源名称")
-
-private val RULE_OPS = listOf("contains", "not_contains", "equals", "regex")
-private val RULE_OP_LABELS = persistentListOf("包含", "不包含", "等于", "正则")
-
-internal fun ruleFieldLabel(field: String): String =
-    RULE_FIELD_LABELS.getOrElse(RULE_FIELDS.indexOf(field)) { field }
-
-internal fun ruleOpLabel(op: String): String =
-    RULE_OP_LABELS.getOrElse(RULE_OPS.indexOf(op)) { op }
-
-/** 规则编辑表单的可比较快照，用来判断有没有未保存的修改（与 buildInput 的 trim 口径一致）。 */
+/** 规则编辑表单的可比较快照，用来判断有没有未保存的修改（与 buildRuleInputDto 的 trim 口径一致）。 */
 private data class RuleEditorSnapshot(
     val name: String,
     val scope: String,
@@ -79,12 +76,21 @@ fun RuleEditorScreen(
     toast: AppToastState,
     onDone: () -> Unit,
 ) {
-    val state by store.state.collectAsState()
+    val initialSlice = remember(store) {
+        val s = store.state.value
+        RuleEditorSlice(rules = s.rules, feeds = s.feeds)
+    }
+    val slice by remember(store) {
+        store.state
+            .map { s -> RuleEditorSlice(rules = s.rules, feeds = s.feeds) }
+            .distinctUntilChanged()
+    }.collectAsState(initial = initialSlice)
+
     val scope = rememberCoroutineScope()
     val isNew = ruleId == null
 
-    val initialRule = remember(ruleId, state.rules) {
-        if (ruleId == null) null else state.rules.firstOrNull { it.id == ruleId }
+    val initialRule = remember(ruleId, slice.rules) {
+        if (ruleId == null) null else slice.rules.firstOrNull { it.id == ruleId }
     }
 
     var hydrated by remember(ruleId) { mutableStateOf(isNew || initialRule != null) }
@@ -135,8 +141,6 @@ fun RuleEditorScreen(
     var errorText by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    val orange = appTone(AppTone.Orange)
-
     fun applyRule(rule: RuleDto) {
         name = rule.name
         ruleScope = rule.scope
@@ -178,6 +182,7 @@ fun RuleEditorScreen(
         label = actionLabel.trim(),
         replayAfter = replayAfter,
     )
+
     // 打开页面时的初始快照；编辑已有规则但本地还没有数据时为 null，等 loadRules 成功后补上
     var baseline by remember(ruleId) {
         mutableStateOf(if (hydrated) currentSnapshot() else null)
@@ -186,7 +191,7 @@ fun RuleEditorScreen(
     val dirty = baseline != null && currentSnapshot() != baseline
 
     LaunchedEffect(ruleId) {
-        if (state.feeds.isEmpty()) {
+        if (store.state.value.feeds.isEmpty()) {
             store.reloadFeeds()
         }
         if (!isNew && !hydrated) {
@@ -209,54 +214,44 @@ fun RuleEditorScreen(
         }
     }
 
-    val groups = remember(state.feeds) {
-        state.feeds
-            .map { it.groupName.trim().ifEmpty { "默认" } }
-            .distinct()
-            .sorted()
-    }
-    val feeds = state.feeds
+    val groups = remember(slice.feeds) { groupFeedNames(slice.feeds) }
+    val feeds = slice.feeds
     val feedLabels = remember(feeds) {
         feeds.map { RssFormatters.displayFeedName(it.title, it.siteUrl) }.toImmutableList()
     }
 
-    fun buildInput(): RuleInputDto = RuleInputDto(
-        name = name.trim(),
+    fun buildInput(): RuleInputDto = buildRuleInputDto(
+        name = name,
         scope = ruleScope,
-        feedId = if (ruleScope == "feed") selectedFeedId else null,
-        groupName = if (ruleScope == "group") selectedGroup.trim().takeIf { it.isNotEmpty() } else null,
-        priority = priorityText.trim().toIntOrNull() ?: 100,
+        selectedFeedId = selectedFeedId,
+        selectedGroup = selectedGroup,
+        priorityText = priorityText,
         enabled = enabled,
-        match = RuleMatchDto(
-            mode = matchMode,
-            conditions = conditions.filter { it.value.trim().isNotEmpty() },
-        ),
-        actions = RuleActionsDto(
-            hide = actionHide,
-            collapse = actionCollapse,
-            markRead = actionMarkRead,
-            star = actionStar,
-            label = actionLabel.trim().takeIf { it.isNotEmpty() },
-            autoExtract = actionAutoExtract,
-            skipAi = actionSkipAi,
-            autoSummary = actionAutoSummary,
-            autoTranslate = actionAutoTranslate,
-        ),
+        matchMode = matchMode,
+        conditions = conditions,
+        hide = actionHide,
+        collapse = actionCollapse,
+        markRead = actionMarkRead,
+        star = actionStar,
+        label = actionLabel,
+        autoExtract = actionAutoExtract,
+        skipAi = actionSkipAi,
+        autoSummary = actionAutoSummary,
+        autoTranslate = actionAutoTranslate,
         replayAfter = replayAfter,
     )
 
     fun save() {
         if (saving || loadingInitial) return
-        if (name.trim().isEmpty()) {
-            errorText = "请填写规则名称"
-            return
-        }
-        if (ruleScope == "group" && selectedGroup.trim().isEmpty()) {
-            errorText = "请选择生效分组"
-            return
-        }
-        if (ruleScope == "feed" && selectedFeedId == null) {
-            errorText = "请选择生效订阅源"
+        val validationError = validateRuleEditorInput(
+            name = name,
+            scope = ruleScope,
+            selectedGroup = selectedGroup,
+            selectedFeedId = selectedFeedId,
+            requireName = true,
+        )
+        if (validationError != null) {
+            errorText = validationError
             return
         }
         saving = true
@@ -282,12 +277,15 @@ fun RuleEditorScreen(
 
     fun runPreview() {
         if (previewing) return
-        if (ruleScope == "group" && selectedGroup.trim().isEmpty()) {
-            errorText = "请先选择生效分组"
-            return
-        }
-        if (ruleScope == "feed" && selectedFeedId == null) {
-            errorText = "请先选择生效订阅源"
+        val validationError = validateRuleEditorInput(
+            name = name,
+            scope = ruleScope,
+            selectedGroup = selectedGroup,
+            selectedFeedId = selectedFeedId,
+            requireName = false,
+        )
+        if (validationError != null) {
+            errorText = validationError
             return
         }
         previewing = true
@@ -333,11 +331,11 @@ fun RuleEditorScreen(
                     name = it
                     errorText = null
                 },
-                placeholder = "例如：默认内嵌原页 / 屏蔽推广",
+                placeholder = "例如：屏蔽推广 / 关注作者",
             )
-            MiuixPickerRow(
+            RuleSegmentedRow(
                 title = "作用域",
-                options = RULE_SCOPE_LABELS,
+                items = RULE_SCOPE_LABELS,
                 selectedIndex = RULE_SCOPES.indexOf(ruleScope).coerceAtLeast(0),
                 onSelect = { idx ->
                     val next = RULE_SCOPES.getOrElse(idx) { "global" }
@@ -399,9 +397,9 @@ fun RuleEditorScreen(
             header = "匹配条件",
             footer = "留空条件时，将命中当前作用域内的全部文章。",
         ) {
-            MiuixPickerRow(
+            RuleSegmentedRow(
                 title = "组合逻辑",
-                options = RULE_MATCH_MODE_LABELS,
+                items = RULE_MATCH_MODE_LABELS,
                 selectedIndex = RULE_MATCH_MODES.indexOf(matchMode).coerceAtLeast(0),
                 onSelect = { idx -> matchMode = RULE_MATCH_MODES.getOrElse(idx) { "any" } },
             )
@@ -471,18 +469,24 @@ fun RuleEditorScreen(
             }
         }
 
-        MiuixListSection(header = "执行动作") {
+        MiuixListSection(header = "列表与阅读动作") {
             MiuixSwitchRow(
                 title = "隐藏文章",
                 subtitle = "从默认阅读列表移入「规则隐藏」",
                 checked = actionHide,
-                onCheckedChange = { actionHide = it },
+                onCheckedChange = { checked ->
+                    actionHide = checked
+                    if (checked) actionCollapse = false
+                },
             )
             MiuixSwitchRow(
                 title = "折叠显示",
                 subtitle = "列表中收起为单行标题",
                 checked = actionCollapse,
-                onCheckedChange = { actionCollapse = it },
+                onCheckedChange = { checked ->
+                    actionCollapse = checked
+                    if (checked) actionHide = false
+                },
             )
             MiuixSwitchRow(
                 title = "自动标为已读",
@@ -494,6 +498,15 @@ fun RuleEditorScreen(
                 checked = actionStar,
                 onCheckedChange = { actionStar = it },
             )
+            MiuixTextFieldRow(
+                title = "打标签",
+                value = actionLabel,
+                onValueChange = { actionLabel = it },
+                placeholder = "可选，如：推广 / 必读",
+            )
+        }
+
+        MiuixListSection(header = "正文与 AI 动作") {
             MiuixSwitchRow(
                 title = "自动抓取原文",
                 subtitle = "入库时自动抓取正文",
@@ -504,23 +517,29 @@ fun RuleEditorScreen(
                 title = "跳过 AI 处理",
                 subtitle = "不自动触发总结和翻译",
                 checked = actionSkipAi,
-                onCheckedChange = { actionSkipAi = it },
+                onCheckedChange = { checked ->
+                    actionSkipAi = checked
+                    if (checked) {
+                        actionAutoSummary = false
+                        actionAutoTranslate = false
+                    }
+                },
             )
             MiuixSwitchRow(
                 title = "打开时自动总结",
                 checked = actionAutoSummary,
-                onCheckedChange = { actionAutoSummary = it },
+                onCheckedChange = { checked ->
+                    actionAutoSummary = checked
+                    if (checked) actionSkipAi = false
+                },
             )
             MiuixSwitchRow(
                 title = "打开时自动翻译",
                 checked = actionAutoTranslate,
-                onCheckedChange = { actionAutoTranslate = it },
-            )
-            MiuixTextFieldRow(
-                title = "打标签",
-                value = actionLabel,
-                onValueChange = { actionLabel = it },
-                placeholder = "可选，如：推广 / 必读",
+                onCheckedChange = { checked ->
+                    actionAutoTranslate = checked
+                    if (checked) actionSkipAi = false
+                },
             )
         }
 
@@ -547,13 +566,7 @@ fun RuleEditorScreen(
                     res.samples.forEach { sample ->
                         MiuixListRow(
                             title = sample.title.ifBlank { "无标题" },
-                            leading = {
-                                AppPill(
-                                    text = sample.feedTitle.ifBlank { "订阅源" },
-                                    tint = orange,
-                                    maxWidth = 96.dp,
-                                )
-                            },
+                            subtitle = sample.feedTitle.ifBlank { "订阅源" },
                         )
                     }
                 }
@@ -604,4 +617,31 @@ fun RuleEditorScreen(
     )
 
     SettingsLeaveGuard(form = form, dirty = dirty, onDiscard = onDone)
+}
+
+@Composable
+private fun RuleSegmentedRow(
+    title: String,
+    items: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.headline1.copy(fontWeight = FontWeight.Medium),
+            color = MiuixTheme.colorScheme.onBackground,
+        )
+        AppSegmentedControl(
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            items = items,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
