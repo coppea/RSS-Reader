@@ -427,10 +427,13 @@ private fun GroupFilterChipRow(
                     "把「${chip.title}」分组标为已读"
                 }
                 Box(
-                    modifier = Modifier.onLongPressOverlay("group-chip-$chipKey") {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onMarkGroupRead(chip.group)
-                    },
+                    modifier = Modifier.onLongPressOverlay(
+                        key = "group-chip-$chipKey",
+                        onLongPress = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onMarkGroupRead(chip.group)
+                        },
+                    ),
                 ) {
                     AppChip(
                         label = chip.title,
