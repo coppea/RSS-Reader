@@ -137,12 +137,12 @@ body[data-tr-mode="translated"] .tr-text {
   cursor: pointer;
 }
 
-/* 1B Inline AI summary card styled after miuix Card */
+/* 1B Inline AI summary card with miuix primary-tinted surface and border */
 .ai-summary-inline {
   margin: 14px 0 18px 0;
   border-radius: 16px;
-  border: none;
-  background: var(--card-bg);
+  border: 1px solid var(--summary-border);
+  background: var(--summary-bg);
   color: var(--fg);
   overflow: hidden;
   contain: layout style;

@@ -174,6 +174,8 @@ class RssModelsAndHtmlTest {
         assertTrue(html.contains("window.__applyAiSummary"))
         assertTrue(html.contains("bridge.onSummaryAction"))
         assertTrue(html.contains("--card-bg: "))
+        assertTrue(html.contains("--summary-bg: "))
+        assertTrue(html.contains("--summary-border: "))
         assertTrue(html.contains("--accent: "))
         assertFalse(html.contains("--ai-accent:"))
         assertFalse(html.contains("--ai-bg:"))

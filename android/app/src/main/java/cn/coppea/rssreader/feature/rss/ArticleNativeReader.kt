@@ -3,6 +3,7 @@ package cn.coppea.rssreader.feature.rss
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -188,6 +189,8 @@ internal fun ArticleNativeReader(
     val pageBg = if (isDark) Color.Black else Color.White
     val cardBg = if (isDark) cs.surfaceContainer else cs.surfaceContainerHigh
     val cardBgElevated = if (isDark) cs.surfaceContainerHigh else cs.surfaceContainer
+    val summaryBg = cs.primary.copy(alpha = if (isDark) 0.14f else 0.06f)
+    val summaryBorder = cs.primary.copy(alpha = if (isDark) 0.28f else 0.16f)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = 0)
     val bodyLineHeightSp = (fontSizeSp * lineHeight).sp
     val bodyStyle = TextStyle(
@@ -441,7 +444,8 @@ internal fun ArticleNativeReader(
                         loading = summaryLoading,
                         error = summaryError,
                         markdown = summaryMarkdown,
-                        cardBg = cardBg,
+                        containerColor = summaryBg,
+                        borderColor = summaryBorder,
                         onAction = onSummaryAction,
                     )
 
@@ -886,23 +890,19 @@ private fun NativeAiSummaryCard(
     loading: Boolean,
     error: String?,
     markdown: String,
-    cardBg: Color,
+    containerColor: Color,
+    borderColor: Color,
     onAction: (String) -> Unit,
 ) {
     val cs = MiuixTheme.colorScheme
     val hasText = markdown.isNotBlank()
-    val cardRadius = CardDefaults.CornerRadius
+    val cardShape = appRoundedShape(CardDefaults.CornerRadius)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleBackground(
-                color = cardBg,
-                topStart = cardRadius,
-                topEnd = cardRadius,
-                bottomEnd = cardRadius,
-                bottomStart = cardRadius,
-            )
-            .clip(appRoundedShape(cardRadius)),
+            .clip(cardShape)
+            .background(containerColor, cardShape)
+            .border(width = 0.75.dp, color = borderColor, shape = cardShape),
     ) {
         if (!expanded) {
             Row(

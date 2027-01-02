@@ -11,8 +11,9 @@ import kotlin.math.roundToInt
 /**
  * 正文 WebView 全部主题色的唯一来源，100% 从 miuix `Colors` 槽位派生。
  * 移除了旧版紫色 `--ai-*`、渐变 `--status-fade-*` 与上下拉 `--pull-*` 变量；
- * 卡片/引用/代码块/AI 摘要在深色纯黑底上用 `surfaceContainer` / `surfaceContainerHigh`，
- * 在浅色纯白底上反转为 `surfaceContainerHigh` / `surfaceContainer`，确保与正文画布清晰分层。
+ * 卡片/引用/代码块在深色纯黑底上用 `surfaceContainer` / `surfaceContainerHigh`，
+ * 在浅色纯白底上反转为 `surfaceContainerHigh` / `surfaceContainer`，确保与正文画布清晰分层；
+ * AI 摘要卡片在浅/深色下统一使用基于 `primary` 的淡蓝底与细蓝描边（`--summary-bg` / `--summary-border`）。
  */
 class ArticlePalette(
     val bg: String,
@@ -24,6 +25,8 @@ class ArticlePalette(
     val onAccent: String,
     val cardBg: String,
     val cardBgElevated: String,
+    val summaryBg: String,
+    val summaryBorder: String,
     val divider: String,
     val trBorder: String,
     val linkBorder: String,
@@ -40,6 +43,8 @@ class ArticlePalette(
         "--on-accent" to onAccent,
         "--card-bg" to cardBg,
         "--card-bg-elevated" to cardBgElevated,
+        "--summary-bg" to summaryBg,
+        "--summary-border" to summaryBorder,
         "--divider" to divider,
         "--tr-border" to trBorder,
         "--link-border" to linkBorder,
@@ -67,6 +72,8 @@ class ArticlePalette(
                 onAccent = c.onPrimary.toCss(),
                 cardBg = (if (dark) c.surfaceContainer else c.surfaceContainerHigh).toCss(),
                 cardBgElevated = (if (dark) c.surfaceContainerHigh else c.surfaceContainer).toCss(),
+                summaryBg = c.primary.copy(alpha = if (dark) 0.14f else 0.06f).toCss(),
+                summaryBorder = c.primary.copy(alpha = if (dark) 0.28f else 0.16f).toCss(),
                 divider = c.outline.copy(alpha = if (dark) 0.35f else 0.24f).toCss(),
                 trBorder = c.primary.copy(alpha = 0.48f).toCss(),
                 linkBorder = c.primary.copy(alpha = 0.32f).toCss(),
