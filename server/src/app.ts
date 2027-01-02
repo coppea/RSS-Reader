@@ -1,5 +1,9 @@
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { Hono } from 'hono';
+
+const brotliCompressAsync = promisify(zlib.brotliCompress);
+const gzipAsync = promisify(zlib.gzip);
 import type { AppConfig } from './config.js';
 import type { RssDatabase } from './db.js';
 import { registerRoutes } from './routes/index.js';
@@ -59,12 +63,12 @@ export function createApp(db: RssDatabase, config: AppConfig, scheduler: FeedSch
 
     let compressed: Buffer;
     if (wantsBr) {
-      compressed = zlib.brotliCompressSync(raw, {
+      compressed = await brotliCompressAsync(raw, {
         params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 }
       });
       headers.set('Content-Encoding', 'br');
     } else {
-      compressed = zlib.gzipSync(raw, { level: 6 });
+      compressed = await gzipAsync(raw, { level: 6 });
       headers.set('Content-Encoding', 'gzip');
     }
 

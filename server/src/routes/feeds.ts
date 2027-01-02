@@ -5,7 +5,7 @@ import { getRetentionStatus, purgeExpiredEntries, saveRetentionDays } from '../m
 import { generateOpml, parseOpml } from '../opml.js';
 import { normalizeRsshubUrl } from '../rsshub.js';
 import { fetchFeedById, type FeedScheduler } from '../scheduler.js';
-import type { CreateFeedInput, OpmlImportResult, UpdateFeedInput } from '../types.js';
+import type { CreateFeedInput, GroupRenameInput, GroupRenameResponse, OpmlImportResult, UpdateFeedInput } from '../types.js';
 import { getFeedWithCounts, listFeedsWithCounts } from './shared.js';
 
 export function registerFeedRoutes(
@@ -61,6 +61,16 @@ export function registerFeedRoutes(
         now
       );
       const id = Number(res.lastInsertRowid);
+      if (body?.async_fetch === true) {
+        const feed = getFeedWithCounts(db, id);
+        setImmediate(() => {
+          void fetchFeedById(db, config, id).catch(() => {});
+        });
+        return c.json(
+          { feed, refresh: { feedId: id, status: 'queued', added: 0, skipped: 0 } },
+          201
+        );
+      }
       const refresh = await fetchFeedById(db, config, id);
       const feed = getFeedWithCounts(db, id);
       return c.json({ feed, refresh }, 201);
@@ -229,5 +239,54 @@ export function registerFeedRoutes(
     const raw = (await c.req.json().catch(() => null)) as { retentionDays?: number } | null;
     const body = raw && typeof raw === 'object' ? raw : {};
     return c.json(purgeExpiredEntries(db, body.retentionDays));
+  });
+
+  app.post('/api/groups/rename', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Partial<GroupRenameInput> | null;
+    if (!body || typeof body !== 'object') {
+      return c.json({ error: 'Invalid JSON' }, 400);
+    }
+    const from = typeof body.from === 'string' ? body.from.trim() : '';
+    const to = typeof body.to === 'string' ? body.to.trim() : '';
+    if (!from || !to) {
+      return c.json({ error: '分组名称不能为空' }, 400);
+    }
+    if (from === '默认') {
+      return c.json({ error: '默认分组不能重命名或解散' }, 400);
+    }
+    if (from === to) {
+      const payload: GroupRenameResponse = {
+        feedsUpdated: 0,
+        rulesUpdated: 0,
+        feeds: listFeedsWithCounts(db)
+      };
+      return c.json(payload);
+    }
+
+    const updateRules = body.updateRules !== false;
+    let feedsUpdated = 0;
+    let rulesUpdated = 0;
+    db.exec('BEGIN');
+    try {
+      const feedRes = db.prepare('UPDATE feeds SET group_name = ? WHERE group_name = ?').run(to, from);
+      feedsUpdated = Number(feedRes.changes);
+      if (updateRules) {
+        const ruleRes = db
+          .prepare("UPDATE rules SET group_name = ?, updated_at = ? WHERE scope = 'group' AND group_name = ?")
+          .run(to, Date.now(), from);
+        rulesUpdated = Number(ruleRes.changes);
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    const payload: GroupRenameResponse = {
+      feedsUpdated,
+      rulesUpdated,
+      feeds: listFeedsWithCounts(db)
+    };
+    return c.json(payload);
   });
 }

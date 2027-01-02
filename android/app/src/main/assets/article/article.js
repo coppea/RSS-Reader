@@ -283,11 +283,51 @@
 
   var imgs = [];
   var blocks = [];
+  var blocksCollected = false;
   var MEDIA_TAGS = { IMG: 1, PICTURE: 1, VIDEO: 1, IFRAME: 1, FIGURE: 1, AUDIO: 1 };
   var PURE_SYMBOL = /^[\d\s.,:%$€¥£+\-*/=<>()[\]{}|\\/_~!?@#&^'"`·—–…]+$/;
   var PURE_URL = /^https?:\/\/\S+$/i;
 
-  function enhanceContent() {
+  function collectTranslatableBlocks() {
+    var candidates = document.querySelectorAll('#content p, #content h1, #content h2, #content h3, #content h4, #content h5, #content h6, #content li, #content blockquote, #content figcaption, #content td, #content th');
+    blocks = [];
+    var bIdx = 0;
+    for (var i = 0; i < candidates.length; i++) {
+      var el = candidates[i];
+      if (el.closest('pre, code, script, style, svg, .video-embed')) continue;
+      if (el.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, table, pre, .video-embed')) continue;
+      var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text.length < 4 || PURE_URL.test(text) || PURE_SYMBOL.test(text)) continue;
+      var id = 'b' + (bIdx++);
+      el.setAttribute('data-tr-id', id);
+      blocks.push({ id: id, text: text.slice(0, 4000) });
+    }
+    blocksCollected = true;
+    return blocks;
+  }
+
+  window.__extractBlocks = function() {
+    if (!blocksCollected) {
+      collectTranslatableBlocks();
+    }
+    var serialized = JSON.stringify(blocks);
+    if (bridge && typeof bridge.onBlocksReady === 'function') {
+      try { bridge.onBlocksReady(serialized); } catch (e) {}
+    }
+    return serialized;
+  };
+
+  function applyStyleVars(vars) {
+    if (!vars || typeof vars !== 'object') return;
+    var r = document.documentElement.style;
+    for (var k in vars) {
+      if (Object.prototype.hasOwnProperty.call(vars, k)) {
+        r.setProperty(k, String(vars[k]));
+      }
+    }
+  }
+
+  function enhanceContent(shouldExtractBlocks) {
     var iframes = Array.prototype.slice.call(document.querySelectorAll('#content iframe'));
     iframes.forEach(function(frame) {
       var src = frame.getAttribute('src') || '';
@@ -376,21 +416,12 @@
       });
     });
 
-    var candidates = document.querySelectorAll('#content p, #content h1, #content h2, #content h3, #content h4, #content h5, #content h6, #content li, #content blockquote, #content figcaption, #content td, #content th');
-    blocks = [];
-    var bIdx = 0;
-    for (var i = 0; i < candidates.length; i++) {
-      var el = candidates[i];
-      if (el.closest('pre, code, script, style, svg, .video-embed')) continue;
-      if (el.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, table, pre, .video-embed')) continue;
-      var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (text.length < 4 || PURE_URL.test(text) || PURE_SYMBOL.test(text)) continue;
-      var id = 'b' + (bIdx++);
-      el.setAttribute('data-tr-id', id);
-      blocks.push({ id: id, text: text.slice(0, 4000) });
-    }
-    if (bridge) {
-      try { bridge.onBlocksReady(JSON.stringify(blocks)); } catch (e) {}
+    if (shouldExtractBlocks === true) {
+      setTimeout(function() {
+        if (!blocksCollected && window.__extractBlocks) {
+          window.__extractBlocks();
+        }
+      }, 0);
     }
   }
 
@@ -890,6 +921,7 @@
     }
     seenEmbedUrls = {};
     blocks = [];
+    blocksCollected = false;
     imgs = [];
     document.body.setAttribute('data-tr-mode', 'original');
     document.body.setAttribute('data-has-url', '0');
@@ -927,9 +959,11 @@
     }
     seenEmbedUrls = {};
     blocks = [];
+    blocksCollected = false;
     imgs = [];
 
     window.scrollTo(0, 0);
+    if (payload.styleVars) applyStyleVars(payload.styleVars);
     updateDocumentBase(payload.baseUrl);
     document.body.setAttribute('data-tr-mode', 'original');
     document.body.setAttribute('data-has-url', payload.hasUrl ? '1' : '0');
@@ -952,15 +986,25 @@
     if (content) content.innerHTML = String(payload.bodyHtml || '');
 
     refreshRefs();
-    resetSummaryCard();
-    enhanceContent();
+    if (payload.summary) {
+      summaryChromeSig = '';
+      summaryBodySig = '';
+      window.__applyAiSummary(payload.summary);
+    } else {
+      resetSummaryCard();
+    }
+    if (payload.nav) {
+      navSig = '';
+      window.__applyAdjacentNav(payload.nav);
+    }
+    enhanceContent(Boolean(payload.extractBlocks));
     lastAtBottom = null;
     lastProgress = -1;
     scheduleReport();
   };
 
   refreshRefs();
-  enhanceContent();
+  enhanceContent(false);
   window.__applyAiSummary({ expanded: false, loading: false, error: null, model: '', html: '' });
   scheduleReport();
 

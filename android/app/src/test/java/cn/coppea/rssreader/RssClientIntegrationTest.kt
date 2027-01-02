@@ -95,6 +95,12 @@ class RssClientIntegrationTest {
                 """{"id":2,"url":"https://b.example/rss","site_url":"https://b.example/","title":"新备注","group_name":"精选","enabled":false,"poll_interval_sec":1800,"fetch_fulltext_on_ingest":false,"use_proxy":false,"unread_count":1,"total_count":1,"created_at":1700000000000}""",
             )
             method == "DELETE" && path == "/api/feeds/2" -> respond(ex, 200, "application/json", """{"ok":true}""")
+            method == "POST" && path == "/api/groups/rename" -> respond(
+                ex,
+                200,
+                "application/json",
+                """{"feedsUpdated":2,"rulesUpdated":1,"feeds":[{"id":1,"url":"https://a.example/rss","site_url":"https://a.example/","title":"源A","group_name":"新分组","enabled":true,"poll_interval_sec":1800,"fetch_fulltext_on_ingest":false,"use_proxy":false,"unread_count":2,"total_count":5,"created_at":1700000000000}]}""",
+            )
             method == "POST" && path == "/api/feeds/1/refresh" -> respond(
                 ex,
                 200,
@@ -275,6 +281,9 @@ class RssClientIntegrationTest {
         val created = client.createFeed(baseUrl, "tok", "https://b.example/rss", "源B", "科技", true, true).getOrThrow()
         assertEquals(2L, created.feed.id)
         assertEquals("新备注", client.updateFeed(baseUrl, "tok", 2L, title = "新备注", groupName = "精选", enabled = false).getOrThrow().title)
+        val renamed = client.renameGroup(baseUrl, "tok", "旧分组", "新分组", updateRules = true).getOrThrow()
+        assertEquals(2, renamed.feedsUpdated)
+        assertEquals(1, renamed.rulesUpdated)
         assertTrue(client.deleteFeed(baseUrl, "tok", 2L).isSuccess)
         assertEquals(3, client.refreshFeed(baseUrl, "tok", 1L).getOrThrow().added)
         assertEquals(2, client.refreshAllFeeds(baseUrl, "tok").getOrThrow().results.first().added)

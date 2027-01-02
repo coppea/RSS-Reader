@@ -5,9 +5,33 @@ import {
   mapRuleRow,
   previewRule,
   replayAllEntries,
-  validateRuleDefinition
+  scheduleRuleReplay,
+  validateRuleDefinition,
+  type ReplayScopeFilter
 } from '../rules.js';
 import type { CreateRuleInput, Rule, UpdateRuleInput } from '../types.js';
+
+function computeReplayScope(prev: Rule | null, next: Rule | null): ReplayScopeFilter | undefined {
+  if (!prev && next) {
+    if (next.scope === 'feed' && next.feed_id != null) return { feedId: next.feed_id };
+    if (next.scope === 'group' && next.group_name) return { groupName: next.group_name };
+    return undefined;
+  }
+  if (prev && !next) {
+    if (prev.scope === 'feed' && prev.feed_id != null) return { feedId: prev.feed_id };
+    if (prev.scope === 'group' && prev.group_name) return { groupName: prev.group_name };
+    return undefined;
+  }
+  if (prev && next) {
+    if (prev.scope === 'feed' && next.scope === 'feed' && prev.feed_id === next.feed_id && next.feed_id != null) {
+      return { feedId: next.feed_id };
+    }
+    if (prev.scope === 'group' && next.scope === 'group' && prev.group_name === next.group_name && next.group_name) {
+      return { groupName: next.group_name };
+    }
+  }
+  return undefined;
+}
 
 export function registerRuleRoutes(app: Hono, db: RssDatabase): void {
   app.get('/api/rules', (c) => {
@@ -51,8 +75,16 @@ export function registerRuleRoutes(app: Hono, db: RssDatabase): void {
 
     const row = db.prepare('SELECT * FROM rules WHERE id = ?').get(Number(res.lastInsertRowid)) as Record<string, unknown>;
     const rule: Rule = mapRuleRow(row);
-    const replay = body.replayAfter ? replayAllEntries(db) : null;
-    return c.json({ rule, replay }, 201);
+    if (body.replayAfter) {
+      const scope = computeReplayScope(null, rule);
+      if (body.asyncReplay === true) {
+        scheduleRuleReplay(db, scope);
+        return c.json({ rule, replay: null, replayQueued: true }, 201);
+      }
+      const replay = replayAllEntries(db, scope);
+      return c.json({ rule, replay }, 201);
+    }
+    return c.json({ rule, replay: null }, 201);
   });
 
   app.patch('/api/rules/:id', async (c) => {
@@ -118,18 +150,36 @@ export function registerRuleRoutes(app: Hono, db: RssDatabase): void {
     );
 
     const updated = mapRuleRow(db.prepare('SELECT * FROM rules WHERE id = ?').get(id) as Record<string, unknown>);
-    const replay = body.replayAfter ? replayAllEntries(db) : null;
-    return c.json({ rule: updated, replay });
+    if (body.replayAfter) {
+      const scope = computeReplayScope(existing, updated);
+      if (body.asyncReplay === true) {
+        scheduleRuleReplay(db, scope);
+        return c.json({ rule: updated, replay: null, replayQueued: true });
+      }
+      const replay = replayAllEntries(db, scope);
+      return c.json({ rule: updated, replay });
+    }
+    return c.json({ rule: updated, replay: null });
   });
 
   app.delete('/api/rules/:id', (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
-    const res = db.prepare('DELETE FROM rules WHERE id = ?').run(id);
-    if (Number(res.changes) === 0) return c.json({ error: 'Rule not found' }, 404);
+    const existingRow = db.prepare('SELECT * FROM rules WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!existingRow) return c.json({ error: 'Rule not found' }, 404);
+    const existing = mapRuleRow(existingRow);
+    db.prepare('DELETE FROM rules WHERE id = ?').run(id);
     const shouldReplay = c.req.query('replay') === '1';
-    const replay = shouldReplay ? replayAllEntries(db) : null;
-    return c.json({ ok: true, replay });
+    if (shouldReplay) {
+      const scope = computeReplayScope(existing, null);
+      if (c.req.query('async') === '1') {
+        scheduleRuleReplay(db, scope);
+        return c.json({ ok: true, replay: null, replayQueued: true });
+      }
+      const replay = replayAllEntries(db, scope);
+      return c.json({ ok: true, replay });
+    }
+    return c.json({ ok: true, replay: null });
   });
 
   app.post('/api/rules/preview', async (c) => {

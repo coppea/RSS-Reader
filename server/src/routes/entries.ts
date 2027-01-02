@@ -7,6 +7,7 @@ import type {
   BatchEntryStateInput,
   BatchEntryStateResponse,
   EntryFilter,
+  MarkAllReadResponse,
   TimelineResponse
 } from '../types.js';
 import {
@@ -201,28 +202,45 @@ export function registerEntryRoutes(app: Hono, db: RssDatabase, config: AppConfi
   app.post('/api/entries/mark-all-read', async (c) => {
     const raw = (await c.req.json().catch(() => null)) as { feedId?: unknown; group?: unknown } | null;
     const body = raw && typeof raw === 'object' ? raw : {};
-    const now = Date.now();
-    let res;
+    const where: string[] = ['read = 0'];
+    const whereParams: Array<string | number> = [];
+
     if (body.feedId !== undefined && body.feedId !== null) {
       const feedId = Number(body.feedId);
       if (!Number.isFinite(feedId) || feedId <= 0) {
         return c.json({ error: '无效的订阅源 ID' }, 400);
       }
-      res = db.prepare('UPDATE entries SET read = 1, updated_at = ? WHERE feed_id = ? AND read = 0').run(
-        now,
-        feedId
-      );
+      where.push('feed_id = ?');
+      whereParams.push(feedId);
     } else if (body.group !== undefined && body.group !== null && typeof body.group !== 'string') {
       return c.json({ error: '无效的分组名称' }, 400);
     } else if (typeof body.group === 'string' && body.group.trim()) {
-      res = db.prepare(`
-        UPDATE entries SET read = 1, updated_at = ?
-        WHERE read = 0 AND feed_id IN (SELECT id FROM feeds WHERE group_name = ?)
-      `).run(now, body.group.trim());
-    } else {
-      res = db.prepare('UPDATE entries SET read = 1, updated_at = ? WHERE read = 0').run(now);
+      where.push('feed_id IN (SELECT id FROM feeds WHERE group_name = ?)');
+      whereParams.push(body.group.trim());
     }
-    return c.json({ updated: Number(res.changes) });
+
+    const whereSql = where.join(' AND ');
+    const now = Date.now();
+    let updated = 0;
+    let ids: number[] = [];
+    db.exec('BEGIN');
+    try {
+      const rows = db
+        .prepare(`SELECT id FROM entries WHERE ${whereSql} ORDER BY published_at DESC, id DESC LIMIT 2000`)
+        .all(...whereParams) as Array<{ id: number }>;
+      ids = rows.map((r) => Number(r.id));
+      const res = db
+        .prepare(`UPDATE entries SET read = 1, updated_at = ? WHERE ${whereSql}`)
+        .run(now, ...whereParams);
+      updated = Number(res.changes);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    const payload: MarkAllReadResponse = { updated, ids };
+    return c.json(payload);
   });
 
   app.post('/api/img-hosts/report', async (c) => {

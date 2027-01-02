@@ -1,5 +1,9 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../src/db.js';
+import { ImgDiskCache } from '../src/img-cache.js';
 import { isPrivateIp } from '../src/ssrf.js';
 import { reportHostNeedsProxy, shouldProxyHost, signImageUrl, verifyImageSignature } from '../src/img-proxy.js';
 import { parseOpml } from '../src/opml.js';
@@ -67,6 +71,41 @@ describe('ssrf / img-proxy / opml', () => {
     } finally {
       db1.close();
       db2.close();
+    }
+  });
+
+  it('persists images in bounded LRU ImgDiskCache and evicts oldest entries', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rss-img-cache-'));
+    try {
+      const makeBytes = (fill: number, size: number): Uint8Array<ArrayBuffer> => {
+        const buf = new Uint8Array(new ArrayBuffer(size));
+        buf.fill(fill);
+        return buf;
+      };
+      // Each entry has ~61 bytes metadata overhead + 50 payload bytes (~111 bytes); cap 260 allows 2 entries
+      const cache = new ImgDiskCache(tmpDir, 260, 10, 1024);
+      const a = makeBytes(1, 50);
+      const b = makeBytes(2, 50);
+      const c = makeBytes(3, 50);
+
+      const etagA = cache.set('https://img.example/a.webp', 'image/webp', a);
+      cache.set('https://img.example/b.webp', 'image/png', b);
+
+      // Touch A so B becomes the LRU entry
+      const hitA = cache.get('https://img.example/a.webp');
+      expect(hitA).not.toBeNull();
+      expect(hitA!.contentType).toBe('image/webp');
+      expect(hitA!.etag).toBe(etagA);
+      expect(Buffer.from(hitA!.bytes).equals(Buffer.from(a))).toBe(true);
+
+      // Adding C should evict B (LRU) while keeping A & C
+      cache.set('https://img.example/c.webp', 'image/jpeg', c);
+      expect(cache.get('https://img.example/b.webp')).toBeNull();
+      expect(cache.get('https://img.example/a.webp')).not.toBeNull();
+      expect(cache.get('https://img.example/c.webp')).not.toBeNull();
+      expect(cache.get('https://img.example/missing.webp')).toBeNull();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

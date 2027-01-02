@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.navigation.AppRoute
 import cn.coppea.rssreader.core.theme.AppTone
+import cn.coppea.rssreader.core.theme.appIsDark
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.ui.AppIcon
 import cn.coppea.rssreader.core.ui.AppSegmentedControl
@@ -74,6 +75,7 @@ fun ScopedTimelineScreen(
     onCreateRuleForGroup: (String) -> Unit = {},
     onOpenRules: () -> Unit = {},
     onFeedDeleted: () -> Unit = {},
+    webViewPool: ArticleWebViewPool? = null,
 ) {
     val initialSlice = remember(store, route.feedId) {
         buildScopedTimelineSlice(store.state.value, route.feedId)
@@ -86,6 +88,7 @@ fun ScopedTimelineScreen(
     val slice by sliceFlow.collectAsState(initial = initialSlice)
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val isDark = appIsDark()
     val listState = rememberLazyListState()
 
     val isHiddenLocked = route.filterWire == EntryFilter.HIDDEN.wire
@@ -121,13 +124,66 @@ fun ScopedTimelineScreen(
 
     suspend fun loadPage(reset: Boolean) {
         if (reset) {
-            loading = true
             errorText = null
             loadMoreError = null
+            if (searchQuery.isBlank()) {
+                val local = store.queryLocalTimelinePage(
+                    filter = activeFilter,
+                    feedId = route.feedId,
+                    group = if (route.feedId == null) route.group else null,
+                    label = selectedLabel,
+                    limit = 30,
+                    offset = 0,
+                )
+                val synced = store.isLocallySynced()
+                if (synced || local.items.isNotEmpty()) {
+                    entries = local.items
+                    nextCursor = local.nextCursor?.let { "local:$it" }
+                    hasMore = local.hasMore
+                    loading = false
+                    // 静默 SWR 校验服务端更深历史与最新游标；已有本地数据时不显示骨架屏或覆盖错误横幅
+                    store.fetchTimelinePage(
+                        filter = activeFilter,
+                        feedId = route.feedId,
+                        group = if (route.feedId == null) route.group else null,
+                        label = selectedLabel,
+                        query = "",
+                        cursor = null,
+                        limit = 30,
+                    ).onSuccess { res ->
+                        entries = res.items
+                        nextCursor = res.nextCursor
+                        hasMore = res.hasMore
+                        errorText = null
+                        loadMoreError = null
+                    }
+                    return
+                }
+            }
+            loading = true
         } else {
-            if (!hasMore || loadingMore || nextCursor.isNullOrBlank()) return
+            val curCursor = nextCursor
+            if (!hasMore || loadingMore || curCursor.isNullOrBlank()) return
             loadingMore = true
             loadMoreError = null
+            if (curCursor.startsWith("local:")) {
+                val offset = curCursor.removePrefix("local:").toIntOrNull() ?: entries.size
+                val localMore = store.queryLocalTimelinePage(
+                    filter = activeFilter,
+                    feedId = route.feedId,
+                    group = if (route.feedId == null) route.group else null,
+                    label = selectedLabel,
+                    query = searchQuery,
+                    limit = 30,
+                    offset = offset,
+                )
+                val seen = entries.asSequence().map { it.id }.toHashSet()
+                entries = entries + localMore.items.filter { seen.add(it.id) }
+                nextCursor = localMore.nextCursor?.let { "local:$it" }
+                hasMore = localMore.hasMore
+                loadingMore = false
+                return
+            }
         }
         store.fetchTimelinePage(
             filter = activeFilter,
@@ -192,6 +248,13 @@ fun ScopedTimelineScreen(
         listState = listState,
         state = loadMoreState,
         onLoadMore = { scope.launch { loadPage(reset = false) } },
+    )
+
+    ViewportArticlePrefetchEffect(
+        listState = listState,
+        entries = displayedEntries,
+        isReady = slice.isReady,
+        store = store,
     )
 
     MiuixLazyScaffold(
@@ -390,6 +453,9 @@ fun ScopedTimelineScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         actionEntry = entry
                         actionSheet.show()
+                    },
+                    onTouchDownEntry = webViewPool?.let { pool ->
+                        { entry -> prerenderArticleOnTouchDown(entry, store, pool, isDark, scope) }
                     },
                     scope = scope,
                     store = store,

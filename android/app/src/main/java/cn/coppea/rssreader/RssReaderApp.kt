@@ -173,6 +173,7 @@ fun RssReaderApp(container: AppContainer) {
                                         listState = timelineListState,
                                         onOpenArticle = { id -> pushFromHome(AppRoute.Article(id)) },
                                         onOpenServerSettings = { pushFromHome(AppRoute.ServerSettings) },
+                                        webViewPool = container.articleWebViewPool,
                                     )
 
                                     1 -> FeedsScreen(
@@ -223,6 +224,7 @@ fun RssReaderApp(container: AppContainer) {
                             },
                             onOpenRules = { pushRoute(AppRoute.Rules) },
                             onFeedDeleted = { nav.pop() },
+                            webViewPool = container.articleWebViewPool,
                         )
 
                         is AppRoute.Search -> SearchScreen(

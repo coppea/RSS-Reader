@@ -9,9 +9,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,6 +37,10 @@ import cn.coppea.rssreader.core.ui.onLongPressOverlay
 import coil.ImageLoader
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
@@ -120,7 +129,8 @@ internal fun buildTimelineStarAction(
 
 /**
  * 全部标为已读，并在成功后给「撤销」toast：
- * 先用当前未读列表预取受影响文章 id，撤销时用 batchSetEntryState 把这些文章恢复未读。
+ * 直接发 1 次 mark-all-read 请求，由服务端返回受影响文章 id（离线时回退本地 SQLite id），
+ * 彻底消除原先最多 20 次串行分页预取。
  */
 internal fun markAllReadWithUndo(
     scope: CoroutineScope,
@@ -132,9 +142,10 @@ internal fun markAllReadWithUndo(
     onUndone: (() -> Unit)? = null,
 ) {
     scope.launch {
-        val ids = store.fetchUnreadEntryIds(feedId = feedId, group = group)
-        store.markAllRead(feedId = feedId, group = group)
-            .onSuccess { count ->
+        store.markAllReadWithIds(feedId = feedId, group = group)
+            .onSuccess { outcome ->
+                val count = outcome.updated
+                val ids = outcome.undoIds
                 when {
                     count <= 0 -> toast.show("没有未读文章")
                     ids.isEmpty() -> toast.show("已标读 $count 篇文章")
@@ -160,6 +171,44 @@ internal fun markAllReadWithUndo(
                 onSuccess?.invoke()
             }
             .onFailure { toast.show("操作失败", subtitle = it.message) }
+    }
+}
+
+/**
+ * 视口静止预取：监听列表停止滚动 150ms 后，批量把可见区域及下方 8 条未隐藏文章预热进内存/SQLite。
+ */
+@Composable
+internal fun ViewportArticlePrefetchEffect(
+    listState: LazyListState,
+    entries: List<EntrySummaryDto>,
+    isReady: Boolean,
+    store: RssStore,
+) {
+    val latestEntries by rememberUpdatedState(entries)
+    LaunchedEffect(listState, isReady) {
+        if (!isReady) return@LaunchedEffect
+        snapshotFlow {
+            listState.isScrollInProgress to listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+        }
+            .distinctUntilChanged()
+            .collectLatest { (scrolling, lastVisible) ->
+                if (scrolling) return@collectLatest
+                delay(150L)
+                val list = latestEntries
+                if (list.isEmpty()) return@collectLatest
+                val startIdx = listState.firstVisibleItemIndex.coerceIn(0, list.lastIndex)
+                val endIdx = ((lastVisible ?: startIdx) + 8).coerceIn(startIdx, list.lastIndex)
+                val ids = list.subList(startIdx, endIdx + 1)
+                    .asSequence()
+                    .filter { it.ruleState != "hidden" }
+                    .map { it.id }
+                    .distinct()
+                    .take(12)
+                    .toList()
+                if (ids.isNotEmpty()) {
+                    store.prefetchEntries(ids)
+                }
+            }
     }
 }
 
@@ -238,6 +287,51 @@ internal fun TimelineEmptyState(message: String, slate: Color) {
     )
 }
 
+internal fun prerenderArticleOnTouchDown(
+    entry: EntrySummaryDto,
+    store: RssStore,
+    webViewPool: ArticleWebViewPool,
+    isDark: Boolean,
+    scope: CoroutineScope,
+) {
+    val st = store.state.value
+    val serverBase = st.config.normalizedBase
+    val fontSizeSp = st.prefs.articleFontSizeSp
+    val lineHeight = st.prefs.articleLineHeight
+    store.warmEntryForTouchDown(entry.id) { detail ->
+        scope.launch(Dispatchers.Default) {
+            val sourceMode = resolveArticleBodySource(detail)
+            val bodyHtml = resolveArticleBody(detail)
+            val baseUrl = detail.url.ifBlank { serverBase.ifBlank { "https://localhost/" } }
+            val renderKey = "$sourceMode:${detail.id}:${bodyHtml.hashCode()}:${serverBase.hashCode()}"
+            val showExtractWarn = sourceMode == "feed" &&
+                detail.extractionStatus == "failed" &&
+                !detail.extractionError.isNullOrBlank()
+            val styleVarsJson = ArticleHtmlBuilder.buildStyleVarsJson(
+                isDark = isDark,
+                fontSizeSp = fontSizeSp,
+                lineHeight = lineHeight,
+            )
+            val applyJs = ArticleHtmlBuilder.buildApplyArticleJs(
+                entry = detail,
+                bodyHtml = bodyHtml,
+                serverBase = serverBase,
+                baseUrl = baseUrl,
+                showExtractWarn = showExtractWarn,
+                styleVarsJson = styleVarsJson,
+                extractBlocks = !detail.skipAi && detail.autoTranslate,
+            )
+            webViewPool.prerender(
+                entryId = detail.id,
+                renderKey = renderKey,
+                applyJs = applyJs,
+                isDark = isDark,
+                styleVarsJson = styleVarsJson,
+            )
+        }
+    }
+}
+
 /**
  * 1A: Per-article independent miuix Squircle cards with remembered row models
  * and swipe actions for smooth scrolling and clean visual hierarchy.
@@ -258,6 +352,7 @@ internal fun LazyListScope.timelineEntriesSection(
     onLabelClick: (String) -> Unit,
     onHostFallback: (String) -> Unit,
     onLongPress: (EntrySummaryDto) -> Unit,
+    onTouchDownEntry: ((EntrySummaryDto) -> Unit)? = null,
     scope: CoroutineScope,
     store: RssStore,
     toast: AppToastState,
@@ -318,7 +413,10 @@ internal fun LazyListScope.timelineEntriesSection(
             actionShape = swipeShape,
         ) {
             Box(
-                modifier = Modifier.onLongPressOverlay(entry.id) {
+                modifier = Modifier.onLongPressOverlay(
+                    key = entry.id,
+                    onTouchDown = onTouchDownEntry?.let { cb -> { cb(entry) } },
+                ) {
                     onLongPress(entry)
                 },
             ) {

@@ -254,8 +254,8 @@ ${staticJs()}</script>
     }
 
     /**
-     * 原地切换文章时推给 WebView 的 JS：把标题、元信息、警告/规则横幅与正文
-     * 一次性换成新文章内容，并交给 article.js 的 window.__applyArticle 重新绑定交互。
+     * 原地切换文章时推给 WebView 的 JS：把样式变量、标题、元信息、警告/规则横幅、摘要卡片、
+     * 相邻文章导航与正文一次性打包交给 article.js 的 window.__applyArticle 原子应用。
      */
     fun buildApplyArticleJs(
         entry: EntryDetailDto,
@@ -263,6 +263,10 @@ ${staticJs()}</script>
         serverBase: String,
         baseUrl: String = "",
         showExtractWarn: Boolean = entry.extractionStatus == "failed" && !entry.extractionError.isNullOrBlank(),
+        styleVarsJson: String? = null,
+        adjacentNav: ArticleAdjacentNav? = null,
+        summaryPayloadJson: String? = null,
+        extractBlocks: Boolean = false,
     ): String {
         val payload = buildString {
             append('{')
@@ -273,20 +277,59 @@ ${staticJs()}</script>
             append(",\"ruleHitHtml\":").append(jsonString(buildRuleHitHtml(entry)))
             append(",\"warnHtml\":").append(jsonString(buildExtractWarnHtml(entry, showExtractWarn)))
             append(",\"bodyHtml\":").append(jsonString(buildBodyHtml(bodyHtml, serverBase)))
+            append(",\"extractBlocks\":").append(if (extractBlocks) "true" else "false")
+            if (!styleVarsJson.isNullOrBlank()) {
+                append(",\"styleVars\":").append(styleVarsJson)
+            }
+            if (adjacentNav != null) {
+                append(",\"nav\":").append(buildAdjacentNavPayloadJson(adjacentNav))
+            }
+            if (!summaryPayloadJson.isNullOrBlank()) {
+                append(",\"summary\":").append(summaryPayloadJson)
+            }
             append('}')
         }
         return "window.__applyArticle && window.__applyArticle($payload);"
     }
 
-    /** 组装文末「上一篇 / 下一篇」内联卡片的 JS；只传递标题文本，跳转方向交由原生按 ID 执行。 */
-    fun buildAdjacentNavUpdateJs(nav: ArticleAdjacentNav): String {
+    /** 组装文末「上一篇 / 下一篇」内联卡片的 JSON 载荷；只传递标题文本。 */
+    fun buildAdjacentNavPayloadJson(nav: ArticleAdjacentNav): String {
         fun encodeItem(item: ArticleAdjacentItem?): String {
             if (item == null) return "null"
             val safeTitle = item.title.trim().ifBlank { "无标题" }
             return "{\"title\":${jsonString(safeTitle)}}"
         }
-        val payload = "{\"prev\":${encodeItem(nav.prev)},\"next\":${encodeItem(nav.next)}}"
-        return "window.__applyAdjacentNav && window.__applyAdjacentNav($payload);"
+        return "{\"prev\":${encodeItem(nav.prev)},\"next\":${encodeItem(nav.next)}}"
+    }
+
+    /** 组装文末「上一篇 / 下一篇」内联卡片的 JS；只传递标题文本，跳转方向交由原生按 ID 执行。 */
+    fun buildAdjacentNavUpdateJs(nav: ArticleAdjacentNav): String =
+        "window.__applyAdjacentNav && window.__applyAdjacentNav(${buildAdjacentNavPayloadJson(nav)});"
+
+    /** 组装主题、字号、行高与安全区内边距的 CSS 变量 JSON 映射。 */
+    fun buildStyleVarsJson(
+        isDark: Boolean,
+        fontSizeSp: Int = ReaderPrefs.DEFAULT_ARTICLE_FONT_SIZE_SP,
+        lineHeight: Float = ReaderPrefs.DEFAULT_ARTICLE_LINE_HEIGHT,
+        topInsetDp: Int? = null,
+        bottomInsetDp: Int? = null,
+    ): String = buildString {
+        append('{')
+        var first = true
+        for ((name, value) in ArticlePalette.of(isDark).cssVars()) {
+            if (!first) append(',')
+            first = false
+            append(jsonString(name)).append(':').append(jsonString(value))
+        }
+        if (topInsetDp != null) {
+            append(",\"--top-inset\":").append(jsonString("${topInsetDp}px"))
+        }
+        if (bottomInsetDp != null) {
+            append(",\"--bottom-inset\":").append(jsonString("${bottomInsetDp}px"))
+        }
+        append(",\"--fs\":").append(jsonString("${fontSizeSp}px"))
+        append(",\"--lh\":").append(jsonString("$lineHeight"))
+        append('}')
     }
 
     fun buildStyleUpdateJs(
@@ -307,8 +350,8 @@ ${staticJs()}</script>
         append("})();")
     }
 
-    /** 组装推给 WebView 摘要卡片的 JS：把 Markdown 摘要转成 HTML，和卡片状态一起交给 __applyAiSummary。 */
-    fun buildSummaryUpdateJs(
+    /** 组装推给 WebView 摘要卡片的 JSON 载荷。 */
+    fun buildSummaryPayloadJson(
         expanded: Boolean,
         loading: Boolean,
         error: String?,
@@ -316,7 +359,7 @@ ${staticJs()}</script>
         markdown: String,
     ): String {
         val html = SummaryMarkdownHtml.toHtml(markdown)
-        val payload = buildString(html.length + 128) {
+        return buildString(html.length + 128) {
             append("{\"expanded\":").append(if (expanded) "true" else "false")
             append(",\"loading\":").append(if (loading) "true" else "false")
             append(",\"error\":").append(error?.takeIf { it.isNotBlank() }?.let(::jsonString) ?: "null")
@@ -324,6 +367,15 @@ ${staticJs()}</script>
             append(",\"html\":").append(jsonString(html))
             append("}")
         }
-        return "window.__applyAiSummary && window.__applyAiSummary($payload);"
     }
+
+    /** 组装推给 WebView 摘要卡片的 JS：把 Markdown 摘要转成 HTML，和卡片状态一起交给 __applyAiSummary。 */
+    fun buildSummaryUpdateJs(
+        expanded: Boolean,
+        loading: Boolean,
+        error: String?,
+        model: String,
+        markdown: String,
+    ): String =
+        "window.__applyAiSummary && window.__applyAiSummary(${buildSummaryPayloadJson(expanded, loading, error, model, markdown)});"
 }

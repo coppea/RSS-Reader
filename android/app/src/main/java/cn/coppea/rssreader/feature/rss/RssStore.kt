@@ -7,10 +7,12 @@ import cn.coppea.rssreader.core.security.SecretStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,6 +71,11 @@ class AndroidSharedPrefsStore(
     }
 }
 
+data class MarkAllReadOutcome(
+    val updated: Int,
+    val undoIds: List<Long>,
+)
+
 data class RssUiState(
     val config: RssServerConfig = RssServerConfig(),
     val configError: String? = null,
@@ -102,14 +109,18 @@ data class RssUiState(
     val rules: List<RuleDto> = emptyList(),
     val enabledRulesCount: Int? = null,
 ) {
-    // 每次状态实例创建时算一次，避免重组期反复 map/distinct/sort 分配
-    val groups: List<String> = feeds
-        .map { it.groupName.trim() }
-        .filter { it.isNotEmpty() }
-        .distinct()
-        .sorted()
+    // 每次状态实例按需计算一次并缓存，避免重组或后台预取频繁 copy 时重复 map/distinct/sort 分配
+    val groups: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        feeds
+            .map { it.groupName.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+    }
 
-    val navigableIds: List<Long> = entries.map { it.id }
+    val navigableIds: List<Long> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        entries.map { it.id }
+    }
 }
 
 class RssStore(
@@ -122,6 +133,7 @@ class RssStore(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     // 生产环境（带 Context 的构造）把 Keystore 解密放到 IO 线程，避免冷启动主线程阻塞
     private val deferSecretLoad: Boolean = false,
+    private val autoPrefetchAfterSync: Boolean = false,
 ) {
     constructor(
         context: Context,
@@ -139,6 +151,7 @@ class RssStore(
         legacyCacheFile = File(context.applicationContext.filesDir, LEGACY_CACHE_FILE_NAME),
         onScheduleBackgroundSync = onScheduleBackgroundSync,
         deferSecretLoad = true,
+        autoPrefetchAfterSync = true,
     )
 
     private val secrets = secretStore.scoped(SECRET_SCOPE)
@@ -151,6 +164,14 @@ class RssStore(
     }
 
     private val reportedHosts = HashSet<String>()
+    private val prefetchInFlightLock = Any()
+    private val prefetchInFlightIds = HashSet<Long>()
+
+    @Volatile
+    private var autoPrefetchJob: Job? = null
+
+    @Volatile
+    private var delayedSyncJob: Job? = null
 
     @Volatile
     private var initialLoadedKey: String? = null
@@ -475,6 +496,7 @@ class RssStore(
         }
 
         var lastPage: SyncResponseDto? = null
+        var syncedFeeds: List<FeedDto>? = null
         var lastError: Throwable? = null
         for (pageIdx in 0 until 20) {
             val res = api.sync(
@@ -483,6 +505,7 @@ class RssStore(
                 sinceTs = cursor.sinceTs,
                 sinceId = cursor.sinceId,
                 limit = 300,
+                includeFeeds = pageIdx == 0,
             )
             val body = res.getOrNull()
             if (body == null) {
@@ -490,9 +513,14 @@ class RssStore(
                 break
             }
             lastPage = body
+            if (pageIdx == 0 || body.feeds.isNotEmpty()) {
+                syncedFeeds = body.feeds
+            }
             withContext(ioDispatcher) {
                 runCatching {
-                    storage.replaceFeeds(body.feeds)
+                    if (pageIdx == 0 || body.feeds.isNotEmpty()) {
+                        storage.replaceFeeds(body.feeds)
+                    }
                     if (body.entries.isNotEmpty()) {
                         storage.upsertEntries(body.entries)
                     }
@@ -539,11 +567,12 @@ class RssStore(
         }
 
         val current = _state.value
+        val effectiveFeeds = syncedFeeds ?: current.feeds
         // 分组被删空 / 改名后，原先选中的分组已不存在：退回「全部」，避免时间线永远空着
-        val nextGroup = current.selectedGroup?.takeIf { it in groupFeedNames(lastPage.feeds) }
+        val nextGroup = current.selectedGroup?.takeIf { it in groupFeedNames(effectiveFeeds) }
         _state.update {
             it.copy(
-                feeds = lastPage.feeds,
+                feeds = effectiveFeeds,
                 selectedGroup = nextGroup,
                 unreadTotal = lastPage.unreadTotal,
                 isOffline = false,
@@ -571,6 +600,7 @@ class RssStore(
             )
         }
         refreshCacheStats()
+        triggerBackgroundUnreadPrefetch(maxFetch = 15)
         Result.success(lastPage)
     }
 
@@ -817,6 +847,28 @@ class RssStore(
             }
     }
 
+    private fun sortFeeds(feeds: List<FeedDto>): List<FeedDto> =
+        feeds.sortedWith(
+            compareBy<FeedDto> { it.groupName.trim().ifEmpty { "默认" } }
+                .thenBy { it.title }
+                .thenBy { it.id },
+        )
+
+    private fun sortRules(rules: List<RuleDto>): List<RuleDto> =
+        rules.sortedWith(compareBy<RuleDto> { it.priority }.thenBy { it.id })
+
+    private fun scheduleDelayedSync(delayMs: Long) {
+        delayedSyncJob?.cancel()
+        delayedSyncJob = ioScope.launch {
+            delay(delayMs)
+            runCatching { syncIncremental(showSpinner = false) }
+        }
+    }
+
+    private fun scheduleBackgroundSyncAfterRuleChange() {
+        scheduleDelayedSync(250L)
+    }
+
     suspend fun createFeed(
         url: String,
         title: String? = null,
@@ -826,15 +878,25 @@ class RssStore(
     ): Result<CreateFeedResponseDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
-        return api.createFeed(cfg.normalizedBase, cfg.apiToken, url, title, groupName, useProxy, fetchFulltext)
-            .onSuccess {
-                coroutineScope {
-                    val f = async { reloadFeeds() }
-                    val t = async { reloadTimeline(showSpinner = false) }
-                    f.await()
-                    t.await()
-                }
+        return api.createFeed(
+            base = cfg.normalizedBase,
+            token = cfg.apiToken,
+            url = url,
+            title = title,
+            groupName = groupName,
+            useProxy = useProxy,
+            fetchFulltext = fetchFulltext,
+            asyncFetch = true,
+        ).onSuccess { res ->
+            withContext(ioDispatcher) { runCatching { storage.upsertFeed(res.feed) } }
+            _state.update { cur ->
+                val nextFeeds = sortFeeds(cur.feeds.filterNot { it.id == res.feed.id } + res.feed)
+                cur.copy(feeds = nextFeeds, isOffline = false)
             }
+            if (res.refresh?.status == "queued") {
+                scheduleDelayedSync(3000L)
+            }
+        }
     }
 
     suspend fun updateFeed(
@@ -847,8 +909,50 @@ class RssStore(
     ): Result<FeedDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
+        val prevState = _state.value
+        val prevFeeds = prevState.feeds
+        val prevSelectedGroup = prevState.selectedGroup
+
+        _state.update { cur ->
+            val nextFeeds = sortFeeds(
+                cur.feeds.map { f ->
+                    if (f.id != feedId) {
+                        f
+                    } else {
+                        f.copy(
+                            title = title?.trim()?.ifEmpty { f.title } ?: f.title,
+                            groupName = groupName?.trim()?.ifEmpty { "默认" } ?: f.groupName,
+                            enabled = enabled ?: f.enabled,
+                            useProxy = useProxy ?: f.useProxy,
+                            fetchFulltextOnIngest = fetchFulltext ?: f.fetchFulltextOnIngest,
+                        )
+                    }
+                },
+            )
+            cur.copy(feeds = nextFeeds)
+        }
+
         return api.updateFeed(cfg.normalizedBase, cfg.apiToken, feedId, title, groupName, enabled, useProxy, fetchFulltext)
-            .onSuccess { reloadFeeds() }
+            .onSuccess { updated ->
+                withContext(ioDispatcher) { runCatching { storage.upsertFeed(updated) } }
+                var groupCleared = false
+                _state.update { cur ->
+                    val nextFeeds = sortFeeds(cur.feeds.filterNot { it.id == updated.id } + updated)
+                    val nextGroup = cur.selectedGroup?.takeIf { it in groupFeedNames(nextFeeds) }
+                    if (cur.selectedGroup != null && nextGroup == null) {
+                        groupCleared = true
+                    }
+                    cur.copy(feeds = nextFeeds, selectedGroup = nextGroup, isOffline = false)
+                }
+                if (groupCleared) {
+                    applyLocalTimelineSwitch()
+                }
+            }
+            .onFailure {
+                _state.update { cur ->
+                    cur.copy(feeds = prevFeeds, selectedGroup = prevSelectedGroup)
+                }
+            }
     }
 
     suspend fun deleteFeed(feedId: Long): Result<Unit> {
@@ -923,27 +1027,46 @@ class RssStore(
             }
     }
 
-    private suspend fun reloadAfterRuleChange() {
-        coroutineScope {
-            val r = async { loadRules() }
-            val s = async { syncIncremental(showSpinner = false) }
-            r.await()
-            s.await()
-        }
-    }
-
     suspend fun createRule(input: RuleInputDto): Result<RuleMutateResponseDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
-        return api.createRule(cfg.normalizedBase, cfg.apiToken, input)
-            .onSuccess { reloadAfterRuleChange() }
+        val asyncInput = input.copy(asyncReplay = input.replayAfter)
+        return api.createRule(cfg.normalizedBase, cfg.apiToken, asyncInput)
+            .onSuccess { res ->
+                res.rule?.let { created ->
+                    _state.update { cur ->
+                        val nextRules = sortRules(cur.rules.filterNot { it.id == created.id } + created)
+                        cur.copy(
+                            rules = nextRules,
+                            enabledRulesCount = nextRules.count { it.enabled },
+                        )
+                    }
+                }
+                if (input.replayAfter) {
+                    scheduleBackgroundSyncAfterRuleChange()
+                }
+            }
     }
 
     suspend fun updateRule(ruleId: Long, input: RuleInputDto): Result<RuleMutateResponseDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
-        return api.updateRule(cfg.normalizedBase, cfg.apiToken, ruleId, input)
-            .onSuccess { reloadAfterRuleChange() }
+        val asyncInput = input.copy(asyncReplay = input.replayAfter)
+        return api.updateRule(cfg.normalizedBase, cfg.apiToken, ruleId, asyncInput)
+            .onSuccess { res ->
+                res.rule?.let { updated ->
+                    _state.update { cur ->
+                        val nextRules = sortRules(cur.rules.filterNot { it.id == updated.id } + updated)
+                        cur.copy(
+                            rules = nextRules,
+                            enabledRulesCount = nextRules.count { it.enabled },
+                        )
+                    }
+                }
+                if (input.replayAfter) {
+                    scheduleBackgroundSyncAfterRuleChange()
+                }
+            }
     }
 
     suspend fun previewRule(input: RuleInputDto): Result<RulePreviewResultDto> {
@@ -955,15 +1078,61 @@ class RssStore(
     suspend fun toggleRuleEnabled(ruleId: Long, enabled: Boolean): Result<RuleMutateResponseDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
-        return api.setRuleEnabled(cfg.normalizedBase, cfg.apiToken, ruleId, enabled, replayAfter = true)
-            .onSuccess { reloadAfterRuleChange() }
+        val prevRules = _state.value.rules
+        val prevEnabledCount = _state.value.enabledRulesCount
+        _state.update { cur ->
+            val nextRules = cur.rules.map { r -> if (r.id == ruleId) r.copy(enabled = enabled) else r }
+            cur.copy(
+                rules = nextRules,
+                enabledRulesCount = nextRules.count { it.enabled },
+            )
+        }
+        return api.setRuleEnabled(
+            base = cfg.normalizedBase,
+            token = cfg.apiToken,
+            ruleId = ruleId,
+            enabled = enabled,
+            replayAfter = true,
+            asyncReplay = true,
+        )
+            .onSuccess { res ->
+                res.rule?.let { updated ->
+                    _state.update { cur ->
+                        val nextRules = sortRules(cur.rules.filterNot { it.id == updated.id } + updated)
+                        cur.copy(
+                            rules = nextRules,
+                            enabledRulesCount = nextRules.count { it.enabled },
+                        )
+                    }
+                }
+                scheduleBackgroundSyncAfterRuleChange()
+            }
+            .onFailure {
+                _state.update { cur ->
+                    cur.copy(rules = prevRules, enabledRulesCount = prevEnabledCount)
+                }
+            }
     }
 
     suspend fun deleteRule(ruleId: Long): Result<RuleMutateResponseDto> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
-        return api.deleteRule(cfg.normalizedBase, cfg.apiToken, ruleId, replay = true)
-            .onSuccess { reloadAfterRuleChange() }
+        val prevRules = _state.value.rules
+        val prevEnabledCount = _state.value.enabledRulesCount
+        _state.update { cur ->
+            val nextRules = cur.rules.filterNot { it.id == ruleId }
+            cur.copy(
+                rules = nextRules,
+                enabledRulesCount = nextRules.count { it.enabled },
+            )
+        }
+        return api.deleteRule(cfg.normalizedBase, cfg.apiToken, ruleId, replay = true, asyncReplay = true)
+            .onSuccess { scheduleBackgroundSyncAfterRuleChange() }
+            .onFailure {
+                _state.update { cur ->
+                    cur.copy(rules = prevRules, enabledRulesCount = prevEnabledCount)
+                }
+            }
     }
 
     suspend fun replayRules(): Result<RuleReplayResultDto> {
@@ -1016,6 +1185,11 @@ class RssStore(
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         return api.testAiChannel(cfg.normalizedBase, cfg.apiToken, channel)
     }
+
+    suspend fun getLocalEntryAiCache(entryId: Long, sourceMode: String): AiEntryCacheResponseDto? =
+        withContext(ioDispatcher) {
+            runCatching { storage.getAiCache(entryId, sourceMode) }.getOrNull()
+        }
 
     suspend fun getEntryAiCache(entryId: Long, sourceMode: String): Result<AiEntryCacheResponseDto> {
         val cfg = _state.value.config
@@ -1094,28 +1268,113 @@ class RssStore(
         }
     }
 
+    suspend fun isLocallySynced(): Boolean {
+        val cfg = _state.value.config
+        if (!cfg.isReady) return false
+        return withContext(ioDispatcher) {
+            runCatching { storage.getSyncCursor(cfg.normalizedBase).sinceTs > 0L }.getOrDefault(false)
+        }
+    }
+
+    suspend fun queryLocalTimelinePage(
+        filter: EntryFilter,
+        feedId: Long? = null,
+        group: String? = null,
+        label: String? = null,
+        query: String = "",
+        limit: Int = 30,
+        offset: Int = 0,
+    ): TimelineResponseDto = withContext(ioDispatcher) {
+        runCatching {
+            storage.queryTimeline(
+                filter = filter,
+                feedId = feedId,
+                group = group,
+                label = label,
+                query = query,
+                limit = limit,
+                offset = offset,
+            )
+        }.getOrDefault(TimelineResponseDto())
+    }
+
+    private suspend fun applyLocalTimelineSwitch() {
+        val st = _state.value
+        val synced = isLocallySynced()
+        val cached = queryLocalTimelinePage(
+            filter = st.filter,
+            group = st.selectedGroup,
+            label = st.selectedLabel,
+            limit = 30,
+            offset = 0,
+        )
+        if (synced) {
+            _state.update { cur ->
+                cur.copy(
+                    entries = cached.items,
+                    nextCursor = cached.nextCursor?.let { off -> "local:$off" },
+                    hasMore = cached.hasMore,
+                    loading = false,
+                    error = null,
+                    loadMoreError = null,
+                )
+            }
+            return
+        }
+        if (cached.items.isNotEmpty()) {
+            _state.update { cur ->
+                cur.copy(
+                    entries = cached.items,
+                    nextCursor = cached.nextCursor?.let { off -> "local:$off" },
+                    hasMore = cached.hasMore,
+                    loading = false,
+                    error = null,
+                    loadMoreError = null,
+                )
+            }
+        }
+        reloadTimeline(showSpinner = cached.items.isEmpty())
+    }
+
     suspend fun selectFilter(filter: EntryFilter) {
         if (_state.value.filter == filter) return
         _state.update { it.copy(filter = filter, nextCursor = null, hasMore = false, loadMoreError = null) }
-        reloadTimeline(showSpinner = true)
+        applyLocalTimelineSwitch()
     }
 
     suspend fun selectLabel(label: String?) {
         val clean = label?.trim()?.takeIf { it.isNotEmpty() }
         if (_state.value.selectedLabel == clean) return
         _state.update { it.copy(selectedLabel = clean, nextCursor = null, hasMore = false, loadMoreError = null) }
-        reloadTimeline(showSpinner = true)
+        applyLocalTimelineSwitch()
     }
 
     /**
      * 阅读页分组胶囊切换：[group] 为 null 表示「全部」。
-     * 重置游标与分页后重拉第一页；离线时由 [reloadTimeline] 回退到带 group 的本地查询。
+     * 已同步时直接走本地 SQLite 秒切，未同步时先展示已有缓存再拉取第一页。
      */
     suspend fun selectGroup(group: String?) {
         val clean = group?.trim()?.takeIf { it.isNotEmpty() }
         if (_state.value.selectedGroup == clean) return
         _state.update { it.copy(selectedGroup = clean, nextCursor = null, hasMore = false, loadMoreError = null) }
-        reloadTimeline(showSpinner = true)
+        applyLocalTimelineSwitch()
+    }
+
+    private fun triggerBackgroundUnreadPrefetch(maxFetch: Int = 15) {
+        if (!autoPrefetchAfterSync) return
+        if (autoPrefetchJob?.isActive == true) return
+        autoPrefetchJob = ioScope.launch {
+            runCatching { prefetchUnreadContents(maxFetch = maxFetch) }
+            val topIds = _state.value.entries
+                .asSequence()
+                .filter { it.ruleState != "hidden" }
+                .take(6)
+                .map { it.id }
+                .toList()
+            if (topIds.isNotEmpty()) {
+                runCatching { prefetchEntries(topIds) }
+            }
+        }
     }
 
     private fun putEntryInMemoryCache(detail: EntryDetailDto) {
@@ -1131,46 +1390,76 @@ class RssStore(
     }
 
     /**
-     * Best-effort adjacent article prefetch: warms memory cache from SQLite first,
-     * then batch-fetches any remaining uncached IDs from the server.
+     * Best-effort adjacent/viewport article prefetch with in-flight deduplication:
+     * warms memory cache from SQLite first, then batch-fetches any remaining uncached IDs from the server.
      */
     suspend fun prefetchEntries(entryIds: List<Long>) {
         val st = _state.value
         val cfg = st.config
         if (!cfg.isReady) return
-        val candidates = entryIds.distinct().filter { !st.entryCache.containsKey(it) }
-        if (candidates.isEmpty()) return
+        val claimed = synchronized(prefetchInFlightLock) {
+            entryIds.distinct()
+                .filter { !st.entryCache.containsKey(it) && prefetchInFlightIds.add(it) }
+        }
+        if (claimed.isEmpty()) return
 
-        val missing = mutableListOf<Long>()
-        val localHits = withContext(ioDispatcher) {
-            val hits = mutableListOf<EntryDetailDto>()
-            for (id in candidates) {
-                val local = runCatching { storage.getEntryDetail(id) }.getOrNull()
-                if (local != null) {
-                    hits.add(local)
-                } else {
-                    missing.add(id)
+        try {
+            val missing = mutableListOf<Long>()
+            val localHits = withContext(ioDispatcher) {
+                val hits = mutableListOf<EntryDetailDto>()
+                for (id in claimed) {
+                    val local = runCatching { storage.getEntryDetail(id) }.getOrNull()
+                    if (local != null) {
+                        hits.add(local)
+                    } else {
+                        missing.add(id)
+                    }
+                }
+                hits
+            }
+            for (detail in localHits) {
+                val ov = _state.value.entryStateOverrides[detail.id]
+                val merged = if (ov != null) detail.copy(read = ov.first, starred = ov.second) else detail
+                putEntryInMemoryCache(merged)
+            }
+            if (missing.isEmpty()) return
+
+            for (chunk in missing.chunked(30)) {
+                val res = api.getEntriesContents(cfg.normalizedBase, cfg.apiToken, chunk)
+                val fetched = res.getOrNull()?.items.orEmpty()
+                if (fetched.isEmpty()) continue
+                withContext(ioDispatcher) {
+                    runCatching { storage.upsertEntryDetails(fetched) }
+                }
+                for (detail in fetched) {
+                    val ov = _state.value.entryStateOverrides[detail.id]
+                    val merged = if (ov != null) detail.copy(read = ov.first, starred = ov.second) else detail
+                    putEntryInMemoryCache(merged)
                 }
             }
-            hits
+        } finally {
+            synchronized(prefetchInFlightLock) {
+                prefetchInFlightIds.removeAll(claimed.toSet())
+            }
         }
-        for (detail in localHits) {
-            val ov = _state.value.entryStateOverrides[detail.id]
-            val merged = if (ov != null) detail.copy(read = ov.first, starred = ov.second) else detail
-            putEntryInMemoryCache(merged)
-        }
-        if (missing.isEmpty()) return
+    }
 
-        val res = api.getEntriesContents(cfg.normalizedBase, cfg.apiToken, missing)
-        val fetched = res.getOrNull()?.items.orEmpty()
-        if (fetched.isEmpty()) return
-        withContext(ioDispatcher) {
-            runCatching { storage.upsertEntryDetails(fetched) }
+    /**
+     * Touch-Down warm helper: resolves cached article detail immediately from memory
+     * or SQLite so WebView prerendering can race the 80-150ms tap window.
+     */
+    fun warmEntryForTouchDown(entryId: Long, onReady: (EntryDetailDto) -> Unit) {
+        val st = _state.value
+        st.entryCache[entryId]?.let { cached ->
+            onReady(cached)
+            return
         }
-        for (detail in fetched) {
-            val ov = _state.value.entryStateOverrides[detail.id]
-            val merged = if (ov != null) detail.copy(read = ov.first, starred = ov.second) else detail
+        ioScope.launch {
+            val local = runCatching { storage.getEntryDetail(entryId) }.getOrNull() ?: return@launch
+            val ov = _state.value.entryStateOverrides[entryId]
+            val merged = if (ov != null) local.copy(read = ov.first, starred = ov.second) else local
             putEntryInMemoryCache(merged)
+            onReady(merged)
         }
     }
 
@@ -1455,12 +1744,20 @@ class RssStore(
             }
     }
 
-    suspend fun markAllRead(feedId: Long? = null, group: String? = null): Result<Int> {
+    suspend fun markAllRead(feedId: Long? = null, group: String? = null): Result<Int> =
+        markAllReadWithIds(feedId = feedId, group = group).map { it.updated }
+
+    suspend fun markAllReadWithIds(feedId: Long? = null, group: String? = null): Result<MarkAllReadOutcome> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
 
         val snapshot = captureSnapshot()
         val cleanGroup = group?.trim()?.takeIf { it.isNotEmpty() }
+        val localUndoIds = withContext(ioDispatcher) {
+            runCatching {
+                storage.getUnreadEntryIds(feedId = feedId, group = cleanGroup, limit = 2000)
+            }.getOrDefault(emptyList())
+        }
         val affectedFeedIds = snapshot.feeds
             .filter { f ->
                 when {
@@ -1504,20 +1801,37 @@ class RssStore(
         }
 
         return api.markAllRead(cfg.normalizedBase, cfg.apiToken, feedId = feedId, group = cleanGroup)
-            .map { it.updated }
-            .onSuccess {
+            .map { resp ->
                 withContext(ioDispatcher) {
                     runCatching {
                         storage.applyLocalMarkAllRead(feedId = feedId, group = cleanGroup)
                         storage.replaceFeeds(updatedFeeds)
                     }
                 }
-                coroutineScope {
-                    val f = async { reloadFeeds() }
-                    val t = async { reloadTimeline(showSpinner = false) }
-                    f.await()
-                    t.await()
+                _state.update { it.copy(isOffline = false) }
+                if (isLocallySynced()) {
+                    val cur = _state.value
+                    val localPage = queryLocalTimelinePage(
+                        filter = cur.filter,
+                        group = cur.selectedGroup,
+                        label = cur.selectedLabel,
+                        limit = 30,
+                        offset = 0,
+                    )
+                    _state.update {
+                        it.copy(
+                            entries = localPage.items,
+                            nextCursor = localPage.nextCursor?.let { off -> "local:$off" },
+                            hasMore = localPage.hasMore,
+                            loading = false,
+                            loadMoreError = null,
+                        )
+                    }
                 }
+                MarkAllReadOutcome(
+                    updated = resp.updated,
+                    undoIds = resp.ids.ifEmpty { localUndoIds },
+                )
             }
             .recoverCatching { err ->
                 if (!isOfflineError(err)) {
@@ -1538,8 +1852,7 @@ class RssStore(
                 }
                 _state.update { it.copy(isOffline = true) }
                 refreshPendingSyncCount()
-                reloadTimeline(showSpinner = false)
-                0
+                MarkAllReadOutcome(updated = localUndoIds.size, undoIds = localUndoIds)
             }
     }
 
@@ -1575,8 +1888,8 @@ class RssStore(
     }
 
     /**
-     * 重命名分组：把该分组下的订阅源改到新分组名，并同步更新以旧分组为作用域的内容规则。
-     * 部分订阅源更新失败时返回失败（已更新的部分会保留，重新加载后以服务端为准）。
+     * 重命名分组：通过原子接口 POST /api/groups/rename 单事务更新订阅源与分组规则，
+     * 立即乐观更新内存并在失败时回滚，彻底消除原先的 N+1 PATCH 风暴。
      */
     suspend fun renameGroup(oldName: String, newName: String): Result<GroupRenameResult> {
         val cfg = _state.value.config
@@ -1589,73 +1902,91 @@ class RssStore(
         if (to == DEFAULT_FEED_GROUP) return Result.failure(IllegalArgumentException("「默认」是保留分组名，请换一个名称"))
         if (from == to) return Result.success(GroupRenameResult(0, 0, 0))
 
-        val targets = _state.value.feeds.filter { feedGroupKey(it) == from }
+        val prevState = _state.value
+        val targets = prevState.feeds.filter { feedGroupKey(it) == from }
         if (targets.isEmpty()) return Result.failure(IllegalStateException("分组不存在"))
 
-        val results = coroutineScope {
-            targets.map { feed ->
-                async { api.updateFeed(cfg.normalizedBase, cfg.apiToken, feed.id, groupName = to) }
-            }.awaitAll()
-        }
-        reloadFeeds()
-        val failedFeeds = results.count { it.isFailure }
-        if (failedFeeds > 0) {
-            return Result.failure(IllegalStateException("$failedFeeds 个订阅源重命名失败，请重试"))
+        val prevFeeds = prevState.feeds
+        val prevRules = prevState.rules
+        val prevSelectedGroup = prevState.selectedGroup
+
+        _state.update { cur ->
+            val nextFeeds = sortFeeds(
+                cur.feeds.map { f -> if (feedGroupKey(f) == from) f.copy(groupName = to) else f },
+            )
+            val nextRules = cur.rules.map { r ->
+                if (r.scope == "group" && r.groupName?.trim() == from) r.copy(groupName = to) else r
+            }
+            val nextSelected = if (cur.selectedGroup == from) to else cur.selectedGroup
+            cur.copy(feeds = nextFeeds, rules = nextRules, selectedGroup = nextSelected)
         }
 
-        val rules = api.getRules(cfg.normalizedBase, cfg.apiToken).getOrNull().orEmpty()
-        val groupRules = rules.filter { it.scope == "group" && it.groupName?.trim() == from }
-        var rulesFailed = 0
-        for (rule in groupRules) {
-            val input = RuleInputDto(
-                name = rule.name,
-                scope = rule.scope,
-                feedId = rule.feedId,
-                groupName = to,
-                priority = rule.priority,
-                enabled = rule.enabled,
-                match = rule.match,
-                actions = rule.actions,
-            )
-            if (api.updateRule(cfg.normalizedBase, cfg.apiToken, rule.id, input).isFailure) {
-                rulesFailed += 1
+        return api.renameGroup(cfg.normalizedBase, cfg.apiToken, from = from, to = to, updateRules = true)
+            .map { res ->
+                val authoritativeFeeds = if (res.feeds.isNotEmpty()) res.feeds else _state.value.feeds
+                withContext(ioDispatcher) { runCatching { storage.replaceFeeds(authoritativeFeeds) } }
+                _state.update { cur ->
+                    val nextSelected = if (cur.selectedGroup == from) to else cur.selectedGroup
+                    cur.copy(feeds = authoritativeFeeds, selectedGroup = nextSelected, isOffline = false)
+                }
+                GroupRenameResult(
+                    feedsUpdated = res.feedsUpdated,
+                    rulesUpdated = res.rulesUpdated,
+                    rulesFailed = 0,
+                )
             }
-        }
-        if (groupRules.isNotEmpty()) {
-            loadRules()
-            reloadTimeline(showSpinner = false)
-        }
-        return Result.success(
-            GroupRenameResult(
-                feedsUpdated = targets.size,
-                rulesUpdated = groupRules.size - rulesFailed,
-                rulesFailed = rulesFailed,
-            ),
-        )
+            .onFailure {
+                _state.update { cur ->
+                    cur.copy(feeds = prevFeeds, rules = prevRules, selectedGroup = prevSelectedGroup)
+                }
+            }
     }
 
-    /** 解散分组：把该分组下的订阅源移到「默认」分组；订阅源、文章与分组规则都不删除。 */
+    /** 解散分组：通过原子接口把该分组下的订阅源移到「默认」分组，不修改分组规则。 */
     suspend fun dissolveGroup(groupName: String): Result<Int> {
         val cfg = _state.value.config
         if (!cfg.isReady) return Result.failure(IllegalStateException("尚未配置服务器"))
         val from = groupName.trim()
         if (from.isEmpty()) return Result.failure(IllegalArgumentException("分组名称不能为空"))
         if (from == DEFAULT_FEED_GROUP) return Result.failure(IllegalArgumentException("默认分组不能解散"))
-        val targets = _state.value.feeds.filter { feedGroupKey(it) == from }
+        val prevState = _state.value
+        val targets = prevState.feeds.filter { feedGroupKey(it) == from }
         if (targets.isEmpty()) return Result.success(0)
 
-        val results = coroutineScope {
-            targets.map { feed ->
-                async { api.updateFeed(cfg.normalizedBase, cfg.apiToken, feed.id, groupName = DEFAULT_FEED_GROUP) }
-            }.awaitAll()
+        val prevFeeds = prevState.feeds
+        val prevSelectedGroup = prevState.selectedGroup
+
+        _state.update { cur ->
+            val nextFeeds = sortFeeds(
+                cur.feeds.map { f ->
+                    if (feedGroupKey(f) == from) f.copy(groupName = DEFAULT_FEED_GROUP) else f
+                },
+            )
+            val nextSelected = if (cur.selectedGroup == from) null else cur.selectedGroup
+            cur.copy(feeds = nextFeeds, selectedGroup = nextSelected)
         }
-        reloadFeeds()
-        val failed = results.count { it.isFailure }
-        return if (failed > 0) {
-            Result.failure(IllegalStateException("$failed 个订阅源未能移出分组，请重试"))
-        } else {
-            Result.success(targets.size)
-        }
+
+        return api.renameGroup(
+            base = cfg.normalizedBase,
+            token = cfg.apiToken,
+            from = from,
+            to = DEFAULT_FEED_GROUP,
+            updateRules = false,
+        )
+            .map { res ->
+                val authoritativeFeeds = if (res.feeds.isNotEmpty()) res.feeds else _state.value.feeds
+                withContext(ioDispatcher) { runCatching { storage.replaceFeeds(authoritativeFeeds) } }
+                _state.update { cur ->
+                    val nextSelected = if (cur.selectedGroup == from) null else cur.selectedGroup
+                    cur.copy(feeds = authoritativeFeeds, selectedGroup = nextSelected, isOffline = false)
+                }
+                res.feedsUpdated
+            }
+            .onFailure {
+                _state.update { cur ->
+                    cur.copy(feeds = prevFeeds, selectedGroup = prevSelectedGroup)
+                }
+            }
     }
 
     fun reportImgHost(host: String) {
@@ -1692,6 +2023,6 @@ class RssStore(
         const val LEGACY_KEY_FEED_VIEW_MODES = "feed_view_modes_json"
         const val MAX_OVERRIDES = 200
         const val LEGACY_CACHE_FILE_NAME = "rss_cache_v1.json"
-        const val MAX_ENTRY_CACHE = 24
+        const val MAX_ENTRY_CACHE = 64
     }
 }

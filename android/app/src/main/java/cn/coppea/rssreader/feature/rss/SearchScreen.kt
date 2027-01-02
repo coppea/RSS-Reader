@@ -82,48 +82,95 @@ fun SearchScreen(
         val q = searchQuery
         if (q.isBlank()) return
         if (reset) {
-            entries = emptyList()
-            nextCursor = null
-            hasMore = false
-            loading = true
             errorText = null
             loadMoreError = null
-        } else {
-            if (!hasMore || loadingMore || nextCursor.isNullOrBlank()) return
-            loadingMore = true
-            loadMoreError = null
+            // 1. Instant local FTS4/cache search (~2ms) before hitting network
+            val local = store.queryLocalTimelinePage(
+                filter = EntryFilter.ALL,
+                query = q,
+                limit = 30,
+                offset = 0,
+            )
+            if (q != searchQuery) return
+            if (local.items.isNotEmpty()) {
+                entries = local.items
+                nextCursor = local.nextCursor?.let { "local:$it" }
+                hasMore = local.hasMore
+                loading = false
+            } else {
+                entries = emptyList()
+                nextCursor = null
+                hasMore = false
+                loading = true
+            }
+            // Brief settle window so rapid typing cancels unnecessary server requests
+            delay(120L)
+            if (q != searchQuery) return
+            val res = store.fetchTimelinePage(
+                filter = EntryFilter.ALL,
+                query = q,
+                cursor = null,
+                limit = 30,
+            )
+            if (q != searchQuery) return
+            res.onSuccess { page ->
+                entries = page.items
+                nextCursor = page.nextCursor
+                hasMore = page.hasMore
+                errorText = null
+                loadMoreError = null
+            }.onFailure { err ->
+                if (local.items.isEmpty()) {
+                    errorText = err.message ?: "搜索失败"
+                }
+            }
+            loading = false
+            return
+        }
+
+        val curCursor = nextCursor
+        if (!hasMore || loadingMore || curCursor.isNullOrBlank()) return
+        loadingMore = true
+        loadMoreError = null
+        if (curCursor.startsWith("local:")) {
+            val offset = curCursor.removePrefix("local:").toIntOrNull() ?: entries.size
+            val localMore = store.queryLocalTimelinePage(
+                filter = EntryFilter.ALL,
+                query = q,
+                limit = 30,
+                offset = offset,
+            )
+            if (q != searchQuery) return
+            val seen = entries.asSequence().map { it.id }.toHashSet()
+            entries = entries + localMore.items.filter { seen.add(it.id) }
+            nextCursor = localMore.nextCursor?.let { "local:$it" }
+            hasMore = localMore.hasMore
+            loadingMore = false
+            return
         }
         val res = store.fetchTimelinePage(
             filter = EntryFilter.ALL,
             query = q,
-            cursor = if (reset) null else nextCursor,
+            cursor = curCursor,
             limit = 30,
         )
         // 输入已变（防抖后发了新查询）：丢弃旧关键词的结果，避免慢响应覆盖新结果
         if (q != searchQuery) return
         res.onSuccess { page ->
-            entries = if (reset) {
-                page.items
-            } else {
-                val seen = entries.asSequence().map { it.id }.toHashSet()
-                entries + page.items.filter { seen.add(it.id) }
-            }
+            val seen = entries.asSequence().map { it.id }.toHashSet()
+            entries = entries + page.items.filter { seen.add(it.id) }
             nextCursor = page.nextCursor
             hasMore = page.hasMore
             errorText = null
             loadMoreError = null
         }.onFailure { err ->
-            if (reset) {
-                errorText = err.message ?: "搜索失败"
-            } else {
-                loadMoreError = err.message ?: "加载更多失败"
-            }
+            loadMoreError = err.message ?: "加载更多失败"
         }
-        if (reset) loading = false else loadingMore = false
+        loadingMore = false
     }
 
     LaunchedEffect(searchInput) {
-        delay(350L)
+        delay(80L)
         searchQuery = searchInput.trim()
     }
 

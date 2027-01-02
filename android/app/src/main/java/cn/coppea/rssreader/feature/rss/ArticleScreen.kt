@@ -31,6 +31,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -186,7 +187,28 @@ fun ArticleScreen(
     var showTopBarTitle by remember(activeEntryId, sourceMode) { mutableStateOf(false) }
     var readProgress by remember(activeEntryId, sourceMode) { mutableFloatStateOf(0f) }
     val scrollAccumulator = remember(activeEntryId, sourceMode) { ScrollAccumulator() }
-    var lastLoadedKey by remember { mutableStateOf("") }
+
+    // Pre-warmed dual-slot pooled WebView (prefers a slot prerendered on touch-down)
+    var pooled by remember { mutableStateOf(webViewPool.acquire(context, isDark, preferredEntryId = initialEntryId)) }
+    val latestPooled by rememberUpdatedState(pooled)
+    var shellReady by remember(pooled) { mutableStateOf(pooled.shellReady) }
+    val webView = pooled.webView
+
+    val initialPrerenderMatched = remember {
+        pooled.prerenderedEntryId == initialEntryId && pooled.prerenderedKey.isNotEmpty()
+    }
+    var lastLoadedKey by remember {
+        mutableStateOf(if (initialPrerenderMatched) pooled.prerenderedKey else "")
+    }
+    var lastAppliedStyleVarsJson by remember {
+        mutableStateOf(if (initialPrerenderMatched) pooled.prerenderedStyleVarsJson else "")
+    }
+    var lastAppliedNavJs by remember {
+        mutableStateOf(if (initialPrerenderMatched) pooled.prerenderedNavJs else "")
+    }
+    var lastAppliedSummaryPayloadJson by remember {
+        mutableStateOf(if (initialPrerenderMatched) pooled.prerenderedSummaryPayloadJson else "")
+    }
 
     // 1B Inline AI summary state
     var summaryText by remember(activeEntryId, sourceMode) { mutableStateOf("") }
@@ -239,11 +261,6 @@ fun ArticleScreen(
     var findQuery by remember(activeEntryId, sourceMode) { mutableStateOf("") }
     var findActiveOrdinal by remember(activeEntryId, sourceMode) { mutableIntStateOf(0) }
     var findTotalMatches by remember(activeEntryId, sourceMode) { mutableIntStateOf(0) }
-
-    // Pre-warmed pooled WebView
-    val pooled = remember { webViewPool.acquire(context, isDark) }
-    var shellReady by remember(pooled) { mutableStateOf(pooled.shellReady) }
-    val webView = pooled.webView
 
     fun pushTranslationToWebView(targetMode: AiTranslateMode = translateMode, titleOverride: String? = translatedTitle) {
         val titleArg = if (titleOverride != null) jsonCodec.encodeToString(titleOverride) else "null"
@@ -323,12 +340,39 @@ fun ArticleScreen(
         }
     }
 
-    fun startTranslate(targetMode: AiTranslateMode, force: Boolean = false) {
-        val d = detail ?: return
-        if (translatableBlocks.isEmpty()) {
-            toast.show("当前文章暂无可翻译段落")
+    fun requestBlocksFromWebView(onReady: (List<TranslatableBlockDto>) -> Unit) {
+        if (translatableBlocks.isNotEmpty()) {
+            onReady(translatableBlocks)
             return
         }
+        if (!shellReady) {
+            onReady(emptyList())
+            return
+        }
+        webView.evaluateJavascript("window.__extractBlocks && window.__extractBlocks();") { raw ->
+            scope.launch {
+                val extracted = withContext(Dispatchers.Default) {
+                    val unwrapped = runCatching {
+                        jsonCodec.decodeFromString<String>(raw.orEmpty())
+                    }.getOrDefault(raw.orEmpty())
+                    runCatching {
+                        jsonCodec.decodeFromString<List<TranslatableBlockDto>>(unwrapped)
+                    }.getOrDefault(emptyList())
+                }
+                if (extracted.isNotEmpty()) {
+                    translatableBlocks = extracted
+                }
+                onReady(extracted)
+            }
+        }
+    }
+
+    fun beginTranslateWithBlocks(
+        blocks: List<TranslatableBlockDto>,
+        targetMode: AiTranslateMode,
+        force: Boolean,
+    ) {
+        val d = detail ?: return
         translateMode = targetMode
         if (!force && translatedBlocks.isNotEmpty()) {
             pushTranslationToWebView(targetMode)
@@ -338,7 +382,7 @@ fun ArticleScreen(
         translating = true
         translateError = null
         translateDone = 0
-        translateTotal = translatableBlocks.size
+        translateTotal = blocks.size
         if (force) {
             translatedBlocks.clear()
             translatedTitle = null
@@ -348,7 +392,7 @@ fun ArticleScreen(
                 entryId = d.id,
                 sourceMode = sourceMode,
                 title = d.title,
-                blocks = translatableBlocks,
+                blocks = blocks,
                 force = force,
                 onStart = { start ->
                     scope.launch { translateTotal = start.total }
@@ -389,6 +433,21 @@ fun ArticleScreen(
                 }
             }
             translating = false
+        }
+    }
+
+    fun startTranslate(targetMode: AiTranslateMode, force: Boolean = false) {
+        if (detail == null) return
+        if (translatableBlocks.isNotEmpty()) {
+            beginTranslateWithBlocks(translatableBlocks, targetMode, force)
+            return
+        }
+        requestBlocksFromWebView { extracted ->
+            if (extracted.isEmpty()) {
+                toast.show("当前文章暂无可翻译段落")
+            } else {
+                beginTranslateWithBlocks(extracted, targetMode, force)
+            }
         }
     }
 
@@ -477,6 +536,17 @@ fun ArticleScreen(
         showTopBarTitle = false
         readProgress = 0f
         scrollAccumulator.dyDp = 0f
+        val prerendered = webViewPool.tryAcquirePrerendered(context, isDark, target)
+        if (prerendered != null) {
+            val previous = pooled
+            lastLoadedKey = prerendered.prerenderedKey
+            lastAppliedStyleVarsJson = prerendered.prerenderedStyleVarsJson
+            lastAppliedNavJs = prerendered.prerenderedNavJs
+            lastAppliedSummaryPayloadJson = prerendered.prerenderedSummaryPayloadJson
+            pooled = prerendered
+            shellReady = prerendered.shellReady
+            webViewPool.release(previous, keepStandby = true)
+        }
         activeEntryId = target
     }
 
@@ -529,25 +599,43 @@ fun ArticleScreen(
         }
     }
 
-    // Hydrate AI cache & lazy auto-summary
+    // Hydrate AI cache (local-first) & lazy auto-summary
     LaunchedEffect(detail?.id, sourceMode) {
         val d = detail ?: return@LaunchedEffect
-        store.getEntryAiCache(d.id, sourceMode)
-            .onSuccess { cache ->
-                val sum = cache.summary
-                if (sum != null && sum.markdown.isNotBlank()) {
-                    summaryText = sum.markdown
-                    summaryModel = sum.model
-                } else if (!d.skipAi && d.autoSummary && !summaryLoading) {
-                    startSummary(force = false)
-                }
-                val tr = cache.translation
-                if (tr != null && tr.blocks.isNotEmpty()) {
-                    translatedTitle = tr.title
-                    translatedBlocks.clear()
-                    translatedBlocks.putAll(tr.blocks)
-                }
+        val local = store.getLocalEntryAiCache(d.id, sourceMode)
+        var hasSummary = false
+        if (local != null) {
+            val localSum = local.summary
+            if (localSum != null && localSum.markdown.isNotBlank()) {
+                summaryText = localSum.markdown
+                summaryModel = localSum.model
+                hasSummary = true
             }
+            val localTr = local.translation
+            if (localTr != null && localTr.blocks.isNotEmpty()) {
+                translatedTitle = localTr.title
+                translatedBlocks.clear()
+                translatedBlocks.putAll(localTr.blocks)
+            }
+        }
+        val remote = store.getEntryAiCache(d.id, sourceMode).getOrNull()
+        if (remote != null) {
+            val sum = remote.summary
+            if (sum != null && sum.markdown.isNotBlank()) {
+                summaryText = sum.markdown
+                summaryModel = sum.model
+                hasSummary = true
+            }
+            val tr = remote.translation
+            if (tr != null && tr.blocks.isNotEmpty()) {
+                translatedTitle = tr.title
+                translatedBlocks.clear()
+                translatedBlocks.putAll(tr.blocks)
+            }
+        }
+        if (!hasSummary && !d.skipAi && d.autoSummary && !summaryLoading) {
+            startSummary(force = false)
+        }
     }
 
     // Lazy auto-translate once blocks are ready
@@ -573,6 +661,17 @@ fun ArticleScreen(
         navBarBottomDp = navBarBottomDp,
     )
 
+    val styleVarsJson = remember(isDark, slice.fontSizeSp, slice.lineHeight, topContentInsetDp, bottomContentInsetDp) {
+        ArticleHtmlBuilder.buildStyleVarsJson(
+            isDark = isDark,
+            fontSizeSp = slice.fontSizeSp,
+            lineHeight = slice.lineHeight,
+            topInsetDp = topContentInsetDp,
+            bottomInsetDp = bottomContentInsetDp,
+        )
+    }
+    val latestStyleVarsJson by rememberUpdatedState(styleVarsJson)
+
     val styleUpdateJs = remember(isDark, slice.fontSizeSp, slice.lineHeight, topContentInsetDp, bottomContentInsetDp) {
         ArticleHtmlBuilder.buildStyleUpdateJs(
             isDark = isDark,
@@ -582,7 +681,6 @@ fun ArticleScreen(
             bottomInsetDp = bottomContentInsetDp,
         )
     }
-    val latestStyleJs by rememberUpdatedState(styleUpdateJs)
 
     // Latest callbacks stored for stable bridge/delegate forwarding
     val latestOpenExternal by rememberUpdatedState(openExternal)
@@ -691,10 +789,10 @@ fun ArticleScreen(
     }
 
     // Build and push summary JS off the main thread
-    var latestBuiltSummaryJs by remember { mutableStateOf("") }
+    var latestBuiltSummaryPayloadJson by remember { mutableStateOf("") }
     LaunchedEffect(displaySummaryText, summaryModel, summaryLoading, summaryError, summaryExpanded, shellReady) {
-        val js = withContext(Dispatchers.Default) {
-            ArticleHtmlBuilder.buildSummaryUpdateJs(
+        val payloadJson = withContext(Dispatchers.Default) {
+            ArticleHtmlBuilder.buildSummaryPayloadJson(
                 expanded = summaryExpanded,
                 loading = summaryLoading,
                 error = summaryError,
@@ -702,9 +800,10 @@ fun ArticleScreen(
                 markdown = displaySummaryText,
             )
         }
-        latestBuiltSummaryJs = js
-        if (shellReady) {
-            webView.evaluateJavascript(js, null)
+        latestBuiltSummaryPayloadJson = payloadJson
+        if (shellReady && payloadJson != lastAppliedSummaryPayloadJson) {
+            lastAppliedSummaryPayloadJson = payloadJson
+            webView.evaluateJavascript("window.__applyAiSummary && window.__applyAiSummary($payloadJson);", null)
         }
     }
 
@@ -713,8 +812,10 @@ fun ArticleScreen(
         ArticleHtmlBuilder.buildAdjacentNavUpdateJs(slice.adjacentNav)
     }
     val latestNavJs by rememberUpdatedState(navUpdateJs)
+    val latestAdjacentNav by rememberUpdatedState(slice.adjacentNav)
     LaunchedEffect(shellReady, navUpdateJs) {
-        if (shellReady) {
+        if (shellReady && navUpdateJs != lastAppliedNavJs) {
+            lastAppliedNavJs = navUpdateJs
             webView.evaluateJavascript(navUpdateJs, null)
         }
     }
@@ -791,13 +892,59 @@ fun ArticleScreen(
             latestOnNativeScroll(scrollY, oldScrollY)
         }
         onDispose {
+            pooled.bridgeProxy.listener = null
+            pooled.clientProxy.delegate = null
+            webView.setOnScrollChangeListener(null)
+            webView.setFindListener(null)
+        }
+    }
+
+    // Release active WebView back to pool & trim standby on screen exit
+    DisposableEffect(Unit) {
+        onDispose {
             summaryJob?.cancel()
             translateJob?.cancel()
             customVideoCallback?.onCustomViewHidden()
             customVideoCallback = null
             customVideoView = null
-            webViewPool.release(pooled)
+            webViewPool.release(latestPooled, keepStandby = false)
+            webViewPool.releaseStandbyIfUnused()
         }
+    }
+
+    // Warm standby slot & prerender next article for 0ms adjacent switching
+    LaunchedEffect(activeEntryId, slice.nextId, detail != null, isDark, styleVarsJson) {
+        if (detail == null) return@LaunchedEffect
+        val nextId = slice.nextId ?: return@LaunchedEffect
+        delay(250L)
+        webViewPool.warmStandby(isDark)
+        val nextDetail = store.state.value.entryCache[nextId] ?: return@LaunchedEffect
+        val nextSource = resolveArticleBodySource(nextDetail)
+        val nextBody = resolveArticleBody(nextDetail)
+        val nextBase = nextDetail.url.ifBlank { slice.serverBase.ifBlank { "https://localhost/" } }
+        val nextKey = "$nextSource:${nextDetail.id}:${nextBody.hashCode()}:${slice.serverBase.hashCode()}"
+        val showNextWarn = nextSource == "feed" &&
+            nextDetail.extractionStatus == "failed" &&
+            !nextDetail.extractionError.isNullOrBlank()
+        val styleSnap = styleVarsJson
+        val nextJs = withContext(Dispatchers.Default) {
+            ArticleHtmlBuilder.buildApplyArticleJs(
+                entry = nextDetail,
+                bodyHtml = nextBody,
+                serverBase = slice.serverBase,
+                baseUrl = nextBase,
+                showExtractWarn = showNextWarn,
+                styleVarsJson = styleSnap,
+                extractBlocks = !nextDetail.skipAi && nextDetail.autoTranslate,
+            )
+        }
+        webViewPool.prerender(
+            entryId = nextDetail.id,
+            renderKey = nextKey,
+            applyJs = nextJs,
+            isDark = isDark,
+            styleVarsJson = styleSnap,
+        )
     }
 
     // Volume key navigation (disabled while overlays/find are open)
@@ -852,6 +999,10 @@ fun ArticleScreen(
         val showExtractWarn = sourceMode == "feed" &&
             d.extractionStatus == "failed" &&
             !d.extractionError.isNullOrBlank()
+        val styleSnapshot = latestStyleVarsJson
+        val navSnapshot = latestAdjacentNav
+        val navJsSnapshot = latestNavJs
+        val summarySnapshot = latestBuiltSummaryPayloadJson
         val applyJs = withContext(Dispatchers.Default) {
             ArticleHtmlBuilder.buildApplyArticleJs(
                 entry = d,
@@ -859,22 +1010,27 @@ fun ArticleScreen(
                 serverBase = slice.serverBase,
                 baseUrl = baseUrl,
                 showExtractWarn = showExtractWarn,
+                styleVarsJson = styleSnapshot,
+                adjacentNav = navSnapshot,
+                summaryPayloadJson = summarySnapshot.takeIf { it.isNotEmpty() },
+                extractBlocks = !d.skipAi && d.autoTranslate,
             )
+        }
+        lastAppliedStyleVarsJson = styleSnapshot
+        lastAppliedNavJs = navJsSnapshot
+        if (summarySnapshot.isNotEmpty()) {
+            lastAppliedSummaryPayloadJson = summarySnapshot
         }
         webView.scrollTo(0, 0)
         webView.clearMatches()
         webView.evaluateJavascript(applyJs, null)
-        webView.evaluateJavascript(latestStyleJs, null)
-        webView.evaluateJavascript(latestNavJs, null)
-        if (latestBuiltSummaryJs.isNotEmpty()) {
-            webView.evaluateJavascript(latestBuiltSummaryJs, null)
-        }
     }
 
     // Apply live theme/typography/inset changes with zero reload
-    LaunchedEffect(shellReady, styleUpdateJs, isDark) {
+    LaunchedEffect(shellReady, styleUpdateJs, styleVarsJson, isDark) {
         webView.setBackgroundColor(bgInt)
-        if (shellReady) {
+        if (shellReady && styleVarsJson != lastAppliedStyleVarsJson) {
+            lastAppliedStyleVarsJson = styleVarsJson
             webView.evaluateJavascript(styleUpdateJs, null)
         }
     }
@@ -913,10 +1069,12 @@ fun ArticleScreen(
                 .fillMaxSize()
                 .background(pageBg),
         ) {
-            AndroidView(
-                factory = { webView },
-                modifier = Modifier.fillMaxSize(),
-            )
+            key(pooled) {
+                AndroidView(
+                    factory = { pooled.webView },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
 
             // Instant header preview when loading an uncached article
             if (loadingEntry && detail == null) {
@@ -1030,7 +1188,12 @@ fun ArticleScreen(
                         }
                     },
                     onOpenOriginal = openCurrentOriginal,
-                    onOpenTranslate = { translateSheet.show() },
+                    onOpenTranslate = {
+                        if (translatableBlocks.isEmpty() && shellReady) {
+                            webView.evaluateJavascript("window.__extractBlocks && window.__extractBlocks();", null)
+                        }
+                        translateSheet.show()
+                    },
                     onOpenAppearance = { appearanceSheet.show() },
                     onOpenFind = {
                         hideChrome = false

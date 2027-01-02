@@ -27,6 +27,7 @@ export interface CreateFeedInput {
   poll_interval_sec?: number;
   fetch_fulltext_on_ingest?: boolean;
   use_proxy?: boolean;
+  async_fetch?: boolean;
 }
 
 export interface UpdateFeedInput {
@@ -97,6 +98,7 @@ export interface CreateRuleInput {
   match: RuleMatch;
   actions: RuleActions;
   replayAfter?: boolean;
+  asyncReplay?: boolean;
 }
 
 export interface UpdateRuleInput {
@@ -109,6 +111,7 @@ export interface UpdateRuleInput {
   match?: RuleMatch;
   actions?: RuleActions;
   replayAfter?: boolean;
+  asyncReplay?: boolean;
 }
 
 export interface RulePreviewSample {
@@ -211,7 +214,7 @@ export interface OpmlImportResult {
 
 export interface RefreshFeedResult {
   feedId: number;
-  status: 'ok' | 'not_modified' | 'error';
+  status: 'ok' | 'not_modified' | 'error' | 'queued';
   added: number;
   skipped: number;
   error?: string;
@@ -311,4 +314,21 @@ export interface BatchEntryStateInput {
 export interface BatchEntryStateResponse {
   updated: number;
   ids: number[];
+}
+
+export interface MarkAllReadResponse {
+  updated: number;
+  ids: number[];
+}
+
+export interface GroupRenameInput {
+  from: string;
+  to: string;
+  updateRules?: boolean;
+}
+
+export interface GroupRenameResponse {
+  feedsUpdated: number;
+  rulesUpdated: number;
+  feeds: Feed[];
 }

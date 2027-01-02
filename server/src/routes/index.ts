@@ -47,6 +47,7 @@ export function registerRoutes(app: Hono, db: RssDatabase, config: AppConfig, sc
   app.use('/api/sync', authMw);
   app.use('/api/feeds', authMw);
   app.use('/api/feeds/*', authMw);
+  app.use('/api/groups/*', authMw);
   app.use('/api/timeline', authMw);
   app.use('/api/entries', authMw);
   app.use('/api/entries/*', authMw);

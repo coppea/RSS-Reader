@@ -94,16 +94,32 @@ fun FeedEditorSheet(
         saving = true
         errorText = null
         scope.launch {
-            val result = if (isNew) {
-                store.createFeed(
+            if (isNew) {
+                val result = store.createFeed(
                     url = urlInput,
                     title = titleInput.takeIf { it.isNotBlank() },
                     groupName = groupInput.trim().ifEmpty { "默认" },
                     useProxy = useProxy,
                     fetchFulltext = fetchFulltext,
-                ).map { it.feed }
+                )
+                saving = false
+                result
+                    .onSuccess { res ->
+                        if (res.refresh?.status == "queued") {
+                            toast.show("已添加订阅源", subtitle = "正在后台拉取文章…")
+                        } else {
+                            toast.show("已添加订阅源")
+                        }
+                        state.hide()
+                        onDone()
+                    }
+                    .onFailure { err ->
+                        val msg = err.message ?: "保存失败"
+                        errorText = msg
+                        toast.show("保存失败", subtitle = msg)
+                    }
             } else {
-                store.updateFeed(
+                val result = store.updateFeed(
                     feedId = editingFeed.id,
                     title = titleInput.ifBlank { editingFeed.title },
                     groupName = groupInput.trim().ifEmpty { "默认" },
@@ -111,19 +127,19 @@ fun FeedEditorSheet(
                     useProxy = useProxy,
                     fetchFulltext = fetchFulltext,
                 )
+                saving = false
+                result
+                    .onSuccess {
+                        toast.show("已保存订阅设置")
+                        state.hide()
+                        onDone()
+                    }
+                    .onFailure { err ->
+                        val msg = err.message ?: "保存失败"
+                        errorText = msg
+                        toast.show("保存失败", subtitle = msg)
+                    }
             }
-            saving = false
-            result
-                .onSuccess {
-                    toast.show(if (isNew) "已添加订阅源" else "已保存订阅设置")
-                    state.hide()
-                    onDone()
-                }
-                .onFailure { err ->
-                    val msg = err.message ?: "保存失败"
-                    errorText = msg
-                    toast.show("保存失败", subtitle = msg)
-                }
         }
     }
 

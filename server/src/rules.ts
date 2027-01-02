@@ -340,20 +340,90 @@ function evaluateEntryCompiled(entry: EvaluableEntry, compiled: CompiledRule[]):
   };
 }
 
-export function replayAllEntries(db: RssDatabase): RuleReplayResult {
+export interface ReplayScopeFilter {
+  feedId?: number;
+  groupName?: string;
+}
+
+function rulesNeedPlainText(compiled: CompiledRule[]): boolean {
+  return compiled.some((cr) => cr.conditions.some((cc) => cc.cond.field === 'plain_text'));
+}
+
+interface PendingReplayState {
+  scheduled: boolean;
+  full: boolean;
+  scope?: ReplayScopeFilter;
+}
+
+const pendingReplays = new WeakMap<RssDatabase, PendingReplayState>();
+
+function scopesEqual(a?: ReplayScopeFilter, b?: ReplayScopeFilter): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.feedId === b.feedId && a.groupName === b.groupName;
+}
+
+export function scheduleRuleReplay(db: RssDatabase, scope?: ReplayScopeFilter): void {
+  let state = pendingReplays.get(db);
+  if (!state) {
+    state = { scheduled: false, full: false };
+    pendingReplays.set(db, state);
+  }
+
+  if (!scope) {
+    state.full = true;
+    state.scope = undefined;
+  } else if (!state.full) {
+    if (!state.scheduled) {
+      state.scope = scope;
+    } else if (!scopesEqual(state.scope, scope)) {
+      state.full = true;
+      state.scope = undefined;
+    }
+  }
+
+  if (state.scheduled) return;
+  state.scheduled = true;
+
+  setImmediate(() => {
+    const runFull = state!.full;
+    const runScope = runFull ? undefined : state!.scope;
+    state!.scheduled = false;
+    state!.full = false;
+    state!.scope = undefined;
+    try {
+      replayAllEntries(db, runScope);
+    } catch {
+      // Ignore closed DB during shutdown or test teardown
+    }
+  });
+}
+
+export function replayAllEntries(db: RssDatabase, scope?: ReplayScopeFilter): RuleReplayResult {
   const started = Date.now();
   const compiled = compileRules(loadEnabledRules(db));
+  const needsPlainText = rulesNeedPlainText(compiled);
+
+  const scopeClauses: string[] = [];
+  const scopeParams: Array<string | number> = [];
+  if (scope?.feedId != null) {
+    scopeClauses.push('AND e.feed_id = ?');
+    scopeParams.push(scope.feedId);
+  } else if (scope?.groupName) {
+    scopeClauses.push('AND f.group_name = ?');
+    scopeParams.push(scope.groupName);
+  }
 
   const selectPageStmt = db.prepare(`
     SELECT e.id, e.feed_id, f.title AS feed_title, f.group_name AS feed_group,
            e.title, e.author, e.url,
            e.rule_state, e.rule_hits_json, e.rule_labels_json, e.rule_actions_json,
-           e.read, e.starred,
-           COALESCE(c.plain_text, '') AS plain_text
+           e.read, e.starred
+           ${needsPlainText ? ", COALESCE(c.plain_text, '') AS plain_text" : ''}
     FROM entries e
     INNER JOIN feeds f ON f.id = e.feed_id
-    LEFT JOIN contents c ON c.entry_id = e.id
-    WHERE e.id > ?
+    ${needsPlainText ? 'LEFT JOIN contents c ON c.entry_id = e.id' : ''}
+    WHERE e.id > ? ${scopeClauses.join(' ')}
     ORDER BY e.id ASC
     LIMIT 500
   `);
@@ -380,7 +450,7 @@ export function replayAllEntries(db: RssDatabase): RuleReplayResult {
   db.exec('BEGIN');
   try {
     while (true) {
-      const rows = selectPageStmt.all(lastId) as Record<string, unknown>[];
+      const rows = selectPageStmt.all(lastId, ...scopeParams) as Record<string, unknown>[];
       if (rows.length === 0) break;
 
       for (const row of rows) {
@@ -394,7 +464,7 @@ export function replayAllEntries(db: RssDatabase): RuleReplayResult {
             feedTitle: String(row.feed_title || ''),
             feedGroup: String(row.feed_group || '默认'),
             title: String(row.title || ''),
-            plainText: String(row.plain_text || ''),
+            plainText: needsPlainText ? String(row.plain_text || '') : '',
             author: row.author ? String(row.author) : null,
             url: String(row.url || '')
           },
@@ -462,16 +532,30 @@ export function previewRule(
     updated_at: Date.now()
   };
   const compiled = compileRules([tempRule]);
+  const needsPlainText = rulesNeedPlainText(compiled);
+
+  const whereClauses: string[] = [];
+  const params: Array<string | number> = [];
+  if (candidate.scope === 'feed' && candidate.feed_id != null) {
+    whereClauses.push('e.feed_id = ?');
+    params.push(candidate.feed_id);
+  } else if (candidate.scope === 'group' && candidate.group_name) {
+    whereClauses.push('f.group_name = ?');
+    params.push(candidate.group_name);
+  }
+  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
   const rows = db.prepare(`
     SELECT e.id, e.feed_id, f.title AS feed_title, f.group_name AS feed_group,
-           e.title, e.author, e.url, e.published_at, COALESCE(c.plain_text, '') AS plain_text
+           e.title, e.author, e.url, e.published_at
+           ${needsPlainText ? ", COALESCE(c.plain_text, '') AS plain_text" : ''}
     FROM entries e
     INNER JOIN feeds f ON f.id = e.feed_id
-    LEFT JOIN contents c ON c.entry_id = e.id
+    ${needsPlainText ? 'LEFT JOIN contents c ON c.entry_id = e.id' : ''}
+    ${whereSql}
     ORDER BY e.published_at DESC, e.id DESC
     LIMIT ?
-  `).all(Math.max(1, Math.min(500, limit))) as Record<string, unknown>[];
+  `).all(...params, Math.max(1, Math.min(500, limit))) as Record<string, unknown>[];
 
   const samples: RulePreviewResult['samples'] = [];
   let matched = 0;
@@ -483,7 +567,7 @@ export function previewRule(
         feedTitle: String(row.feed_title || ''),
         feedGroup: String(row.feed_group || '默认'),
         title: String(row.title || ''),
-        plainText: String(row.plain_text || ''),
+        plainText: needsPlainText ? String(row.plain_text || '') : '',
         author: row.author ? String(row.author) : null,
         url: String(row.url || '')
       },

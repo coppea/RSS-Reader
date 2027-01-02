@@ -50,10 +50,13 @@ class BackgroundSyncWorker(
                     sinceTs = cursor.sinceTs,
                     sinceId = cursor.sinceId,
                     limit = 300,
+                    includeFeeds = pageIdx == 0,
                 )
                 val body = res.getOrNull() ?: break
                 syncedAnyPage = true
-                storage.replaceFeeds(body.feeds)
+                if (pageIdx == 0 || body.feeds.isNotEmpty()) {
+                    storage.replaceFeeds(body.feeds)
+                }
                 if (body.entries.isNotEmpty()) {
                     storage.upsertEntries(body.entries)
                 }

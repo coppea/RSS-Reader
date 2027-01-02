@@ -5,6 +5,7 @@ import type { AppConfig } from './config.js';
 import type { RssDatabase } from './db.js';
 import { assertSafeUrl } from './ssrf.js';
 import { safeEqualStr } from './auth.js';
+import { ImgDiskCache } from './img-cache.js';
 import { fetchViaRelay, formatFetchError } from './net.js';
 
 const MAX_REDIRECTS = 5;
@@ -250,29 +251,44 @@ async function readImageWithLimit(res: Response): Promise<Uint8Array<ArrayBuffer
   return merged;
 }
 
-export async function handleImageProxy(c: Context, db: RssDatabase, config: AppConfig): Promise<Response> {
-  const u = c.req.query('u') || '';
-  const r = c.req.query('r') || '';
-  const s = c.req.query('s') || '';
+interface ImgFetchSuccess {
+  ok: true;
+  contentType: string;
+  etag: string;
+  bytes: Uint8Array<ArrayBuffer>;
+}
 
-  if (!verifyImageSignature(u, r, s, config.hmacSecret)) {
-    return c.text('Forbidden', 403);
+interface ImgFetchError {
+  ok: false;
+  status: number;
+  body: string;
+  cacheControl?: string;
+}
+
+type ImgFetchOutcome = ImgFetchSuccess | ImgFetchError;
+
+const cacheInstances = new Map<string, ImgDiskCache>();
+const inflightFetches = new Map<string, Promise<ImgFetchOutcome>>();
+
+function getImgDiskCache(config: AppConfig): ImgDiskCache | null {
+  if (!config.imgCacheDir || config.imgCacheMaxBytes <= 0) return null;
+  const key = `${config.imgCacheDir}|${config.imgCacheMaxBytes}`;
+  let instance = cacheInstances.get(key);
+  if (!instance) {
+    instance = new ImgDiskCache(config.imgCacheDir, config.imgCacheMaxBytes);
+    cacheInstances.set(key, instance);
   }
+  return instance;
+}
 
-  let imgUrl = '';
-  let entryOrigin = '';
-  try {
-    imgUrl = Buffer.from(u, 'base64url').toString('utf-8');
-    entryOrigin = r ? Buffer.from(r, 'base64url').toString('utf-8') : '';
-  } catch {
-    return c.text('Bad Request', 400);
-  }
-
-  const host = getHostLower(imgUrl);
-  if (!host) {
-    return c.text('Bad Request', 400);
-  }
-
+async function fetchImageUpstream(
+  imgUrl: string,
+  entryOrigin: string,
+  host: string,
+  db: RssDatabase,
+  config: AppConfig,
+  diskCache: ImgDiskCache | null
+): Promise<ImgFetchOutcome> {
   const policy = getPolicyMap(db).get(host);
 
   const hostRoot = getOrigin(imgUrl);
@@ -307,21 +323,17 @@ export async function handleImageProxy(c: Context, db: RssDatabase, config: AppC
         const contentType = res.headers.get('content-type') || '';
         if (!contentType.toLowerCase().startsWith('image/')) {
           await res.body?.cancel();
-          return c.text('Upstream is not an image', 415);
+          return { ok: false, status: 415, body: 'Upstream is not an image' };
         }
         const bytes = await readImageWithLimit(res);
         // Remember winning fallback strategy automatically
         if (i > 0 || !policy) {
           saveRefererMode(db, host, attempt.mode, attempt.mode === 'custom' ? attempt.referer : null);
         }
-        return new Response(bytes, {
-          status: 200,
-          headers: {
-            'Content-Type': contentType,
-            'Cache-Control': 'public, max-age=604800, immutable',
-            'X-Content-Type-Options': 'nosniff'
-          }
-        });
+        const etag = diskCache
+          ? diskCache.set(imgUrl, contentType, bytes)
+          : `"${crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16)}"`;
+        return { ok: true, contentType, etag, bytes };
       }
       lastStatus = res.status;
       lastError = `HTTP ${res.status}`;
@@ -332,7 +344,7 @@ export async function handleImageProxy(c: Context, db: RssDatabase, config: AppC
     } catch (err) {
       const msg = formatFetchError(err);
       if (msg.includes('Disallowed')) {
-        return c.text('Blocked by SSRF policy', 403);
+        return { ok: false, status: 403, body: 'Blocked by SSRF policy' };
       }
       sawNetworkError = true;
       lastStatus = 502;
@@ -354,17 +366,13 @@ export async function handleImageProxy(c: Context, db: RssDatabase, config: AppC
         const contentType = res.headers.get('content-type') || '';
         if (!contentType.toLowerCase().startsWith('image/')) {
           await res.body?.cancel();
-          return c.text('Upstream is not an image', 415);
+          return { ok: false, status: 415, body: 'Upstream is not an image' };
         }
         const bytes = await readImageWithLimit(res as unknown as Response);
-        return new Response(bytes, {
-          status: 200,
-          headers: {
-            'Content-Type': contentType,
-            'Cache-Control': 'public, max-age=604800, immutable',
-            'X-Content-Type-Options': 'nosniff'
-          }
-        });
+        const etag = diskCache
+          ? diskCache.set(imgUrl, contentType, bytes)
+          : `"${crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16)}"`;
+        return { ok: true, contentType, etag, bytes };
       }
       lastStatus = res.status;
       lastError = `Relay HTTP ${res.status}`;
@@ -374,7 +382,97 @@ export async function handleImageProxy(c: Context, db: RssDatabase, config: AppC
     }
   }
 
-  return c.text(`Image fetch failed (${lastError || lastStatus})`, 502, {
-    'Cache-Control': 'public, max-age=60'
+  return {
+    ok: false,
+    status: 502,
+    body: `Image fetch failed (${lastError || lastStatus})`,
+    cacheControl: 'public, max-age=60'
+  };
+}
+
+export async function handleImageProxy(c: Context, db: RssDatabase, config: AppConfig): Promise<Response> {
+  const u = c.req.query('u') || '';
+  const r = c.req.query('r') || '';
+  const s = c.req.query('s') || '';
+
+  if (!verifyImageSignature(u, r, s, config.hmacSecret)) {
+    return c.text('Forbidden', 403);
+  }
+
+  let imgUrl = '';
+  let entryOrigin = '';
+  try {
+    imgUrl = Buffer.from(u, 'base64url').toString('utf-8');
+    entryOrigin = r ? Buffer.from(r, 'base64url').toString('utf-8') : '';
+  } catch {
+    return c.text('Bad Request', 400);
+  }
+
+  const host = getHostLower(imgUrl);
+  if (!host) {
+    return c.text('Bad Request', 400);
+  }
+
+  const diskCache = getImgDiskCache(config);
+  const cached = diskCache?.get(imgUrl);
+  if (cached) {
+    if (c.req.header('if-none-match') === cached.etag) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: cached.etag,
+          'Cache-Control': 'public, max-age=604800, immutable',
+          'X-Img-Cache': 'HIT'
+        }
+      });
+    }
+    return new Response(cached.bytes, {
+      status: 200,
+      headers: {
+        'Content-Type': cached.contentType,
+        ETag: cached.etag,
+        'Cache-Control': 'public, max-age=604800, immutable',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Img-Cache': 'HIT'
+      }
+    });
+  }
+
+  const inflightKey = `${imgUrl}|${entryOrigin}`;
+  let pending = inflightFetches.get(inflightKey);
+  if (!pending) {
+    pending = fetchImageUpstream(imgUrl, entryOrigin, host, db, config, diskCache).finally(() => {
+      inflightFetches.delete(inflightKey);
+    });
+    inflightFetches.set(inflightKey, pending);
+  }
+
+  const outcome = await pending;
+  if (!outcome.ok) {
+    const headers: Record<string, string> = {};
+    if (outcome.cacheControl) headers['Cache-Control'] = outcome.cacheControl;
+    return c.text(outcome.body, outcome.status as 403 | 415 | 502, headers);
+  }
+
+  if (c.req.header('if-none-match') === outcome.etag) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ETag: outcome.etag,
+        'Cache-Control': 'public, max-age=604800, immutable',
+        'X-Img-Cache': 'MISS'
+      }
+    });
+  }
+
+  return new Response(outcome.bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': outcome.contentType,
+      ETag: outcome.etag,
+      'Cache-Control': 'public, max-age=604800, immutable',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Img-Cache': 'MISS'
+    }
   });
 }

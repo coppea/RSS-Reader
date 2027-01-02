@@ -62,6 +62,9 @@ data class MarkAllReadMutationPayload(
 
 interface LocalRssStorage : AutoCloseable {
     fun replaceFeeds(feeds: List<FeedDto>)
+    fun upsertFeed(feed: FeedDto) {
+        replaceFeeds(getFeeds().filterNot { it.id == feed.id } + feed)
+    }
     fun getFeeds(): List<FeedDto>
     fun upsertEntries(entries: List<EntrySummaryDto>)
     fun queryTimeline(
@@ -85,6 +88,11 @@ interface LocalRssStorage : AutoCloseable {
     fun pruneContents(maxArticles: Int)
     fun pruneEntries(maxEntries: Int = DEFAULT_MAX_CACHED_ENTRIES)
     fun getUncachedUnreadEntryIds(limit: Int): List<Long>
+    fun getUnreadEntryIds(
+        feedId: Long? = null,
+        group: String? = null,
+        limit: Int = 2000,
+    ): List<Long> = emptyList()
 
     fun upsertAiCache(entryId: Long, sourceMode: String, payload: AiEntryCacheResponseDto)
     fun getAiCache(entryId: Long, sourceMode: String): AiEntryCacheResponseDto?
@@ -189,12 +197,126 @@ private val storageJson = Json {
     encodeDefaults = true
 }
 
+object LocalSearchTokenizer {
+    private fun isCjkCodePoint(cp: Int): Boolean =
+        (cp in 0x4E00..0x9FFF) ||
+            (cp in 0x3400..0x4DBF) ||
+            (cp in 0x3040..0x30FF) ||
+            (cp in 0xAC00..0xD7AF)
+
+    private fun isAsciiWordChar(cp: Int): Boolean =
+        (cp in 'a'.code..'z'.code) ||
+            (cp in '0'.code..'9'.code) ||
+            (cp in 'A'.code..'Z'.code)
+
+    fun tokenize(text: String): String {
+        if (text.isBlank()) return ""
+        val tokens = LinkedHashSet<String>()
+        val wordBuf = StringBuilder()
+        val cjkBuf = ArrayList<Int>()
+
+        fun flushWord() {
+            if (wordBuf.length >= 2) {
+                tokens.add(wordBuf.toString())
+            }
+            wordBuf.setLength(0)
+        }
+
+        fun flushCjk() {
+            if (cjkBuf.size >= 2) {
+                for (i in 0 until cjkBuf.size - 1) {
+                    val bigram = buildString(4) {
+                        appendCodePoint(cjkBuf[i])
+                        appendCodePoint(cjkBuf[i + 1])
+                    }
+                    tokens.add(bigram)
+                }
+            }
+            cjkBuf.clear()
+        }
+
+        var idx = 0
+        while (idx < text.length) {
+            val cp = text.codePointAt(idx)
+            idx += Character.charCount(cp)
+            when {
+                isCjkCodePoint(cp) -> {
+                    flushWord()
+                    cjkBuf.add(cp)
+                }
+                isAsciiWordChar(cp) -> {
+                    flushCjk()
+                    wordBuf.appendCodePoint(Character.toLowerCase(cp))
+                }
+                else -> {
+                    flushWord()
+                    flushCjk()
+                }
+            }
+        }
+        flushWord()
+        flushCjk()
+        return tokens.joinToString(" ")
+    }
+
+    /**
+     * Returns an FTS4 MATCH expression with implicit AND across extracted tokens,
+     * or null when the query is too short (e.g. single CJK char) and should use LIKE.
+     */
+    fun buildMatchQuery(rawQuery: String): String? {
+        val tokenized = tokenize(rawQuery)
+        if (tokenized.isEmpty()) return null
+        return tokenized
+    }
+}
+
 class SqliteLocalRssStorage(
     context: Context,
     dbName: String = DB_NAME,
 ) : LocalRssStorage {
     private val appContext = context.applicationContext
     private val dbFile: File = appContext.getDatabasePath(dbName)
+
+    @Volatile
+    private var ftsAvailable: Boolean = true
+
+    private fun ensureFtsTable(db: SQLiteDatabase) {
+        val ok = runCatching {
+            db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS entries_fts USING fts4(tokenize=simple, tokens)")
+        }.isSuccess
+        ftsAvailable = ok
+    }
+
+    private fun upsertEntryFts(db: SQLiteDatabase, id: Long, title: String, snippet: String) {
+        if (!ftsAvailable) return
+        val tokens = LocalSearchTokenizer.tokenize("$title $snippet")
+        runCatching {
+            db.execSQL("DELETE FROM entries_fts WHERE docid = ?", arrayOf<Any>(id))
+            if (tokens.isNotEmpty()) {
+                db.execSQL("INSERT INTO entries_fts(docid, tokens) VALUES (?, ?)", arrayOf<Any>(id, tokens))
+            }
+        }.onFailure { ftsAvailable = false }
+    }
+
+    private fun rebuildAllFts(db: SQLiteDatabase) {
+        ensureFtsTable(db)
+        if (!ftsAvailable) return
+        runCatching {
+            db.execSQL("DELETE FROM entries_fts")
+            db.rawQuery("SELECT id, title, snippet FROM entries", null).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val title = c.getString(1).orEmpty()
+                    val snippet = c.getString(2).orEmpty()
+                    val tokens = LocalSearchTokenizer.tokenize("$title $snippet")
+                    if (tokens.isNotEmpty()) {
+                        db.execSQL("INSERT INTO entries_fts(docid, tokens) VALUES (?, ?)", arrayOf<Any>(id, tokens))
+                    }
+                }
+            }
+        }.onFailure { ftsAvailable = false }
+    }
+
     private val helper = object : SQLiteOpenHelper(appContext, dbName, null, DB_VERSION) {
         override fun onConfigure(db: SQLiteDatabase) {
             super.onConfigure(db)
@@ -285,6 +407,7 @@ class SqliteLocalRssStorage(
                 )
                 """.trimIndent(),
             )
+            ensureFtsTable(db)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -305,6 +428,9 @@ class SqliteLocalRssStorage(
                     )
                     """.trimIndent(),
                 )
+            }
+            if (oldVersion < 4) {
+                rebuildAllFts(db)
             }
         }
     }
@@ -349,17 +475,60 @@ class SqliteLocalRssStorage(
             if (liveFeedIds.isEmpty()) {
                 db.delete("entry_contents", null, null)
                 db.delete("entries", null, null)
+                if (ftsAvailable) {
+                    runCatching { db.execSQL("DELETE FROM entries_fts") }
+                }
             } else {
                 val removedFeedIds = prevGroups.keys.filter { it !in liveFeedIds }
                 if (removedFeedIds.isNotEmpty()) {
                     val placeholders = removedFeedIds.joinToString(",") { "?" }
                     val args = removedFeedIds.map { it.toString() }.toTypedArray()
+                    if (ftsAvailable) {
+                        runCatching {
+                            db.execSQL(
+                                "DELETE FROM entries_fts WHERE docid IN (SELECT id FROM entries WHERE feed_id IN ($placeholders))",
+                                args,
+                            )
+                        }
+                    }
                     db.execSQL(
                         "DELETE FROM entry_contents WHERE entry_id IN (SELECT id FROM entries WHERE feed_id IN ($placeholders))",
                         args,
                     )
                     db.delete("entries", "feed_id IN ($placeholders)", args)
                 }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    override fun upsertFeed(feed: FeedDto) {
+        val db = helper.writableDatabase
+        val now = System.currentTimeMillis()
+        val nextGroup = feed.groupName.trim().ifEmpty { "默认" }
+        db.beginTransactionNonExclusive()
+        try {
+            val prevGroup = db.rawQuery(
+                "SELECT group_name FROM feeds WHERE id = ?",
+                arrayOf(feed.id.toString()),
+            ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
+            val cv = ContentValues().apply {
+                put("id", feed.id)
+                put("json", storageJson.encodeToString(feed))
+                put("group_name", nextGroup)
+                put("title", feed.title)
+                put("updated_at", now)
+            }
+            db.insertWithOnConflict("feeds", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+
+            if (prevGroup != null && prevGroup != nextGroup) {
+                val gcv = ContentValues().apply {
+                    put("group_name", nextGroup)
+                }
+                db.update("entries", gcv, "feed_id = ?", arrayOf(feed.id.toString()))
             }
             db.setTransactionSuccessful()
         } finally {
@@ -403,6 +572,7 @@ class SqliteLocalRssStorage(
                     put("cached_at", now)
                 }
                 db.insertWithOnConflict("entries", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                upsertEntryFts(db, e.id, e.title, e.snippet)
             }
             db.setTransactionSuccessful()
         } finally {
@@ -446,48 +616,90 @@ class SqliteLocalRssStorage(
             args.add("%\"$escapedLabel\"%")
         }
         val cleanQuery = query.trim()
+        val matchQuery = if (cleanQuery.isNotEmpty() && ftsAvailable) {
+            LocalSearchTokenizer.buildMatchQuery(cleanQuery)
+        } else {
+            null
+        }
+        val ftsWhere = where.toMutableList()
+        val ftsArgs = args.toMutableList()
+        val likeWhere = where.toMutableList()
+        val likeArgs = args.toMutableList()
         if (cleanQuery.isNotEmpty()) {
             val like = "%${escapeLike(cleanQuery)}%"
-            where.add("""(title LIKE ? ESCAPE '\' OR snippet LIKE ? ESCAPE '\')""")
-            args.add(like)
-            args.add(like)
+            likeWhere.add("""(title LIKE ? ESCAPE '\' OR snippet LIKE ? ESCAPE '\')""")
+            likeArgs.add(like)
+            likeArgs.add(like)
+            if (matchQuery != null) {
+                ftsWhere.add("entries_fts MATCH ?")
+                ftsArgs.add(matchQuery)
+            }
         }
 
         val safeLimit = limit.coerceIn(1, 100)
         val safeOffset = offset.coerceAtLeast(0)
-        val sql = buildString {
-            append("SELECT read, starred, summary_json FROM entries WHERE ")
-            append(where.joinToString(" AND "))
-            append(" ORDER BY published_at DESC, id DESC")
-            if (label.isNullOrBlank()) {
-                append(" LIMIT ? OFFSET ?")
-            }
-        }
-        val queryArgs = if (label.isNullOrBlank()) {
-            (args + (safeLimit + 1).toString() + safeOffset.toString()).toTypedArray()
-        } else {
-            args.toTypedArray()
-        }
-
-        val rows = mutableListOf<EntrySummaryDto>()
         val labelFilter = label?.trim().orEmpty()
-        var matchedCount = 0
-        db.rawQuery(sql, queryArgs).use { c ->
-            while (c.moveToNext()) {
-                val raw = c.getString(2) ?: continue
-                val parsed = runCatching { storageJson.decodeFromString<EntrySummaryDto>(raw) }.getOrNull() ?: continue
-                // Integer columns are authoritative so state updates never need to rewrite JSON blobs.
-                val dto = parsed.copy(read = c.getInt(0) == 1, starred = c.getInt(1) == 1)
-                if (labelFilter.isEmpty()) {
-                    rows.add(dto)
-                } else if (dto.labels.any { it == labelFilter }) {
-                    if (matchedCount >= safeOffset && rows.size < safeLimit + 1) {
-                        rows.add(dto)
-                    }
-                    matchedCount += 1
-                    if (rows.size >= safeLimit + 1) break
+
+        fun buildSelectSql(useFts: Boolean): Pair<String, Array<String>> {
+            val activeWhere = if (useFts) ftsWhere else likeWhere
+            val activeArgs = if (useFts) ftsArgs else likeArgs
+            val sql = buildString {
+                if (useFts) {
+                    append("SELECT e.read, e.starred, e.summary_json FROM entries e ")
+                    append("INNER JOIN entries_fts ON entries_fts.docid = e.id WHERE ")
+                    append(activeWhere.joinToString(" AND ") { cond ->
+                        if (cond.startsWith("entries_fts")) cond else "e.$cond"
+                    })
+                    append(" ORDER BY e.published_at DESC, e.id DESC")
+                } else {
+                    append("SELECT read, starred, summary_json FROM entries WHERE ")
+                    append(activeWhere.joinToString(" AND "))
+                    append(" ORDER BY published_at DESC, id DESC")
+                }
+                if (label.isNullOrBlank()) {
+                    append(" LIMIT ? OFFSET ?")
                 }
             }
+            val queryArgs = if (label.isNullOrBlank()) {
+                (activeArgs + (safeLimit + 1).toString() + safeOffset.toString()).toTypedArray()
+            } else {
+                activeArgs.toTypedArray()
+            }
+            return sql to queryArgs
+        }
+
+        fun runQuery(sql: String, queryArgs: Array<String>): List<EntrySummaryDto> {
+            val out = mutableListOf<EntrySummaryDto>()
+            var matchedCount = 0
+            db.rawQuery(sql, queryArgs).use { c ->
+                while (c.moveToNext()) {
+                    val raw = c.getString(2) ?: continue
+                    val parsed = runCatching { storageJson.decodeFromString<EntrySummaryDto>(raw) }.getOrNull() ?: continue
+                    val dto = parsed.copy(read = c.getInt(0) == 1, starred = c.getInt(1) == 1)
+                    if (labelFilter.isEmpty()) {
+                        out.add(dto)
+                    } else if (dto.labels.any { it == labelFilter }) {
+                        if (matchedCount >= safeOffset && out.size < safeLimit + 1) {
+                            out.add(dto)
+                        }
+                        matchedCount += 1
+                        if (out.size >= safeLimit + 1) break
+                    }
+                }
+            }
+            return out
+        }
+
+        val rows = if (matchQuery != null) {
+            val (ftsSql, ftsQueryArgs) = buildSelectSql(useFts = true)
+            runCatching { runQuery(ftsSql, ftsQueryArgs) }
+                .getOrElse {
+                    val (likeSql, likeQueryArgs) = buildSelectSql(useFts = false)
+                    runQuery(likeSql, likeQueryArgs)
+                }
+        } else {
+            val (likeSql, likeQueryArgs) = buildSelectSql(useFts = false)
+            runQuery(likeSql, likeQueryArgs)
         }
         val hasMore = rows.size > safeLimit
         val items = if (hasMore) rows.take(safeLimit) else rows
@@ -563,6 +775,7 @@ class SqliteLocalRssStorage(
                     put("cached_at", now)
                 }
                 db.insertWithOnConflict("entries", null, ecv, SQLiteDatabase.CONFLICT_REPLACE)
+                upsertEntryFts(db, summary.id, summary.title, summary.snippet)
             }
             db.setTransactionSuccessful()
         } finally {
@@ -643,6 +856,23 @@ class SqliteLocalRssStorage(
     override fun pruneEntries(maxEntries: Int) {
         val safeMax = maxEntries.coerceAtLeast(100)
         val db = helper.writableDatabase
+        if (ftsAvailable) {
+            runCatching {
+                db.execSQL(
+                    """
+                    DELETE FROM entries_fts
+                    WHERE docid IN (
+                        SELECT id FROM entries
+                        WHERE starred = 0
+                          AND id NOT IN (
+                              SELECT id FROM entries ORDER BY published_at DESC, id DESC LIMIT ?
+                          )
+                    )
+                    """.trimIndent(),
+                    arrayOf(safeMax),
+                )
+            }
+        }
         db.execSQL(
             """
             DELETE FROM entries
@@ -668,6 +898,28 @@ class SqliteLocalRssStorage(
             """.trimIndent(),
             arrayOf(limit.coerceIn(1, 50).toString()),
         ).use { c ->
+            while (c.moveToNext()) {
+                out.add(c.getLong(0))
+            }
+        }
+        return out
+    }
+
+    override fun getUnreadEntryIds(feedId: Long?, group: String?, limit: Int): List<Long> {
+        val db = helper.readableDatabase
+        val where = mutableListOf("read = 0", "rule_state != 'hidden'")
+        val args = mutableListOf<String>()
+        if (feedId != null) {
+            where.add("feed_id = ?")
+            args.add(feedId.toString())
+        } else if (!group.isNullOrBlank()) {
+            where.add("group_name = ?")
+            args.add(group.trim())
+        }
+        args.add(limit.coerceIn(1, 5000).toString())
+        val out = mutableListOf<Long>()
+        val sql = "SELECT id FROM entries WHERE ${where.joinToString(" AND ")} ORDER BY published_at DESC, id DESC LIMIT ?"
+        db.rawQuery(sql, args.toTypedArray()).use { c ->
             while (c.moveToNext()) {
                 out.add(c.getLong(0))
             }
@@ -857,6 +1109,9 @@ class SqliteLocalRssStorage(
         try {
             db.delete("feeds", null, null)
             db.delete("entries", null, null)
+            if (ftsAvailable) {
+                runCatching { db.execSQL("DELETE FROM entries_fts") }
+            }
             db.delete("entry_contents", null, null)
             db.delete("entry_ai_cache", null, null)
             db.delete("pending_mutations", null, null)
@@ -880,6 +1135,6 @@ class SqliteLocalRssStorage(
 
     companion object {
         const val DB_NAME = "rss_local_cache_v1.db"
-        const val DB_VERSION = 3
+        const val DB_VERSION = 4
     }
 }

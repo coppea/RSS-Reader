@@ -28,6 +28,8 @@ export interface AppConfig {
   aiTranslateApiKey: string;
   aiTranslateModel: string;
   aiTargetLang: string;
+  imgCacheDir: string | null;
+  imgCacheMaxBytes: number;
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -62,6 +64,20 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const aiTranslateProvider: AiTranslateProvider =
     rawTranslateProvider === 'shared' || rawTranslateProvider === 'custom' ? rawTranslateProvider : 'bilibili';
 
+  const rawImgCacheDir = overrides.imgCacheDir !== undefined ? overrides.imgCacheDir : process.env.IMG_CACHE_DIR;
+  const imgCacheDir =
+    rawImgCacheDir === null
+      ? null
+      : typeof rawImgCacheDir === 'string' && rawImgCacheDir.trim()
+        ? path.resolve(rawImgCacheDir.trim())
+        : dbPath === ':memory:'
+          ? null
+          : path.join(dataDir, 'img-cache');
+  const rawImgCacheMaxBytes = Number(overrides.imgCacheMaxBytes ?? process.env.IMG_CACHE_MAX_BYTES ?? 128 * 1024 * 1024);
+  const imgCacheMaxBytes = Number.isFinite(rawImgCacheMaxBytes) && rawImgCacheMaxBytes > 0
+    ? Math.trunc(rawImgCacheMaxBytes)
+    : 128 * 1024 * 1024;
+
   return {
     port: Number(overrides.port ?? process.env.PORT ?? 3000),
     dataDir,
@@ -82,6 +98,8 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     aiTranslateBaseUrl: (overrides.aiTranslateBaseUrl ?? process.env.AI_TRANSLATE_BASE_URL ?? 'https://index-translate.bilibili.com/v1').trim(),
     aiTranslateApiKey: (overrides.aiTranslateApiKey ?? process.env.AI_TRANSLATE_API_KEY ?? '').trim(),
     aiTranslateModel: (overrides.aiTranslateModel ?? process.env.AI_TRANSLATE_MODEL ?? 'Index-Translate-9B').trim(),
-    aiTargetLang: (overrides.aiTargetLang ?? process.env.AI_TARGET_LANG ?? 'zh-CN').trim()
+    aiTargetLang: (overrides.aiTargetLang ?? process.env.AI_TARGET_LANG ?? 'zh-CN').trim(),
+    imgCacheDir,
+    imgCacheMaxBytes
   };
 }

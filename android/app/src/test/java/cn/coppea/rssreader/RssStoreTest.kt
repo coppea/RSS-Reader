@@ -1,6 +1,8 @@
 package cn.coppea.rssreader
 
 import cn.coppea.rssreader.core.security.SecretStore
+import cn.coppea.rssreader.feature.rss.AiEntryCacheResponseDto
+import cn.coppea.rssreader.feature.rss.AiSummaryPayloadDto
 import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.EntryFilter
 import cn.coppea.rssreader.feature.rss.EntrySummaryDto
@@ -10,8 +12,14 @@ import cn.coppea.rssreader.feature.rss.RssClient
 import cn.coppea.rssreader.feature.rss.RssPrefsEditor
 import cn.coppea.rssreader.feature.rss.RssPrefsStore
 import cn.coppea.rssreader.feature.rss.RssStore
+import cn.coppea.rssreader.feature.rss.RuleActionsDto
+import cn.coppea.rssreader.feature.rss.RuleDto
+import cn.coppea.rssreader.feature.rss.RuleMatchDto
+import cn.coppea.rssreader.feature.rss.SyncCursor
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -24,6 +32,7 @@ import org.junit.Before
 import org.junit.Test
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 internal class InMemorySecretStore : SecretStore {
     private val map = LinkedHashMap<String, String>()
@@ -528,5 +537,297 @@ class RssStoreTest {
         store.clearConfig()
         assertTrue(store.state.value.articleNavIds.isEmpty())
         assertTrue(store.state.value.articleNavTitles.isEmpty())
+    }
+
+    @Test
+    fun selectFilterGroupAndLabelUseLocalStorageWithoutTimelineCallsWhenSynced() = runBlocking {
+        val timelineCalls = AtomicInteger(0)
+        handler = { ex ->
+            if (ex.requestURI.path == "/api/timeline") {
+                timelineCalls.incrementAndGet()
+            }
+            respond(ex, 500, """{"error":"should not hit network"}""")
+        }
+
+        storage.replaceFeeds(
+            listOf(
+                FeedDto(id = 1L, url = "https://a.example/rss", title = "源A", groupName = "科技"),
+                FeedDto(id = 2L, url = "https://b.example/rss", title = "源B", groupName = "生活"),
+            ),
+        )
+        storage.upsertEntries(
+            listOf(
+                EntrySummaryDto(id = 1L, feedId = 1L, title = "未读科技", publishedAt = 3000L, read = false, labels = listOf("深度")),
+                EntrySummaryDto(id = 2L, feedId = 2L, title = "已读生活", publishedAt = 2000L, read = true),
+            ),
+        )
+        storage.setSyncCursor(baseUrl, SyncCursor(sinceTs = 1000L, sinceId = 2L))
+
+        store.selectFilter(EntryFilter.ALL)
+        assertEquals(2, store.state.value.entries.size)
+        store.selectGroup("科技")
+        assertEquals(listOf(1L), store.state.value.entries.map { it.id })
+        store.selectLabel("深度")
+        assertEquals(listOf(1L), store.state.value.entries.map { it.id })
+        assertEquals(0, timelineCalls.get())
+    }
+
+    @Test
+    fun markAllReadWithIdsUsesServerResponseOnlineAndLocalIdsOffline() = runBlocking {
+        seedTwoUnreadInMemoryAndStorage()
+        val timelineCalls = AtomicInteger(0)
+        handler = { ex ->
+            when (ex.requestURI.path) {
+                "/api/timeline" -> {
+                    timelineCalls.incrementAndGet()
+                    respond(ex, 500, """{"error":"unexpected"}""")
+                }
+                "/api/entries/mark-all-read" -> respond(ex, 200, """{"updated":2,"ids":[1,2]}""")
+                else -> respond(ex, 404, """{"error":"not found"}""")
+            }
+        }
+
+        val online = store.markAllReadWithIds().getOrThrow()
+        assertEquals(2, online.updated)
+        assertEquals(listOf(1L, 2L), online.undoIds)
+        assertEquals(0, timelineCalls.get())
+
+        // Seed again and verify offline fallback uses local unread ids
+        storage.applyLocalBatchState(listOf(1L, 2L), read = false, starred = null)
+        handler = { ex -> respond(ex, 503, """{"error":"offline"}""") }
+        val offline = store.markAllReadWithIds().getOrThrow()
+        assertEquals(2, offline.updated)
+        assertEquals(listOf(1L, 2L), offline.undoIds)
+        assertTrue(store.state.value.isOffline)
+    }
+
+    @Test
+    fun createAndUpdateFeedUseAsyncFetchAndSingleFeedOptimisticUpdate() = runBlocking {
+        val getFeedsCalls = AtomicInteger(0)
+        var lastCreateBody = ""
+        val failPatch = AtomicBoolean(false)
+        handler = { ex ->
+            when {
+                ex.requestMethod == "GET" && ex.requestURI.path == "/api/feeds" -> {
+                    getFeedsCalls.incrementAndGet()
+                    respond(ex, 200, feedsJson(0))
+                }
+                ex.requestMethod == "POST" && ex.requestURI.path == "/api/feeds" -> {
+                    lastCreateBody = lastRequestBody
+                    respond(
+                        ex,
+                        201,
+                        """{"feed":{"id":9,"url":"https://new.example/rss","title":"新源","group_name":"科技","enabled":true},"refresh":{"feedId":9,"status":"queued","added":0,"skipped":0}}""",
+                    )
+                }
+                ex.requestMethod == "PATCH" && ex.requestURI.path == "/api/feeds/9" -> {
+                    if (failPatch.get()) {
+                        respond(ex, 400, """{"error":"bad update"}""")
+                    } else {
+                        respond(
+                            ex,
+                            200,
+                            """{"id":9,"url":"https://new.example/rss","title":"改名源","group_name":"科技","enabled":true}""",
+                        )
+                    }
+                }
+                else -> respond(ex, 404, """{"error":"not found"}""")
+            }
+        }
+
+        val created = store.createFeed(url = "https://new.example/rss", groupName = "科技").getOrThrow()
+        assertTrue(lastCreateBody.contains("\"async_fetch\":true"))
+        assertEquals("queued", created.refresh?.status)
+        assertTrue(store.state.value.feeds.any { it.id == 9L && it.title == "新源" })
+        assertTrue(storage.getFeeds().any { it.id == 9L })
+
+        val updated = store.updateFeed(feedId = 9L, title = "改名源").getOrThrow()
+        assertEquals("改名源", updated.title)
+        assertEquals("改名源", store.state.value.feeds.first { it.id == 9L }.title)
+        assertEquals(0, getFeedsCalls.get())
+
+        failPatch.set(true)
+        val failed = store.updateFeed(feedId = 9L, title = "应回滚")
+        assertTrue(failed.isFailure)
+        assertEquals("改名源", store.state.value.feeds.first { it.id == 9L }.title)
+    }
+
+    @Test
+    fun toggleAndDeleteRuleUpdateOptimisticallyAndRollbackOn4xx() = runBlocking {
+        val seedRule = RuleDto(
+            id = 5L,
+            name = "规则五",
+            scope = "global",
+            enabled = true,
+            match = RuleMatchDto(mode = "any", conditions = emptyList()),
+            actions = RuleActionsDto(hide = true),
+        )
+        handler = { ex ->
+            when {
+                ex.requestMethod == "GET" && ex.requestURI.path == "/api/rules" -> respond(
+                    ex,
+                    200,
+                    """[{"id":5,"name":"规则五","scope":"global","priority":100,"enabled":true,"match":{"mode":"any","conditions":[]},"actions":{"hide":true},"updated_at":1}]""",
+                )
+                ex.requestMethod == "PATCH" && ex.requestURI.path == "/api/rules/5" -> respond(
+                    ex,
+                    400,
+                    """{"error":"bad rule"}""",
+                )
+                ex.requestMethod == "DELETE" && ex.requestURI.path == "/api/rules/5" -> respond(
+                    ex,
+                    400,
+                    """{"error":"cannot delete"}""",
+                )
+                else -> respond(ex, 404, """{"error":"not found"}""")
+            }
+        }
+        assertTrue(store.loadRules().isSuccess)
+        assertEquals(1, store.state.value.enabledRulesCount)
+        assertEquals(seedRule.id, store.state.value.rules.single().id)
+
+        assertTrue(store.toggleRuleEnabled(5L, false).isFailure)
+        assertTrue(store.state.value.rules.single().enabled)
+        assertEquals(1, store.state.value.enabledRulesCount)
+
+        assertTrue(store.deleteRule(5L).isFailure)
+        assertEquals(1, store.state.value.rules.size)
+        assertEquals(1, store.state.value.enabledRulesCount)
+    }
+
+    @Test
+    fun getLocalEntryAiCacheReadsWithoutNetworkAndPrefetchDeduplicatesConcurrentCalls() = runBlocking {
+        val batchCalls = AtomicInteger(0)
+        handler = { ex ->
+            when (ex.requestURI.path) {
+                "/api/entries/contents" -> {
+                    batchCalls.incrementAndGet()
+                    Thread.sleep(50L)
+                    respond(
+                        ex,
+                        200,
+                        """{"items":[{"id":77,"feed_id":1,"title":"并发77","feed_html":"<p>77</p>"}],"missingIds":[]}""",
+                    )
+                }
+                else -> respond(ex, 500, """{"error":"should not call"}""")
+            }
+        }
+
+        storage.upsertAiCache(
+            entryId = 77L,
+            sourceMode = "feed",
+            payload = AiEntryCacheResponseDto(
+                summary = AiSummaryPayloadDto(markdown = "本地摘要", model = "m1", cached = true),
+            ),
+        )
+        val local = store.getLocalEntryAiCache(77L, "feed")
+        assertEquals("本地摘要", local?.summary?.markdown)
+
+        listOf(
+            async { store.prefetchEntries(listOf(77L)) },
+            async { store.prefetchEntries(listOf(77L)) },
+        ).awaitAll()
+        assertEquals(1, batchCalls.get())
+        assertEquals("<p>77</p>", store.state.value.entryCache[77L]?.feedHtml)
+    }
+
+    @Test
+    fun renameAndDissolveGroupUseSingleAtomicEndpointAndRollbackOn4xx() = runBlocking {
+        val patchCalls = AtomicInteger(0)
+        val renameCalls = AtomicInteger(0)
+        val failRename = AtomicBoolean(false)
+        var lastRenameBody = ""
+
+        storage.replaceFeeds(
+            listOf(
+                FeedDto(id = 1L, url = "https://a.example/rss", title = "A", groupName = "旧组"),
+                FeedDto(id = 2L, url = "https://b.example/rss", title = "B", groupName = "旧组"),
+            ),
+        )
+        handler = { ex ->
+            when {
+                ex.requestMethod == "GET" && ex.requestURI.path == "/api/feeds" -> respond(
+                    ex,
+                    200,
+                    """[{"id":1,"url":"https://a.example/rss","title":"A","group_name":"旧组"},{"id":2,"url":"https://b.example/rss","title":"B","group_name":"旧组"}]""",
+                )
+                ex.requestMethod == "PATCH" && ex.requestURI.path.startsWith("/api/feeds/") -> {
+                    patchCalls.incrementAndGet()
+                    respond(ex, 500, """{"error":"should not fan out"}""")
+                }
+                ex.requestMethod == "POST" && ex.requestURI.path == "/api/groups/rename" -> {
+                    renameCalls.incrementAndGet()
+                    lastRenameBody = lastRequestBody
+                    if (failRename.get()) {
+                        respond(ex, 400, """{"error":"rename rejected"}""")
+                    } else if (lastRenameBody.contains("\"to\":\"默认\"")) {
+                        respond(
+                            ex,
+                            200,
+                            """{"feedsUpdated":2,"rulesUpdated":0,"feeds":[{"id":1,"url":"https://a.example/rss","title":"A","group_name":"默认"},{"id":2,"url":"https://b.example/rss","title":"B","group_name":"默认"}]}""",
+                        )
+                    } else {
+                        respond(
+                            ex,
+                            200,
+                            """{"feedsUpdated":2,"rulesUpdated":1,"feeds":[{"id":1,"url":"https://a.example/rss","title":"A","group_name":"新组"},{"id":2,"url":"https://b.example/rss","title":"B","group_name":"新组"}]}""",
+                        )
+                    }
+                }
+                else -> respond(ex, 404, """{"error":"not found"}""")
+            }
+        }
+        assertTrue(store.reloadFeeds().isSuccess)
+
+        val renameRes = store.renameGroup("旧组", "新组").getOrThrow()
+        assertEquals(2, renameRes.feedsUpdated)
+        assertEquals(1, renameRes.rulesUpdated)
+        assertEquals(1, renameCalls.get())
+        assertEquals(0, patchCalls.get())
+        assertTrue(store.state.value.feeds.all { it.groupName == "新组" })
+
+        failRename.set(true)
+        assertTrue(store.dissolveGroup("新组").isFailure)
+        assertTrue(store.state.value.feeds.all { it.groupName == "新组" })
+
+        failRename.set(false)
+        assertEquals(2, store.dissolveGroup("新组").getOrThrow())
+        assertTrue(lastRenameBody.contains("\"updateRules\":false"))
+        assertTrue(store.state.value.feeds.all { it.groupName == "默认" })
+        assertEquals(0, patchCalls.get())
+    }
+
+    @Test
+    fun syncIncrementalRequestsIncludeFeedsOnlyOnFirstPage() = runBlocking {
+        val syncQueries = mutableListOf<String>()
+        handler = { ex ->
+            val q = ex.requestURI.rawQuery.orEmpty()
+            if (ex.requestURI.path == "/api/sync") {
+                syncQueries.add(q)
+                if (q.contains("since_ts=0&since_id=0")) {
+                    respond(
+                        ex,
+                        200,
+                        """{"feeds":${feedsJson(2)},"entries":[{"id":1,"feed_id":1,"feed_title":"源A","url":"https://a.example/1","title":"一","published_at":1000,"updated_at":100,"read":false,"starred":false}],"nextSinceTs":100,"nextSinceId":1,"hasMore":true,"unreadTotal":2,"serverTime":500}""",
+                    )
+                } else {
+                    respond(
+                        ex,
+                        200,
+                        """{"feeds":[],"entries":[{"id":2,"feed_id":1,"feed_title":"源A","url":"https://a.example/2","title":"二","published_at":2000,"updated_at":100,"read":false,"starred":false}],"nextSinceTs":100,"nextSinceId":2,"hasMore":false,"unreadTotal":2,"serverTime":501}""",
+                    )
+                }
+            } else {
+                respond(ex, 404, """{"error":"not found"}""")
+            }
+        }
+
+        assertTrue(store.syncIncremental(showSpinner = false).isSuccess)
+        assertEquals(2, syncQueries.size)
+        assertFalse(syncQueries[0].contains("include_feeds=0"))
+        assertTrue(syncQueries[1].contains("include_feeds=0"))
+        assertEquals(1, store.state.value.feeds.size)
+        assertEquals(1, storage.getFeeds().size)
+        assertEquals(2, store.state.value.entries.size)
     }
 }

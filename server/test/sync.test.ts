@@ -163,6 +163,25 @@ describe('incremental sync and batch entry contents', () => {
     }
   });
 
+  it('omits feeds list when include_feeds=0 while preserving entries and cursor', async () => {
+    const { app, db, headers } = createHarness();
+    try {
+      const ts = 1_700_000_000_000;
+      const { entryIds } = seedFeedAndEntries(db, ts, 2);
+
+      const res = await (
+        await app.request('/api/sync?since_ts=0&since_id=0&limit=10&include_feeds=0', { headers })
+      ).json() as SyncResponse;
+      expect(res.feeds).toEqual([]);
+      expect(res.entries.map((e) => e.id)).toEqual(entryIds);
+      expect(res.nextSinceTs).toBe(ts);
+      expect(res.nextSinceId).toBe(entryIds[1]);
+      expect(res.unreadTotal).toBe(2);
+    } finally {
+      db.close();
+    }
+  });
+
   it('batches entry contents, reports missingIds, signs image URLs, and enforces limits', async () => {
     const { app, db, jsonHeaders } = createHarness();
     try {

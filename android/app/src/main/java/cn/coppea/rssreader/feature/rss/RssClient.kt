@@ -73,6 +73,7 @@ class RssClient(
         groupName: String = "",
         useProxy: Boolean = false,
         fetchFulltext: Boolean = false,
+        asyncFetch: Boolean = false,
     ): Result<CreateFeedResponseDto> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = buildJsonObject {
@@ -81,13 +82,14 @@ class RssClient(
                 put("group_name", groupName.trim())
                 put("use_proxy", useProxy)
                 put("fetch_fulltext_on_ingest", fetchFulltext)
+                if (asyncFetch) put("async_fetch", true)
             }
-            // 服务端添加源时会同步做首次抓取（最长 45s），必须用长读超时的 client，避免客户端先报超时
+            // 同步首次抓取（最长 45s）用 refreshHttpClient；异步入队模式直接用默认 client 秒回
             executeJson<CreateFeedResponseDto>(
                 authRequest("$base/api/feeds", token)
                     .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
                     .build(),
-                refreshHttpClient,
+                if (asyncFetch) httpClient else refreshHttpClient,
             )
         }
     }
@@ -113,6 +115,27 @@ class RssClient(
             executeJson(
                 authRequest("$base/api/feeds/$feedId", token)
                     .patch(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                    .build(),
+            )
+        }
+    }
+
+    suspend fun renameGroup(
+        base: String,
+        token: String,
+        from: String,
+        to: String,
+        updateRules: Boolean = true,
+    ): Result<GroupRenameApiResponseDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildJsonObject {
+                put("from", from.trim())
+                put("to", to.trim())
+                put("updateRules", updateRules)
+            }
+            executeJson(
+                authRequest("$base/api/groups/rename", token)
+                    .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
                     .build(),
             )
         }
@@ -277,6 +300,9 @@ class RssClient(
             },
         )
         put("replayAfter", input.replayAfter)
+        if (input.asyncReplay) {
+            put("asyncReplay", true)
+        }
     }
 
     suspend fun getRules(base: String, token: String): Result<List<RuleDto>> =
@@ -338,11 +364,13 @@ class RssClient(
         ruleId: Long,
         enabled: Boolean,
         replayAfter: Boolean = true,
+        asyncReplay: Boolean = false,
     ): Result<RuleMutateResponseDto> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = buildJsonObject {
                 put("enabled", enabled)
                 put("replayAfter", replayAfter)
+                if (asyncReplay) put("asyncReplay", true)
             }
             executeJson(
                 authRequest("$base/api/rules/$ruleId", token)
@@ -357,9 +385,14 @@ class RssClient(
         token: String,
         ruleId: Long,
         replay: Boolean = true,
+        asyncReplay: Boolean = false,
     ): Result<RuleMutateResponseDto> = withContext(Dispatchers.IO) {
         runCatching {
-            val suffix = if (replay) "?replay=1" else ""
+            val suffix = when {
+                replay && asyncReplay -> "?replay=1&async=1"
+                replay -> "?replay=1"
+                else -> ""
+            }
             executeJson(
                 authRequest("$base/api/rules/$ruleId$suffix", token)
                     .delete()
@@ -413,17 +446,19 @@ class RssClient(
         sinceTs: Long = 0L,
         sinceId: Long = 0L,
         limit: Int = 300,
+        includeFeeds: Boolean = true,
     ): Result<SyncResponseDto> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = "$base/api/sync".toHttpUrlOrNull()
                 ?: error("服务器地址无效")
-            val url = baseUrl.newBuilder()
+            val urlBuilder = baseUrl.newBuilder()
                 .addQueryParameter("since_ts", sinceTs.coerceAtLeast(0L).toString())
                 .addQueryParameter("since_id", sinceId.coerceAtLeast(0L).toString())
                 .addQueryParameter("limit", limit.coerceIn(1, 300).toString())
-                .build()
-                .toString()
-            executeJson(authRequest(url, token).get().build())
+            if (!includeFeeds) {
+                urlBuilder.addQueryParameter("include_feeds", "0")
+            }
+            executeJson(authRequest(urlBuilder.build().toString(), token).get().build())
         }
     }
 

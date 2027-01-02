@@ -11,10 +11,13 @@ import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import coil.ImageLoader
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 
 interface ArticleBridgeListener {
     fun onImageClick(urlsJson: String, index: Int)
@@ -107,27 +110,60 @@ internal class PooledArticleWebView(
 ) {
     @Volatile
     var shellReady: Boolean = false
+
+    @Volatile
+    var prerenderedEntryId: Long? = null
+
+    @Volatile
+    var prerenderedKey: String = ""
+
+    @Volatile
+    var prerenderedStyleVarsJson: String = ""
+
+    @Volatile
+    var prerenderedNavJs: String = ""
+
+    @Volatile
+    var prerenderedSummaryPayloadJson: String = ""
+
+    @Volatile
+    var pendingPrerenderJs: String? = null
+
+    fun clearPrerenderMetadata() {
+        prerenderedEntryId = null
+        prerenderedKey = ""
+        prerenderedStyleVarsJson = ""
+        prerenderedNavJs = ""
+        prerenderedSummaryPayloadJson = ""
+        pendingPrerenderJs = null
+    }
 }
 
 /**
- * Single-instance pre-warmed WebView pool for instant article open & zero cold-start teardown.
+ * Dual-slot pre-warmed WebView pool for instant article open & 0ms next-article swap.
  *
- * Schedules creation of one WebView during main-thread idle time with the static reader shell
- * (`article.css` / `article.js`) already parsed. On entry open, the view is reparented with the
- * current Activity context and articles swap in place via `window.__applyArticle`. On exit, media
- * and DOM are cleared and the context is swapped back to `applicationContext` to avoid leaks.
+ * Maintains an `idle` slot for Touch-Down / entry-open prerendering and an optional `standby`
+ * slot for pre-rendering the next article while reading. Image sub-requests are intercepted
+ * through [ArticleImageInterceptor] to share Coil's disk cache and OkHttp's connection pool.
  */
-class ArticleWebViewPool(private val appContext: Context) {
+class ArticleWebViewPool(
+    private val appContext: Context,
+    private val imageLoader: ImageLoader? = null,
+    private val imageHttpClient: OkHttpClient? = null,
+) {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val jsonCodec = Json { ignoreUnknownKeys = true }
     private var idle: PooledArticleWebView? = null
+    private var standby: PooledArticleWebView? = null
     private var warmUpScheduled = false
+    private var standbyWarmScheduled = false
     private var lastDark: Boolean = false
 
     fun scheduleWarmUp(isDark: Boolean) {
         lastDark = isDark
         if (warmUpScheduled) return
         warmUpScheduled = true
-        Handler(Looper.getMainLooper()).post {
+        mainHandler.post {
             Looper.myQueue().addIdleHandler {
                 if (idle == null) {
                     runCatching { idle = createAndLoadShell(appContext, lastDark) }
@@ -137,29 +173,134 @@ class ArticleWebViewPool(private val appContext: Context) {
         }
     }
 
-    fun updateTheme(isDark: Boolean) {
+    fun warmStandby(isDark: Boolean) {
         lastDark = isDark
-        val pooled = idle ?: return
-        pooled.webView.setBackgroundColor(if (isDark) AndroidColor.BLACK else AndroidColor.WHITE)
-        if (pooled.shellReady) {
-            val theme = if (isDark) "dark" else "light"
-            pooled.webView.evaluateJavascript("document.documentElement.dataset.theme='$theme';", null)
+        if (standby != null || standbyWarmScheduled) return
+        standbyWarmScheduled = true
+        mainHandler.post {
+            Looper.myQueue().addIdleHandler {
+                standbyWarmScheduled = false
+                if (standby == null) {
+                    runCatching { standby = createAndLoadShell(appContext, lastDark) }
+                }
+                false
+            }
         }
     }
 
-    internal fun acquire(activityContext: Context, isDark: Boolean): PooledArticleWebView {
-        val existing = idle
-        idle = null
-        if (existing != null) {
-            (existing.webView.parent as? ViewGroup)?.removeView(existing.webView)
-            existing.contextWrapper.baseContext = activityContext
-            existing.webView.setBackgroundColor(if (isDark) AndroidColor.BLACK else AndroidColor.WHITE)
-            return existing
+    fun updateTheme(isDark: Boolean) {
+        lastDark = isDark
+        val applyTo: (PooledArticleWebView?) -> Unit = { pooled ->
+            if (pooled != null) {
+                pooled.webView.setBackgroundColor(if (isDark) AndroidColor.BLACK else AndroidColor.WHITE)
+                if (pooled.shellReady) {
+                    val theme = if (isDark) "dark" else "light"
+                    pooled.webView.evaluateJavascript("document.documentElement.dataset.theme='$theme';", null)
+                }
+            }
+        }
+        applyTo(idle)
+        applyTo(standby)
+    }
+
+    fun prerender(
+        entryId: Long,
+        renderKey: String,
+        applyJs: String,
+        isDark: Boolean,
+        styleVarsJson: String = "",
+        navJs: String = "",
+        summaryPayloadJson: String = "",
+    ) {
+        lastDark = isDark
+        mainHandler.post {
+            val target = idle ?: standby ?: return@post
+            if (target.prerenderedEntryId == entryId && target.prerenderedKey == renderKey) {
+                return@post
+            }
+            target.prerenderedEntryId = entryId
+            target.prerenderedKey = renderKey
+            target.prerenderedStyleVarsJson = styleVarsJson
+            target.prerenderedNavJs = navJs
+            target.prerenderedSummaryPayloadJson = summaryPayloadJson
+            target.webView.setBackgroundColor(if (isDark) AndroidColor.BLACK else AndroidColor.WHITE)
+            if (target.shellReady) {
+                target.pendingPrerenderJs = null
+                target.webView.scrollTo(0, 0)
+                target.webView.evaluateJavascript(applyJs, null)
+            } else {
+                target.pendingPrerenderJs = applyJs
+            }
+        }
+    }
+
+    internal fun tryAcquirePrerendered(
+        activityContext: Context,
+        isDark: Boolean,
+        entryId: Long,
+    ): PooledArticleWebView? {
+        val fromStandby = standby
+        if (fromStandby != null && fromStandby.shellReady &&
+            fromStandby.prerenderedEntryId == entryId &&
+            fromStandby.prerenderedKey.isNotEmpty()
+        ) {
+            standby = null
+            return attachForUse(fromStandby, activityContext, isDark)
+        }
+        val fromIdle = idle
+        if (fromIdle != null && fromIdle.shellReady &&
+            fromIdle.prerenderedEntryId == entryId &&
+            fromIdle.prerenderedKey.isNotEmpty()
+        ) {
+            idle = null
+            return attachForUse(fromIdle, activityContext, isDark)
+        }
+        return null
+    }
+
+    internal fun acquire(
+        activityContext: Context,
+        isDark: Boolean,
+        preferredEntryId: Long? = null,
+    ): PooledArticleWebView {
+        if (preferredEntryId != null) {
+            tryAcquirePrerendered(activityContext, isDark, preferredEntryId)?.let { return it }
+            val idleSlot = idle
+            if (idleSlot != null && idleSlot.prerenderedEntryId == preferredEntryId) {
+                idle = null
+                return attachForUse(idleSlot, activityContext, isDark)
+            }
+            val standbySlot = standby
+            if (standbySlot != null && standbySlot.prerenderedEntryId == preferredEntryId) {
+                standby = null
+                return attachForUse(standbySlot, activityContext, isDark)
+            }
+        }
+        val existingIdle = idle
+        if (existingIdle != null) {
+            idle = null
+            return attachForUse(existingIdle, activityContext, isDark)
+        }
+        val existingStandby = standby
+        if (existingStandby != null) {
+            standby = null
+            return attachForUse(existingStandby, activityContext, isDark)
         }
         return createAndLoadShell(activityContext, isDark)
     }
 
-    internal fun release(instance: PooledArticleWebView) {
+    private fun attachForUse(
+        pooled: PooledArticleWebView,
+        activityContext: Context,
+        isDark: Boolean,
+    ): PooledArticleWebView {
+        (pooled.webView.parent as? ViewGroup)?.removeView(pooled.webView)
+        pooled.contextWrapper.baseContext = activityContext
+        pooled.webView.setBackgroundColor(if (isDark) AndroidColor.BLACK else AndroidColor.WHITE)
+        return pooled
+    }
+
+    internal fun release(instance: PooledArticleWebView, keepStandby: Boolean = false) {
         (instance.webView.parent as? ViewGroup)?.removeView(instance.webView)
         instance.bridgeProxy.listener = null
         instance.clientProxy.delegate = null
@@ -167,14 +308,23 @@ class ArticleWebViewPool(private val appContext: Context) {
         instance.webView.setFindListener(null)
         instance.webView.clearMatches()
         instance.webView.scrollTo(0, 0)
+        instance.clearPrerenderMetadata()
         if (instance.shellReady) {
             instance.webView.evaluateJavascript("window.__resetArticle && window.__resetArticle();", null)
         }
         instance.contextWrapper.baseContext = appContext
-        if (idle == null) {
-            idle = instance
-        } else {
-            destroyWebView(instance.webView)
+        when {
+            idle == null -> idle = instance
+            keepStandby && standby == null -> standby = instance
+            else -> destroyWebView(instance.webView)
+        }
+    }
+
+    internal fun releaseStandbyIfUnused() {
+        val extra = standby ?: return
+        if (idle != null) {
+            standby = null
+            destroyWebView(extra.webView)
         }
     }
 
@@ -231,6 +381,18 @@ class ArticleWebViewPool(private val appContext: Context) {
                 }
             }
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): WebResourceResponse? {
+                    val loader = imageLoader
+                    val client = imageHttpClient
+                    if (request != null && loader != null && client != null) {
+                        ArticleImageInterceptor.intercept(request, loader, client)?.let { return it }
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     val target = view ?: return
@@ -242,6 +404,12 @@ class ArticleWebViewPool(private val appContext: Context) {
                         }.getOrNull().orEmpty()
                         if (key == SHELL_RENDER_KEY) {
                             pooled.shellReady = true
+                            val pendingJs = pooled.pendingPrerenderJs
+                            if (pendingJs != null) {
+                                pooled.pendingPrerenderJs = null
+                                target.scrollTo(0, 0)
+                                target.evaluateJavascript(pendingJs, null)
+                            }
                             clientProxy.delegate?.onShellReady()
                         }
                     }

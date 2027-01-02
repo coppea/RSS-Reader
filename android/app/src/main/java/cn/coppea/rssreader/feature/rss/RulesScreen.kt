@@ -250,8 +250,14 @@ fun RulesScreen(
                     scope.launch {
                         try {
                             store.toggleRuleEnabled(ruleId, checked)
-                                .onSuccess {
-                                    toast.show(if (checked) "已启用并回放" else "已停用并回放")
+                                .onSuccess { out ->
+                                    val msg = when {
+                                        checked && out.replayQueued -> "已启用，后台回放中"
+                                        !checked && out.replayQueued -> "已停用，后台回放中"
+                                        checked -> "已启用并回放"
+                                        else -> "已停用并回放"
+                                    }
+                                    toast.show(msg)
                                 }
                                 .onFailure { toast.show("更新失败", subtitle = it.message) }
                         } finally {

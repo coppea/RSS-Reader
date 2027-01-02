@@ -49,6 +49,7 @@ class ArticleApplyTest {
         assertTrue(shell.contains("window.__applyArticle = function"))
         assertTrue(shell.contains("window.__applyAdjacentNav = function"))
         assertTrue(shell.contains("window.__resetArticle = function"))
+        assertTrue(shell.contains("window.__extractBlocks = function"))
         assertFalse(shell.contains("pull-refresh-top"))
         assertFalse(shell.contains("pull-open-footer"))
         assertFalse(shell.contains("status-bar-fade"))
@@ -163,5 +164,47 @@ class ArticleApplyTest {
         val empty = parseNav(ArticleHtmlBuilder.buildAdjacentNavUpdateJs(ArticleAdjacentNav()))
         assertEquals(JsonNull, empty["prev"])
         assertEquals(JsonNull, empty["next"])
+    }
+
+    @Test
+    fun buildApplyArticleJsEmbedsStyleVarsNavSummaryAndExtractBlocksFlag() {
+        val styleVars = ArticleHtmlBuilder.buildStyleVarsJson(
+            isDark = true,
+            fontSizeSp = 18,
+            lineHeight = 1.85f,
+            topInsetDp = 112,
+            bottomInsetDp = 56,
+        )
+        val summaryPayload = ArticleHtmlBuilder.buildSummaryPayloadJson(
+            expanded = true,
+            loading = false,
+            error = null,
+            model = "gpt-4o-mini",
+            markdown = "**要点**",
+        )
+        val nav = ArticleAdjacentNav(
+            prev = ArticleAdjacentItem(id = 1L, title = "上一篇"),
+            next = ArticleAdjacentItem(id = 2L, title = "下一篇"),
+        )
+        val js = ArticleHtmlBuilder.buildApplyArticleJs(
+            entry = sampleEntry(),
+            bodyHtml = "<p>正文</p>",
+            serverBase = "https://rss.example.com",
+            baseUrl = "https://article.example.com/post/1",
+            showExtractWarn = false,
+            styleVarsJson = styleVars,
+            adjacentNav = nav,
+            summaryPayloadJson = summaryPayload,
+            extractBlocks = true,
+        )
+        val payload = parsePayload(js)
+        assertTrue(payload["extractBlocks"]!!.jsonPrimitive.boolean)
+        assertEquals("18px", payload["styleVars"]!!.jsonObject["--fs"]!!.jsonPrimitive.content)
+        assertEquals("112px", payload["styleVars"]!!.jsonObject["--top-inset"]!!.jsonPrimitive.content)
+        assertEquals("56px", payload["styleVars"]!!.jsonObject["--bottom-inset"]!!.jsonPrimitive.content)
+        assertEquals("上一篇", payload["nav"]!!.jsonObject["prev"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+        assertEquals("下一篇", payload["nav"]!!.jsonObject["next"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+        assertTrue(payload["summary"]!!.jsonObject["expanded"]!!.jsonPrimitive.boolean)
+        assertEquals("gpt-4o-mini", payload["summary"]!!.jsonObject["model"]!!.jsonPrimitive.content)
     }
 }

@@ -149,6 +149,14 @@ data class EntryStateResponseDto(
 @Serializable
 data class MarkAllReadResponseDto(
     val updated: Int = 0,
+    val ids: List<Long> = emptyList(),
+)
+
+@Serializable
+data class GroupRenameApiResponseDto(
+    val feedsUpdated: Int = 0,
+    val rulesUpdated: Int = 0,
+    val feeds: List<FeedDto> = emptyList(),
 )
 
 @Serializable
@@ -256,6 +264,7 @@ data class RuleInputDto(
     val match: RuleMatchDto = RuleMatchDto(mode = "any", conditions = emptyList()),
     val actions: RuleActionsDto = RuleActionsDto(),
     val replayAfter: Boolean = true,
+    val asyncReplay: Boolean = false,
 )
 
 @Serializable
@@ -301,6 +310,7 @@ data class RuleMutateResponseDto(
     val rule: RuleDto? = null,
     val replay: RuleReplayResultDto? = null,
     val ok: Boolean = true,
+    val replayQueued: Boolean = false,
 )
 
 // M3 AI DTOs

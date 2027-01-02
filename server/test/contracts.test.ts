@@ -206,4 +206,160 @@ describe('api contract boundaries', () => {
     });
     expect(sseRes.headers.get('content-encoding')).toBeNull();
   });
+
+  it('returns affected entry ids and updates updated_at on mark-all-read scopes', async () => {
+    const { app, db, jsonHeaders } = createTestHarness();
+    const { feedId, normalId, specialId } = seedSampleEntries(db);
+
+    const now = Date.now();
+    const feed2Res = db.prepare(
+      "INSERT INTO feeds (url, site_url, title, group_name, next_fetch_at, created_at) VALUES ('https://g2.example/rss', 'https://g2.example/', '分组二源', '科技', 0, ?)"
+    ).run(now);
+    const feed2Id = Number(feed2Res.lastInsertRowid);
+    const e3Res = db.prepare(
+      "INSERT INTO entries (feed_id, guid, url, title, snippet, published_at, fetched_at, updated_at, content_hash, read) VALUES (?, 'g2-1', 'https://g2.example/1', '科技文章', '摘要', ?, ?, 100, 'h', 0)"
+    ).run(feed2Id, now, now);
+    const e3Id = Number(e3Res.lastInsertRowid);
+
+    // Group-scoped mark-all-read
+    const groupRes = await app.request('/api/entries/mark-all-read', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ group: '科技' })
+    });
+    expect(groupRes.status).toBe(200);
+    const groupBody = (await groupRes.json()) as { updated: number; ids: number[] };
+    expect(groupBody.updated).toBe(1);
+    expect(groupBody.ids).toEqual([e3Id]);
+    const e3Updated = (db.prepare('SELECT updated_at, read FROM entries WHERE id = ?').get(e3Id) as { updated_at: number; read: number });
+    expect(e3Updated.read).toBe(1);
+    expect(e3Updated.updated_at).toBeGreaterThan(100);
+
+    // Feed-scoped mark-all-read
+    const feedRes = await app.request('/api/entries/mark-all-read', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ feedId })
+    });
+    expect(feedRes.status).toBe(200);
+    const feedBody = (await feedRes.json()) as { updated: number; ids: number[] };
+    expect(feedBody.updated).toBe(2);
+    expect(feedBody.ids.sort((a, b) => a - b)).toEqual([normalId, specialId].sort((a, b) => a - b));
+
+    // Global mark-all-read when none left
+    const allRes = await app.request('/api/entries/mark-all-read', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({})
+    });
+    expect(allRes.status).toBe(200);
+    const allBody = (await allRes.json()) as { updated: number; ids: number[] };
+    expect(allBody.updated).toBe(0);
+    expect(allBody.ids).toEqual([]);
+  });
+
+  it('queues initial feed fetch when async_fetch is true', async () => {
+    const { app, jsonHeaders } = createTestHarness();
+    const res = await app.request('/api/feeds', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        url: 'http://127.0.0.1:9/nonexistent-feed.xml',
+        title: '异步测试源',
+        group_name: '科技',
+        async_fetch: true
+      })
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as {
+      feed: { id: number; title: string; group_name: string };
+      refresh: { feedId: number; status: string; added: number; skipped: number };
+    };
+    expect(body.feed.id).toBeGreaterThan(0);
+    expect(body.feed.title).toBe('异步测试源');
+    expect(body.feed.group_name).toBe('科技');
+    expect(body.refresh.feedId).toBe(body.feed.id);
+    expect(body.refresh.status).toBe('queued');
+    expect(body.refresh.added).toBe(0);
+  });
+
+  it('requires auth, validates input, and atomically renames or dissolves groups', async () => {
+    const { app, db, jsonHeaders } = createTestHarness();
+    const now = Date.now();
+    db.prepare(
+      "INSERT INTO feeds (url, site_url, title, group_name, next_fetch_at, created_at) VALUES ('https://g1.example/rss', 'https://g1.example/', 'G1A', '旧组', 0, ?)"
+    ).run(now);
+    db.prepare(
+      "INSERT INTO feeds (url, site_url, title, group_name, next_fetch_at, created_at) VALUES ('https://g2.example/rss', 'https://g2.example/', 'G1B', '旧组', 0, ?)"
+    ).run(now);
+    db.prepare(
+      "INSERT INTO rules (name, scope, feed_id, group_name, priority, enabled, match_json, actions_json, updated_at) VALUES ('组规则', 'group', NULL, '旧组', 100, 1, '{\"mode\":\"any\",\"conditions\":[]}', '{\"collapse\":true}', ?)"
+    ).run(now);
+
+    // Unauthenticated -> 401
+    expect(
+      (await app.request('/api/groups/rename', { method: 'POST', body: JSON.stringify({ from: '旧组', to: '新组' }) })).status
+    ).toBe(401);
+
+    // Invalid inputs -> 400
+    expect(
+      (await app.request('/api/groups/rename', { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ from: '', to: '新组' }) })).status
+    ).toBe(400);
+    expect(
+      (await app.request('/api/groups/rename', { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ from: '默认', to: '新组' }) })).status
+    ).toBe(400);
+
+    // Atomic rename updates both feeds and group rules
+    const renameRes = await app.request('/api/groups/rename', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ from: '旧组', to: '新组', updateRules: true })
+    });
+    expect(renameRes.status).toBe(200);
+    const renameBody = (await renameRes.json()) as {
+      feedsUpdated: number;
+      rulesUpdated: number;
+      feeds: Array<{ group_name: string }>;
+    };
+    expect(renameBody.feedsUpdated).toBe(2);
+    expect(renameBody.rulesUpdated).toBe(1);
+    expect(renameBody.feeds.every((f) => f.group_name === '新组')).toBe(true);
+    const ruleAfterRename = db.prepare('SELECT group_name FROM rules').get() as { group_name: string };
+    expect(ruleAfterRename.group_name).toBe('新组');
+
+    // Dissolve moves feeds to 默认 without touching group rules
+    const dissolveRes = await app.request('/api/groups/rename', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ from: '新组', to: '默认', updateRules: false })
+    });
+    expect(dissolveRes.status).toBe(200);
+    const dissolveBody = (await dissolveRes.json()) as {
+      feedsUpdated: number;
+      rulesUpdated: number;
+      feeds: Array<{ group_name: string }>;
+    };
+    expect(dissolveBody.feedsUpdated).toBe(2);
+    expect(dissolveBody.rulesUpdated).toBe(0);
+    expect(dissolveBody.feeds.every((f) => f.group_name === '默认')).toBe(true);
+    const ruleAfterDissolve = db.prepare('SELECT group_name FROM rules').get() as { group_name: string };
+    expect(ruleAfterDissolve.group_name).toBe('新组');
+  });
+
+  it('compresses large responses asynchronously with brotli when accepted', async () => {
+    const { app, db, headers } = createTestHarness();
+    const { feedId } = seedSampleEntries(db);
+    const now = Date.now();
+    for (let i = 0; i < 15; i++) {
+      db.prepare(
+        "INSERT INTO entries (feed_id, guid, url, title, snippet, published_at, fetched_at, updated_at, content_hash) VALUES (?, ?, 'https://c.example/p', ?, ?, ?, ?, ?, 'h')"
+      ).run(feedId, `br-${i}`, `Brotli异步压缩测试 ${i}`, '用于触发异步 Brotli 压缩阈值的长摘要。'.repeat(3), now - (i + 5) * 1000, now, now);
+    }
+    const res = await app.request('/api/timeline?filter=all&limit=30', {
+      headers: { ...headers, 'Accept-Encoding': 'br, gzip' }
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-encoding')).toBe('br');
+    expect(res.headers.get('vary')).toContain('Accept-Encoding');
+  });
 });

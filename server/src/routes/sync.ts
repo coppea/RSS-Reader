@@ -53,8 +53,10 @@ export function registerSyncRoutes(app: Hono, db: RssDatabase, config: AppConfig
     const nextSinceTs = last ? last.updated_at : sinceTs;
     const nextSinceId = last ? last.id : sinceId;
 
+    const includeFeeds = c.req.query('include_feeds') !== '0';
+
     const payload: SyncResponse = {
-      feeds: listFeedsWithCounts(db),
+      feeds: includeFeeds ? listFeedsWithCounts(db) : [],
       entries,
       nextSinceTs,
       nextSinceId,

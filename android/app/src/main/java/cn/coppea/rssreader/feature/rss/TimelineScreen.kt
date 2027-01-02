@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import cn.coppea.rssreader.core.theme.AppTone
+import cn.coppea.rssreader.core.theme.appIsDark
 import cn.coppea.rssreader.core.theme.appTone
 import cn.coppea.rssreader.core.theme.softTint
 import cn.coppea.rssreader.core.ui.AppChip
@@ -100,6 +101,7 @@ fun TimelineScreen(
     onOpenArticle: (Long) -> Unit,
     onOpenServerSettings: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
+    webViewPool: ArticleWebViewPool? = null,
 ) {
     val initialSlice = remember(store) { buildTimelineSlice(store.state.value) }
     val sliceFlow = remember(store) {
@@ -109,6 +111,7 @@ fun TimelineScreen(
 
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val isDark = appIsDark()
     val groupChips = remember(slice.feeds) { groupFilterChips(slice.feeds) }
 
     var expandedCollapsedIds by remember(slice.filter) { mutableStateOf(setOf<Long>()) }
@@ -165,6 +168,13 @@ fun TimelineScreen(
         listState = listState,
         state = if (slice.isReady) loadMoreState else LoadMoreState.End,
         onLoadMore = { scope.launch { store.loadMore() } },
+    )
+
+    ViewportArticlePrefetchEffect(
+        listState = listState,
+        entries = slice.entries,
+        isReady = slice.isReady,
+        store = store,
     )
 
     val unreadOnly = slice.filter == EntryFilter.UNREAD
@@ -354,6 +364,9 @@ fun TimelineScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         actionEntry = entry
                         actionSheet.show()
+                    },
+                    onTouchDownEntry = webViewPool?.let { pool ->
+                        { entry -> prerenderArticleOnTouchDown(entry, store, pool, isDark, scope) }
                     },
                     scope = scope,
                     store = store,

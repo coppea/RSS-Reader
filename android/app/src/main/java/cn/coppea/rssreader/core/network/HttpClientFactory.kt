@@ -1,6 +1,9 @@
 package cn.coppea.rssreader.core.network
 
+import okhttp3.Cache
 import okhttp3.OkHttpClient
+import okhttp3.brotli.BrotliInterceptor
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 object HttpClientFactory {
@@ -11,6 +14,7 @@ object HttpClientFactory {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor(BrotliInterceptor)
         .addInterceptor { chain ->
             val request = chain.request()
             if (request.header("User-Agent") != null) {
@@ -23,6 +27,16 @@ object HttpClientFactory {
                 )
             }
         }
+        .build()
+
+    fun createImageClient(
+        base: OkHttpClient,
+        cacheDir: File,
+        maxCacheBytes: Long = 96L * 1024L * 1024L,
+    ): OkHttpClient = base.newBuilder()
+        .cache(Cache(cacheDir, maxCacheBytes))
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
     fun createStreamClient(base: OkHttpClient): OkHttpClient = base.newBuilder()

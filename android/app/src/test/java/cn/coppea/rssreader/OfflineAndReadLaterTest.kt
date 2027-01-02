@@ -10,6 +10,7 @@ import cn.coppea.rssreader.feature.rss.FeedDto
 import cn.coppea.rssreader.feature.rss.HttpStatusException
 import cn.coppea.rssreader.feature.rss.LocalCacheStats
 import cn.coppea.rssreader.feature.rss.LocalRssStorage
+import cn.coppea.rssreader.feature.rss.LocalSearchTokenizer
 import cn.coppea.rssreader.feature.rss.MarkAllReadMutationPayload
 import cn.coppea.rssreader.feature.rss.OfflineMutationReplayer
 import cn.coppea.rssreader.feature.rss.PendingMutationKind
@@ -51,6 +52,11 @@ internal class InMemoryLocalRssStorage : LocalRssStorage {
         this.feeds.addAll(feeds)
         entries.entries.removeAll { it.value.feedId !in liveIds }
         contents.entries.removeAll { it.value.feedId !in liveIds }
+    }
+
+    override fun upsertFeed(feed: FeedDto) {
+        feeds.removeAll { it.id == feed.id }
+        feeds.add(feed)
     }
 
     override fun getFeeds(): List<FeedDto> = feeds.toList()
@@ -123,6 +129,17 @@ internal class InMemoryLocalRssStorage : LocalRssStorage {
 
     override fun getUncachedUnreadEntryIds(limit: Int): List<Long> =
         entries.values.filter { !it.read && it.id !in contents }.take(limit).map { it.id }
+
+    override fun getUnreadEntryIds(feedId: Long?, group: String?, limit: Int): List<Long> {
+        val groupMap = feeds.associate { it.id to it.groupName }
+        return entries.values
+            .filter { !it.read && it.ruleState != "hidden" }
+            .filter { feedId == null || it.feedId == feedId }
+            .filter { feedId != null || group.isNullOrBlank() || groupMap[it.feedId] == group }
+            .sortedWith(compareByDescending<EntrySummaryDto> { it.publishedAt }.thenByDescending { it.id })
+            .take(limit)
+            .map { it.id }
+    }
 
     override fun upsertAiCache(entryId: Long, sourceMode: String, payload: AiEntryCacheResponseDto) {
         aiCache[entryId to sourceMode] = payload
@@ -229,6 +246,27 @@ class OfflineAndReadLaterTest {
         )
         assertEquals("512 B", RssFormatters.formatBytes(512L))
         assertEquals("2.0 KB", RssFormatters.formatBytes(2048L))
+    }
+
+    @Test
+    fun localSearchTokenizerHandlesCjkBigramsEnglishAndSingleCharFallback() {
+        val cjk = LocalSearchTokenizer.tokenize("离线缓存架构")
+        assertTrue(cjk.contains("离线"))
+        assertTrue(cjk.contains("线缓"))
+        assertTrue(cjk.contains("缓存"))
+        assertTrue(cjk.contains("存架"))
+        assertTrue(cjk.contains("架构"))
+
+        val mixed = LocalSearchTokenizer.tokenize("Kotlin 离线SQLite优化!")
+        assertTrue(mixed.contains("kotlin"))
+        assertTrue(mixed.contains("sqlite"))
+        assertTrue(mixed.contains("离线"))
+        assertTrue(mixed.contains("优化"))
+
+        assertEquals(null, LocalSearchTokenizer.buildMatchQuery("测"))
+        assertEquals(null, LocalSearchTokenizer.buildMatchQuery("a"))
+        assertEquals(null, LocalSearchTokenizer.buildMatchQuery("   "))
+        assertEquals("缓存 架构", LocalSearchTokenizer.buildMatchQuery("缓存架构"))
     }
 
     @Test

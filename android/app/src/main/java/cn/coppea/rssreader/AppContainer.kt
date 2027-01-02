@@ -34,10 +34,13 @@ class AppContainer(context: Context) {
 
     val secretStore: SecretStore = AndroidKeystoreSecretStore(appContext)
     val clipboardHelper: ClipboardHelper = ClipboardHelper(appContext)
-    val articleWebViewPool: ArticleWebViewPool = ArticleWebViewPool(appContext)
     val httpClient: OkHttpClient = HttpClientFactory.createDefaultClient()
     val streamHttpClient: OkHttpClient = HttpClientFactory.createStreamClient(httpClient)
     val refreshHttpClient: OkHttpClient = HttpClientFactory.createRefreshClient(httpClient)
+    val imageHttpClient: OkHttpClient = HttpClientFactory.createImageClient(
+        base = httpClient,
+        cacheDir = appContext.cacheDir.resolve("webview_img_cache"),
+    )
     val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
         .okHttpClient { httpClient }
         .memoryCache {
@@ -53,6 +56,11 @@ class AppContainer(context: Context) {
         }
         .crossfade(false)
         .build()
+    val articleWebViewPool: ArticleWebViewPool = ArticleWebViewPool(
+        appContext = appContext,
+        imageLoader = imageLoader,
+        imageHttpClient = imageHttpClient,
+    )
 
     val rssStore: RssStore = RssStore(
         context = appContext,

@@ -265,7 +265,11 @@ fun RuleEditorScreen(
             }
             saving = false
             res.onSuccess { out ->
-                val replayMsg = out.replay?.let { "并重放 ${it.processed} 篇" }.orEmpty()
+                val replayMsg = when {
+                    out.replay != null -> "并重放 ${out.replay.processed} 篇"
+                    out.replayQueued -> "，后台回放中"
+                    else -> ""
+                }
                 val verb = if (isNew) "已创建规则" else "已更新规则"
                 toast.show("$verb$replayMsg")
                 onDone()

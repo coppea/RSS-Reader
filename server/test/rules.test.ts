@@ -247,4 +247,75 @@ describe('rules DB migration & API integration', () => {
     const afterUpdated = (db.prepare('SELECT updated_at FROM entries WHERE id = ?').get(e1) as { updated_at: number }).updated_at;
     expect(afterUpdated).toBe(beforeUpdated);
   });
+
+  it('scopes replay/preview cleanly and supports asyncReplay on create/patch/delete', async () => {
+    const config = loadConfig({ dbPath: ':memory:', appToken: 'tok', hmacSecret: 'sec' });
+    const db = openDatabase(':memory:');
+    const app = createApp(db, config, new FeedScheduler(db, config));
+    const headers = { Authorization: 'Bearer tok', 'Content-Type': 'application/json' };
+    const now = Date.now();
+
+    const f1 = Number(
+      db.prepare("INSERT INTO feeds (url, site_url, title, group_name, next_fetch_at, created_at) VALUES ('https://f1.example/rss', 'https://f1.example/', 'F1', 'G1', 0, ?)").run(now).lastInsertRowid
+    );
+    const f2 = Number(
+      db.prepare("INSERT INTO feeds (url, site_url, title, group_name, next_fetch_at, created_at) VALUES ('https://f2.example/rss', 'https://f2.example/', 'F2', 'G2', 0, ?)").run(now).lastInsertRowid
+    );
+    const e1 = Number(
+      db.prepare("INSERT INTO entries (feed_id, guid, url, title, snippet, published_at, fetched_at, updated_at, content_hash) VALUES (?, 'g1', 'https://f1.example/1', '推广帖A', '', ?, ?, ?, 'h1')").run(f1, now, now, now).lastInsertRowid
+    );
+    db.prepare("INSERT INTO entries (feed_id, guid, url, title, snippet, published_at, fetched_at, updated_at, content_hash) VALUES (?, 'g2', 'https://f2.example/1', '推广帖B', '', ?, ?, ?, 'h2')").run(f2, now, now, now);
+
+    // Scoped replay only processes entries in target feed/group (without touching contents table)
+    expect(replayAllEntries(db, { feedId: f1 }).processed).toBe(1);
+    expect(replayAllEntries(db, { groupName: 'G2' }).processed).toBe(1);
+
+    // Async create rule returns replayQueued: true immediately and applies on next tick
+    const createRes = await (await app.request('/api/rules', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: 'F1隐藏',
+        scope: 'feed',
+        feed_id: f1,
+        match: { mode: 'any', conditions: [{ field: 'title', op: 'contains', value: '推广' }] },
+        actions: { hide: true },
+        replayAfter: true,
+        asyncReplay: true
+      })
+    })).json() as { rule: Rule; replay: unknown; replayQueued?: boolean };
+    expect(createRes.replay).toBeNull();
+    expect(createRes.replayQueued).toBe(true);
+
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setTimeout(r, 15));
+    const afterCreate = db.prepare('SELECT rule_state FROM entries WHERE id = ?').get(e1) as { rule_state: string };
+    expect(afterCreate.rule_state).toBe('hidden');
+
+    // Async patch disable
+    const patchRes = await (await app.request(`/api/rules/${createRes.rule.id}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ enabled: false, replayAfter: true, asyncReplay: true })
+    })).json() as { replay: unknown; replayQueued?: boolean };
+    expect(patchRes.replay).toBeNull();
+    expect(patchRes.replayQueued).toBe(true);
+
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setTimeout(r, 15));
+    const afterDisable = db.prepare('SELECT rule_state FROM entries WHERE id = ?').get(e1) as { rule_state: string };
+    expect(afterDisable.rule_state).toBe('normal');
+
+    // Async delete
+    const delRes = await (await app.request(`/api/rules/${createRes.rule.id}?replay=1&async=1`, {
+      method: 'DELETE',
+      headers
+    })).json() as { ok: boolean; replay: unknown; replayQueued?: boolean };
+    expect(delRes.ok).toBe(true);
+    expect(delRes.replayQueued).toBe(true);
+
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setTimeout(r, 15));
+    db.close();
+  });
 });

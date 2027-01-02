@@ -4,6 +4,7 @@ import cn.coppea.rssreader.core.ui.LoadMoreState
 import cn.coppea.rssreader.feature.rss.AiEntryCacheResponseDto
 import cn.coppea.rssreader.feature.rss.AiSettingsPublicDto
 import cn.coppea.rssreader.feature.rss.ArticleHtmlBuilder
+import cn.coppea.rssreader.feature.rss.ArticleImageInterceptor
 import cn.coppea.rssreader.feature.rss.EntryDetailDto
 import cn.coppea.rssreader.feature.rss.EntryFilter
 import cn.coppea.rssreader.feature.rss.EntrySummaryDto
@@ -364,5 +365,86 @@ class RssModelsAndHtmlTest {
             nowMs = now,
         )
         assertEquals("命中规则：规则甲", hidden.hiddenReason)
+    }
+
+    @Test
+    fun articleImageInterceptorFiltersRequestsAndSniffsMimeTypes() {
+        assertTrue(
+            ArticleImageInterceptor.isInterceptableImageRequest(
+                url = "https://rss.example.com/img?u=abc&r=1&s=2",
+                method = "GET",
+                isForMainFrame = false,
+                acceptHeader = "*/*",
+            ),
+        )
+        assertTrue(
+            ArticleImageInterceptor.isInterceptableImageRequest(
+                url = "https://cdn.example.com/photo.webp?w=800",
+                method = "GET",
+                isForMainFrame = false,
+                acceptHeader = null,
+            ),
+        )
+        assertTrue(
+            ArticleImageInterceptor.isInterceptableImageRequest(
+                url = "https://cdn.example.com/avatar",
+                method = "GET",
+                isForMainFrame = false,
+                acceptHeader = "image/avif,image/webp,*/*",
+            ),
+        )
+        assertFalse(
+            ArticleImageInterceptor.isInterceptableImageRequest(
+                url = "https://cdn.example.com/photo.jpg",
+                method = "GET",
+                isForMainFrame = true,
+                acceptHeader = "image/*",
+            ),
+        )
+        assertFalse(
+            ArticleImageInterceptor.isInterceptableImageRequest(
+                url = "https://localhost/local.png",
+                method = "GET",
+                isForMainFrame = false,
+                acceptHeader = "image/*",
+            ),
+        )
+        assertFalse(
+            ArticleImageInterceptor.isInterceptableImageRequest(
+                url = "https://cdn.example.com/video.mp4",
+                method = "GET",
+                isForMainFrame = false,
+                acceptHeader = "video/*",
+            ),
+        )
+        assertFalse(
+            ArticleImageInterceptor.isInterceptableImageRequest(
+                url = "https://cdn.example.com/upload.png",
+                method = "POST",
+                isForMainFrame = false,
+                acceptHeader = "image/*",
+            ),
+        )
+
+        assertEquals(
+            "image/jpeg",
+            ArticleImageInterceptor.sniffImageMimeType(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()), "https://a/b"),
+        )
+        assertEquals(
+            "image/png",
+            ArticleImageInterceptor.sniffImageMimeType(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47), "https://a/b"),
+        )
+        assertEquals(
+            "image/gif",
+            ArticleImageInterceptor.sniffImageMimeType(byteArrayOf(0x47, 0x49, 0x46, 0x38), "https://a/b"),
+        )
+        assertEquals(
+            "image/webp",
+            ArticleImageInterceptor.sniffImageMimeType("RIFF0000WEBP".toByteArray(), "https://a/b"),
+        )
+        assertEquals(
+            "image/svg+xml",
+            ArticleImageInterceptor.sniffImageMimeType("<svg viewBox='0 0 1 1'></svg>".toByteArray(), "https://a/b"),
+        )
     }
 }
